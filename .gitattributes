@@ -3,7 +3,8 @@
 *.html linguist-vendored=true
 *.htm linguist-vendored=true
 *.css linguist-vendored=true
-*.js linguist-vendored=true
+Source/Baseport/wwwroot/js/vendor/** linguist-vendored
+Source/Baseport/wwwroot/vendor/** linguist-vendored
 *.conf linguist-vendored=true
 *.yml linguist-vendored=true
 *.sh linguist-vendored=true
