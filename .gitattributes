@@ -12,3 +12,5 @@ Source/Baseport/wwwroot/vendor/** linguist-vendored
 *.ps1 linguist-vendored=true
 *.bat linguist-vendored=true
 *.cmd linguist-vendored=true
+Source/Baseport/wwwroot/js/*.js linguist-vendored=false linguist-detectable=true
+Source/Baseport/wwwroot/*.js linguist-vendored=false linguist-detectable=true
