@@ -281,6 +281,41 @@ test('EmbedDispatchesKindThenActions', () => {
     );
 });
 
+const loadFunction = (file, name) => {
+    const src = read(file);
+    const start = src.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} missing from ${file}`);
+    let depth = 0;
+    for (let i = src.indexOf('{', start); i < src.length; i++) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}' && --depth === 0) return new Function(`${src.slice(start, i + 1)}; return ${name};`)();
+    }
+    throw new Error(`${name} has no closing brace`);
+};
+
+test('EmbedDropsScriptAndUnlistedSchemes', () => {
+    const isUnsafeUrl = loadFunction('embed.js', 'isUnsafeUrl');
+    for (const v of [
+        'javascript:alert(1)',
+        ' JaVa\tScRiPt:1',
+        'vbscript:x',
+        'data:text/html,x',
+        'data:application/xml,x',
+        'data:image/svg+xml,<svg onload=alert(1)>'
+    ])
+        assert.ok(isUnsafeUrl(v), `${v} passes`);
+    for (const v of [
+        'https://example.com',
+        '/path',
+        '#top',
+        'mailto:a@b.c',
+        'data:image/png;base64,AA',
+        'plain text',
+        'note: kept'
+    ])
+        assert.ok(!isUnsafeUrl(v), `${v} is dropped`);
+});
+
 test('EmbedIgnoresOldModeField', () => {
     const src = read('embed.js');
     assert.ok(src.includes("data.form.kind === 'list'"), 'list dispatch missing');

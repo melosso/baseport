@@ -315,7 +315,11 @@
             const s = String(v == null ? '' : v)
                 .replace(/[\s\u0000-\u001f]/g, '')
                 .toLowerCase();
-            return s.startsWith('javascript:') || s.startsWith('data:text/html');
+            return (
+                s.startsWith('javascript:') ||
+                s.startsWith('vbscript:') ||
+                (s.startsWith('data:') && !/^data:image\/(png|gif|jpeg|webp|avif);/.test(s))
+            );
         }
 
         function setSafeHtml(target, html) {
