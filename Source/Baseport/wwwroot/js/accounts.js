@@ -186,11 +186,13 @@ function openAccountForm(pid) {
 
 function randomPassword() {
     const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-    const bytes = crypto.getRandomValues(new Uint8Array(12));
-    return [...bytes]
-        .map((b) => alphabet[b % alphabet.length])
-        .join('')
-        .slice(0, 10 + (bytes[0] % 3));
+    const draw = (n, below) => {
+        for (;;) {
+            const b = crypto.getRandomValues(new Uint8Array(1))[0];
+            if (b < below) return b % n;
+        }
+    };
+    return Array.from({ length: 10 + draw(3, 255) }, () => alphabet[draw(62, 248)]).join('');
 }
 
 function adminNotice(a) {
