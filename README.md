@@ -1,10 +1,15 @@
 ![Baseport](.github/assets/banner.webp)
 
-# Baseport
+<p align="center">
+  <a href="LICENSE"><img src="https://shieldcn.dev/badge/license-EUPL--1.2-003399.svg?logo=europeanunion&logoColor=fff&variant=branded" alt="License: EUPL-1.2"></a>
+  <img src="https://shieldcn.dev/badge/.NET-11-512BD4.svg?logo=dotnet&logoColor=fff&variant=branded&brand=dotnet" alt=".NET 11">
+  <img src="https://shieldcn.dev/badge/database-SQLite-003B57.svg?logo=sqlite&logoColor=fff&variant=branded&brand=sqlite" alt="SQLite">
+  <a href="https://github.com/melosso/baseport/commits/main"><img src="https://shieldcn.dev/github/last-commit/melosso/baseport.svg?label=last%20commit&variant=branded" alt="Last commit"></a>
+  <a href="https://github.com/melosso/baseport/releases"><img src="https://shieldcn.dev/github/release/melosso/baseport.svg?label=release&variant=branded" alt="Latest release"></a>
+  <a href="https://github.com/melosso/baseport/stargazers"><img src="https://shieldcn.dev/github/stars/melosso/baseport.svg?label=stars&variant=branded" alt="GitHub stars"></a>
+</p>
 
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-EUPL%201.2-blue" alt="License - EUPL 1.2" /></a>
-<img src="https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white" alt=".NET 11" />
-<img src="https://img.shields.io/badge/database-SQLite-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
+# Baseport
 
 Meet Baseport: a .NET-first, single-binary backend designed to deliver sub-millisecond performance. It lets you define your tables in the console to instantly get a typed REST API, live updates, exposable web forms and an admin interface without writing any boilerplate. Point your mobile, web, or desktop app at it and build the rest.
 
