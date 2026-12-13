@@ -14,6 +14,8 @@ public static class SecurityHeaders
         "base-uri 'self'; " +
         "form-action 'self'";
 
+    private const string TrustedTypes = "; require-trusted-types-for 'script'; trusted-types default dompurify";
+
     private const string UploadPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
     private const string PermissionsPolicy =
@@ -27,6 +29,10 @@ public static class SecurityHeaders
         || path.StartsWith("/api/forms/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/f/", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/embed.js", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsConsolePage(string path) =>
+        path.StartsWith("/_/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/auth/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsUpload(string path) =>
         path.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)
@@ -60,7 +66,9 @@ public static class SecurityHeaders
 
             if (!embeddable)
             {
-                headers["Content-Security-Policy"] = IsUpload(path) ? UploadPolicy : ConsolePolicy;
+                headers["Content-Security-Policy"] = IsUpload(path) ? UploadPolicy
+                    : IsConsolePage(path) ? ConsolePolicy + TrustedTypes
+                    : ConsolePolicy;
                 headers["X-Frame-Options"] = "DENY";
             }
             else

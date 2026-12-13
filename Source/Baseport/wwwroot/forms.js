@@ -36,6 +36,8 @@ async function renderFormsList() {
     });
     if (filter) params.set('kind', filter);
     await ui.fragment('formsRows', `/api/_admin/fragments/forms?${params}`);
+    for (const input of document.querySelectorAll('#formsRows input[data-embed-src]'))
+        input.value = `<script src="${input.dataset.embedSrc}"></script>`;
 
     const shown = formsAll.filter((f) => !filter || f.kind === filter);
     document.getElementById('formsEmpty').classList.toggle('hidden', shown.length > 0);

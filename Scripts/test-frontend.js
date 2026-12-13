@@ -175,6 +175,39 @@ test('PagesRunNoInlineScriptOrHandler', () => {
     assert.deepStrictEqual(hits, []);
 });
 
+test('TrustedTypesPolicyLoadsBeforeUi', () => {
+    for (const page of [
+        'admin/_footer.html',
+        'admin/_auth.html',
+        'auth/login.html',
+        'auth/register.html',
+        'auth/profile.html'
+    ]) {
+        const html = read(page);
+        const at = (src) => html.indexOf(`<script src='${src}'></script>`);
+        assert.ok(at('/js/vendor/purify.min.js') >= 0, `${page} does not load DOMPurify`);
+        assert.ok(
+            at('/js/vendor/purify.min.js') < at('/js/trusted-types.js'),
+            `${page} loads the policy before DOMPurify`
+        );
+        assert.ok(at('/js/trusted-types.js') < at('/ui.js'), `${page} runs ui.js before the policy exists`);
+    }
+    assert.ok(!read('docs.html').includes('trusted-types.js'), 'the reference page runs Scalar without Trusted Types');
+});
+
+test('EmbedCodeStaysOutOfMarkup', () => {
+    const fragment = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
+    assert.ok(fragment.includes('data-embed-src='), 'the forms row no longer sends the embed script URL');
+    assert.ok(
+        !/embed\.js\?id=[^"]*\\"><\/script>/.test(fragment),
+        'the forms row puts a script tag in markup the sanitizer strips'
+    );
+    assert.ok(
+        read('forms.js').includes('input.value = `<script src="${input.dataset.embedSrc}"></script>`'),
+        'the forms list no longer fills in the embed code'
+    );
+});
+
 test('DelegatedHandlersNameGlobalFunctions', () => {
     const scripts = [...ADMIN_SCRIPTS.map(read), read('js/userauth.js'), read('js/sso.js')].join('\n');
     const names = new Set();
@@ -460,8 +493,12 @@ test('LoadedScriptsExist', () => {
 test('ScriptLoadOrder', () => {
     const consoleHtml = HTML_PARTS.map(read).join('\n');
     const order = [...consoleHtml.matchAll(/<script src='\/([^']+)'/g)].map((m) => m[1]);
-    assert.strictEqual(order[0], 'js/theme-init.js', 'the theme must be set before the page paints');
-    order.shift();
+    assert.deepStrictEqual(
+        order.slice(0, 3),
+        ['js/theme-init.js', 'js/vendor/purify.min.js', 'js/trusted-types.js'],
+        'the theme and the Trusted Types policy must load before any script writes markup'
+    );
+    order.splice(0, 3);
     assert.ok(order.indexOf('ui.js') === 0, 'ui.js must load first: every other file calls it');
     assert.ok(order.indexOf('js/auth.js') === order.length - 1, 'auth.js must load last: it boots the app');
     assert.ok(order.indexOf('forms.js') < order.indexOf('js/auth.js'), 'forms.js must precede auth.js');

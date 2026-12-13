@@ -32,6 +32,17 @@ public class SecurityHeadersTests
         Assert.DoesNotContain("script-src", policy);
     }
 
+    [Theory]
+    [InlineData("/_/admin")]
+    [InlineData("/_/auth")]
+    [InlineData("/auth/login")]
+    public async Task ConsolePagesEnforceTrustedTypes(string path) =>
+        Assert.Contains("require-trusted-types-for 'script'; trusted-types default dompurify", await PolicyForAsync(path));
+
+    [Fact]
+    public async Task ReferencePageLeavesTrustedTypesOff() =>
+        Assert.DoesNotContain("trusted-types", await PolicyForAsync("/docs"));
+
     [Fact]
     public async Task ConsoleKeepsPolicy() =>
         Assert.Contains("script-src 'self';", await PolicyForAsync("/_/admin"));

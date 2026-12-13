@@ -124,7 +124,6 @@ public static class FragmentEndpoints
             var html = new StringBuilder();
             foreach (var f in ordered)
             {
-                var embed = $"<script src=\"{origin}/embed.js?id={f.Id}\"></script>";
                 var actions = string.Join(" ", FormActions.Parse(f.Actions).Select(Html.Tag));
 
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/forms/{f.Id}")}>")
@@ -133,7 +132,7 @@ public static class FragmentEndpoints
                     .Append(Html.RawCell(Html.Badge(f.Kind == FormKinds.List ? "List" : "Form") + " " + (f.Kind == FormKinds.List ? "" : actions)))
                     .Append(Html.Cell(tables.GetValueOrDefault(f.TableId)?.Name ?? "-"))
                     .Append(Html.RawCell(f.IsPublished ? Html.Badge("published") : Html.Badge("draft", "badge-required")))
-                    .Append(Html.RawCell($"<input class=\"input embed-input\" type=\"text\" readonly value=\"{Html.Text(embed)}\"{Html.Click("selectText", "$el")}>"))
+                    .Append(Html.RawCell($"<input class=\"input embed-input\" type=\"text\" readonly data-embed-src=\"{Html.Text($"{origin}/embed.js?id={f.Id}")}\"{Html.Click("selectText", "$el")}>"))
                     .Append(Html.RawCell($"<div class=\"field-row-actions\"><button class=\"btn btn-ghost btn-sm\"{Html.Click("navigate", $"/forms/{f.Id}")}>Open</button></div>"))
                     .Append("</tr>");
             }
