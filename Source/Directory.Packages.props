@@ -10,8 +10,8 @@
   </PropertyGroup>
   <ItemGroup Label="App">
     <PackageVersion Include="AWSSDK.S3" Version="4.1.2" />
-    <PackageVersion Include="DiceBear.Core" Version="10.7.0" />
-    <PackageVersion Include="DiceBear.Styles" Version="10.6.0" />
+    <PackageVersion Include="DiceBear.Core" Version="11.2.0" />
+    <PackageVersion Include="DiceBear.Styles" Version="11.2.0" />
     <PackageVersion Include="HtmlSanitizer" Version="11.0.26" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />

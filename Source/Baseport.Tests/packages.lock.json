@@ -77,8 +77,8 @@
       },
       "DiceBear.Schema": {
         "type": "Transitive",
-        "resolved": "1.5.1",
-        "contentHash": "2S9Z/pp4R+KHiRaI9tvk6cyepw82KKSLAzlwgg2cnqrQsHqtlk+XvRjJ6fb8kStQU3j4ufA2Dry9lw25J4aLOA=="
+        "resolved": "3.2.0",
+        "contentHash": "iNzSo1c1Hhq5Jx8DW2PJhqfci0eqkCh9d3nORXzguQYLKjeOSzCzUt4eCvrG89wRJE5kVGaS7XMAQHTQ5PBqjQ=="
       },
       "Humanizer.Core": {
         "type": "Transitive",
@@ -649,8 +649,8 @@
         "dependencies": {
           "AWSSDK.S3": "[4.1.2, )",
           "Cronos": "[0.13.0, )",
-          "DiceBear.Core": "[10.7.0, )",
-          "DiceBear.Styles": "[10.6.0, )",
+          "DiceBear.Core": "[11.2.0, )",
+          "DiceBear.Styles": "[11.2.0, )",
           "HtmlSanitizer": "[11.0.26, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )",
           "Microsoft.Data.SqlClient": "[7.1.2, )",
@@ -688,19 +688,19 @@
       },
       "DiceBear.Core": {
         "type": "CentralTransitive",
-        "requested": "[10.7.0, )",
-        "resolved": "10.7.0",
-        "contentHash": "4mgAwviFwmVTxYEGEg6JB7vz/0UbFpasWBD44nXeHZveHfjOm+HNLPsxGAFPS5jdBGU4yk6P14n/eoIryzdWFQ==",
+        "requested": "[11.2.0, )",
+        "resolved": "11.2.0",
+        "contentHash": "XH33C9eW5orjP4QgtkJppljX3RZfmIGcoGZFJVWwwy+W3WDfHgyaEjnrG4mMZqWKlincjoe/4C1LjcFdaAw9jQ==",
         "dependencies": {
-          "DiceBear.Schema": "[1.5.1, 2.0.0)",
+          "DiceBear.Schema": "[3.2.0, 4.0.0)",
           "JsonSchema.Net": "[9.4.0, 10.0.0)"
         }
       },
       "DiceBear.Styles": {
         "type": "CentralTransitive",
-        "requested": "[10.6.0, )",
-        "resolved": "10.6.0",
-        "contentHash": "KwuSJQXKC3rGEX9hz0hfRUaLJ0M97mWeP+kDbUbBW/xFDdfsN8bYYtGybsLYY3Ofxm3423cXb77cCxfnwY3uog=="
+        "requested": "[11.2.0, )",
+        "resolved": "11.2.0",
+        "contentHash": "9VnmW/L9HHwFY/cfTBTBu3c4F0PKUZSX0Vp6+4KesdPIV9SP6zE4g9+JqoByj0tI5tusMcNt9miR4ihf5BylWQ=="
       },
       "HtmlSanitizer": {
         "type": "CentralTransitive",
