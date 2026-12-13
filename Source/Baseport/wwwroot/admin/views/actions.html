@@ -6,7 +6,7 @@
                             <p class='page-sub'>Run steps automatically when a record is created, updated or deleted.</p>
                         </div>
                         <div class='page-actions'>
-                            <button class='btn' onclick='navigate("/actions/new")'>New action</button>
+                            <button class='btn' data-click='navigate' data-args='["/actions/new"]'>New action</button>
                         </div>
                     </div>
 
@@ -32,15 +32,15 @@
                             <p class='page-sub'>Steps run in order. A failed step stops the rest and retries later.</p>
                         </div>
                         <div class='page-actions'>
-                            <button class='btn btn-outline btn-danger hidden' id='actionDeleteBtn' onclick='deleteCurrentAction()'>Delete</button>
-                            <button class='btn btn-outline' onclick='cancelActionEditor()'>Cancel</button>
-                            <button class='btn' id='saveActionBtn' onclick='saveAction(this)'>Save action</button>
+                            <button class='btn btn-outline btn-danger hidden' id='actionDeleteBtn' data-click='deleteCurrentAction'>Delete</button>
+                            <button class='btn btn-outline' data-click='cancelActionEditor'>Cancel</button>
+                            <button class='btn' id='saveActionBtn' data-click='saveAction' data-args='["$el"]'>Save action</button>
                         </div>
                     </div>
 
                     <div class='grid-form two'>
                         <input type='text' id='actionName' class='input' placeholder='Action name'>
-                        <select id='actionTable' class='input' onchange='onActionTableChange()'></select>
+                        <select id='actionTable' class='input' data-change='onActionTableChange'></select>
                     </div>
                     <div class='grid-form two'>
                         <select id='actionTrigger' class='input'>
@@ -52,9 +52,9 @@
                     </div>
 
                     <div class='builder-toolbar' style='margin-top:1rem'>
-                        <button class='btn btn-outline btn-sm' onclick='addActionStep("runExpression")'>+ Run expression</button>
-                        <button class='btn btn-outline btn-sm' onclick='addActionStep("updateRecord")'>+ Update record</button>
-                        <button class='btn btn-outline btn-sm' onclick='addActionStep("httpRequest")'>+ HTTP request</button>
+                        <button class='btn btn-outline btn-sm' data-click='addActionStep' data-args='["runExpression"]'>+ Run expression</button>
+                        <button class='btn btn-outline btn-sm' data-click='addActionStep' data-args='["updateRecord"]'>+ Update record</button>
+                        <button class='btn btn-outline btn-sm' data-click='addActionStep' data-args='["httpRequest"]'>+ HTTP request</button>
                     </div>
                     <div id='actionSteps' class='builder-canvas'></div>
                     <p class='canvas-empty hidden' id='actionStepsEmpty'>No steps yet. Add one above.</p>

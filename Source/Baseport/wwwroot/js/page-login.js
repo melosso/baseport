@@ -1,0 +1,2 @@
+bpGuestOnly();
+ssoInit('public');

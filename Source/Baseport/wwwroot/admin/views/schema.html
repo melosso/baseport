@@ -5,7 +5,7 @@
                         <p class='page-sub'>Shows your tables, fields and their relations.</p>
                     </div>
                     <div class='page-actions'>
-                        <button class='btn btn-outline' onclick='loadSchema()'>Refresh</button>
+                        <button class='btn btn-outline' data-click='loadSchema'>Refresh</button>
                     </div>
                 </div>
                 <div class='schema-canvas' id='schemaCanvas'>
@@ -14,9 +14,9 @@
                         <div class='schema-nodes' id='schemaNodes'></div>
                     </div>
                     <div class='schema-zoom'>
-                        <button class='btn btn-outline btn-sm' onclick='schemaZoom(0.8)' title='Zoom out'>−</button>
+                        <button class='btn btn-outline btn-sm' data-click='schemaZoom' data-args='[0.8]' title='Zoom out'>−</button>
                         <span class='schema-zoom-pct' id='schemaZoomPct'>100%</span>
-                        <button class='btn btn-outline btn-sm' onclick='schemaZoom(1.25)' title='Zoom in'>+</button>
+                        <button class='btn btn-outline btn-sm' data-click='schemaZoom' data-args='[1.25]' title='Zoom in'>+</button>
                     </div>
                 </div>
             </div>

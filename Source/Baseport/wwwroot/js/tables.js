@@ -450,8 +450,8 @@ function renderFields(fields) {
                         ${extras ? `<div class="muted">${escapeHtml(extras)}</div>` : ''}
                     </td>
                     <td><div class="field-row-actions">
-                        <button class="icon-btn" title="Edit" onclick="openFieldEditor('${key}')">${pencilIcon}</button>
-                        <button class="icon-btn danger" title="Delete" onclick="deleteField('${key}')">${trashIcon}</button>
+                        <button class="icon-btn" title="Edit" data-click="openFieldEditor" data-args="${escapeHtml(JSON.stringify([key]))}">${pencilIcon}</button>
+                        <button class="icon-btn danger" title="Delete" data-click="deleteField" data-args="${escapeHtml(JSON.stringify([key]))}">${trashIcon}</button>
                     </div></td>`;
         wireFieldDrag(tr);
         tbody.appendChild(tr);
@@ -1558,9 +1558,9 @@ function deleteField(fieldId) {
 }
 
 /* dropdown menu */
-function toggleDropdown(e) {
-    if (e) e.stopPropagation();
-    const menu = e.currentTarget.nextElementSibling;
+function toggleDropdown(e, button) {
+    e.stopPropagation();
+    const menu = button.nextElementSibling;
     if (!menu) return;
     const opening = menu.classList.contains('hidden');
     closeDropdown();

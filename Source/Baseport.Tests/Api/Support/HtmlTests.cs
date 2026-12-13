@@ -6,20 +6,27 @@ namespace Baseport.Tests;
 public class HtmlTests
 {
     [Fact]
-    public void DeleteButtonCarriesIdentifier()
+    public void DeleteButtonHasIdentifier()
     {
         var html = Html.Button("Delete", "deleteRecord", "abc123", "ACME-001");
 
-        Assert.Contains("deleteRecord(&#39;abc123&#39;, &#39;ACME-001&#39;)", html);
+        Assert.Contains("data-click=\"deleteRecord\"", html);
+        Assert.Equal(new[] { "abc123", "ACME-001" }, Args(html));
     }
 
     [Fact]
-    public void IdentifierCannotEscapeOnclick()
+    public void IdentifierCannotEscapeArguments()
     {
-        var html = Html.Button("Delete", "deleteRecord", "abc123", "'); alert(1); //");
+        var html = Html.Button("Delete", "deleteRecord", "abc123", "\"><img src=x onerror=alert(1)>");
 
-        var decoded = html.Replace("&#39;", "'").Replace("&quot;", "\"");
-        Assert.Contains("""deleteRecord('abc123', '\'); alert(1); //')""", decoded);
+        Assert.DoesNotContain("<img", html);
+        Assert.Equal(new[] { "abc123", "\"><img src=x onerror=alert(1)>" }, Args(html));
+    }
+
+    private static string[]? Args(string html)
+    {
+        var start = html.IndexOf("data-args=\"", StringComparison.Ordinal) + "data-args=\"".Length;
+        return System.Text.Json.JsonSerializer.Deserialize<string[]>(System.Net.WebUtility.HtmlDecode(html[start..html.IndexOf('"', start)]));
     }
 
     [Fact]

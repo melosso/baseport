@@ -1012,4 +1012,21 @@ const ui = (() => {
 
 if (typeof window !== 'undefined') window.ui = ui;
 
+if (typeof document !== 'undefined') {
+    for (const type of ['click', 'change', 'input', 'submit']) {
+        document.addEventListener(
+            type,
+            (ev) => {
+                const el = ev.target.closest?.(`[data-${type}]`);
+                if (!el) return;
+                const args = JSON.parse(el.dataset.args || '[]').map((a) =>
+                    a === '$event' ? ev : a === '$el' ? el : a
+                );
+                window[el.dataset[type]](...args);
+            },
+            true
+        );
+    }
+}
+
 if (typeof window !== 'undefined') window.toggleTheme = ui.toggleTheme;

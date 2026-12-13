@@ -555,6 +555,10 @@ function setNavExpanded(open) {
         .forEach((el) => el.setAttribute('aria-expanded', String(open)));
 }
 
+function openDocs() {
+    window.open('/docs', '_blank', 'noopener');
+}
+
 function toggleSidebar() {
     const shell = document.getElementById('appShell');
     if (!shell) return;

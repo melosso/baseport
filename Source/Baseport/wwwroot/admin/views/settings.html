@@ -45,7 +45,7 @@
                                         <p class='desc'>Timestamps are stored in UTC and rendered in this zone, here and in published forms. Starts on the server's own zone.</p>
                                     </div>
                                     <div class='settings-form-footer'>
-                                        <button class='btn' onclick='submitSettings(this)'>Save</button>
+                                        <button class='btn' data-click='submitSettings' data-args='["$el"]'>Save</button>
                                     </div>
                                 </div>
                             </div>
@@ -55,7 +55,7 @@
                                         <h2>Buckets</h2>
                                         <p class='muted'>File storage at <code>/api/v1/files/{bucket}</code>. A bucket answers only when declared and enabled.</p>
                                     </div>
-                                    <button class='btn btn-outline' onclick='openBucketSheet()'>Add bucket</button>
+                                    <button class='btn btn-outline' data-click='openBucketSheet'>Add bucket</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>
@@ -96,7 +96,7 @@
                                 </div>
                                 <div class='card-footer'>
                                     <span class='muted'></span>
-                                    <button class='btn' onclick='submitApiInfo(this)'>Save</button>
+                                    <button class='btn' data-click='submitApiInfo' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                             <div class='card'>
@@ -177,11 +177,11 @@
                                         <label>Signing key</label>
                                         <p class="muted">Signed using ES256. Expose <code id="settingsAuthJwks">/api/auth/v1/jwks.json</code> for JWT middleware verification. Rotating this key terminates all active user sessions.</p>
                                     </div>
-                                    <button class='btn btn-outline' onclick='rotateAuthKey(this)'>Rotate</button>
+                                    <button class='btn btn-outline' data-click='rotateAuthKey' data-args='["$el"]'>Rotate</button>
                                 </div>
                                 <div class='card-footer'>
                                     <span class='muted'></span>
-                                    <button class='btn' onclick='submitAuthSettings(this)'>Save</button>
+                                    <button class='btn' data-click='submitAuthSettings' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                             <div class='card'>
@@ -190,7 +190,7 @@
                                         <h2>Single sign-on</h2>
                                         <p class='muted'>OpenID Connect providers on your authentication routes using discovery-compliant provider. Accounts are matched using the subject identifier issued by the provider.</p>
                                     </div>
-                                    <button class='btn btn-outline' onclick='openOidcSheet()'>Add provider</button>
+                                    <button class='btn btn-outline' data-click='openOidcSheet'>Add provider</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>
@@ -231,7 +231,7 @@
                                 </div>
                                 <div class='card-footer'>
                                     <span class='muted'></span>
-                                    <button class='btn' onclick='saveProviderSettings(this)'>Save</button>
+                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                             <div class='card'>
@@ -263,7 +263,7 @@
                                 </div>
                                 <div class='card-footer'>
                                     <span class='muted'></span>
-                                    <button class='btn' onclick='saveProviderSettings(this)'>Save</button>
+                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                             <div class='card'>
@@ -281,7 +281,7 @@
                                 </div>
                                 <div class='card-footer'>
                                     <span class='muted'></span>
-                                    <button class='btn' onclick='saveProviderSettings(this)'>Save</button>
+                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                         </div>
@@ -298,7 +298,7 @@
                                 <div class='card-footer'>
                                     <p class='muted'>
                                     </p>
-                                    <button class='btn btn-primary' onclick='saveAllowedOrigins(this)'>Save</button>
+                                    <button class='btn btn-primary' data-click='saveAllowedOrigins' data-args='["$el"]'>Save</button>
                                 </div>
                             </div>
                             <div class='card'>
@@ -312,7 +312,7 @@
                             <div class='card'>
                                 <div class='card-header'>
                                     <div><h2>Secrets</h2></div>
-                                    <button class='btn btn-outline' onclick='openSecretSheet()'>Add secret</button>
+                                    <button class='btn btn-outline' data-click='openSecretSheet'>Add secret</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>
@@ -327,7 +327,7 @@
                             <div class='card'>
                                 <div class='card-header'>
                                     <div><h2>Connections</h2></div>
-                                    <button class='btn btn-outline' onclick='openConnectionSheet()'>Add connection</button>
+                                    <button class='btn btn-outline' data-click='openConnectionSheet'>Add connection</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>
@@ -342,7 +342,7 @@
                             <div class='card'>
                                 <div class='card-header'>
                                     <div><h2>Clones</h2></div>
-                                    <button class='btn btn-outline' onclick='openCloneSheet()'>Add clone</button>
+                                    <button class='btn btn-outline' data-click='openCloneSheet'>Add clone</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>
@@ -372,7 +372,7 @@
                                         <p class='desc'>How many backups to keep. Older ones are deleted automatically.</p>
                                     </div>
                                     <div class='settings-form-footer'>
-                                        <button class='btn' onclick='saveBackupSettings(this)'>Save</button>
+                                        <button class='btn' data-click='saveBackupSettings' data-args='["$el"]'>Save</button>
                                     </div>
                                 </div>
                             </div>
@@ -409,15 +409,15 @@
                                         <p class='desc'>Prepended to every object key. Allows you to split your data in the same bucket.</p>
                                     </div>
                                     <div class='settings-form-footer'>
-                                        <button class='btn btn-outline' id='settingsS3TestBtn' onclick='testS3Settings(this)'>Test connection</button>
-                                        <button class='btn' onclick='saveS3Settings(this)'>Save</button>
+                                        <button class='btn btn-outline' id='settingsS3TestBtn' data-click='testS3Settings' data-args='["$el"]'>Test connection</button>
+                                        <button class='btn' data-click='saveS3Settings' data-args='["$el"]'>Save</button>
                                     </div>
                                 </div>
                             </div>
                             <div class='card'>
                                 <div class='card-header'>
                                     <div><h2>Archives</h2><p class='muted'>Database, uploads and keys.</p></div>
-                                    <button class='btn btn-outline' id='triggerBackupBtn' onclick='triggerBackup()'>Trigger backup</button>
+                                    <button class='btn btn-outline' id='triggerBackupBtn' data-click='triggerBackup'>Trigger backup</button>
                                 </div>
                                 <div class='table-wrap'>
                                     <table class='table'>

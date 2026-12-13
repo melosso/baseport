@@ -4,15 +4,7 @@
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <meta name='color-scheme' content='light dark'>
-    <script>
-        (function () {
-            var stored = null;
-            try { stored = localStorage.getItem('baseport.theme'); } catch (e) {}
-            var dark = stored ? stored === 'dark'
-                : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        })();
-    </script>
+    <script src='/js/theme-init.js'></script>
     <title>Sign in</title>
     <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
     <link rel='stylesheet' href='/ui.css'>
@@ -20,7 +12,7 @@
 </head>
 <body>
     <div class='signin-theme'>
-        <button type='button' class='topbar-btn' onclick='toggleTheme()' title='Toggle theme'>
+        <button type='button' class='topbar-btn' data-click='toggleTheme' title='Toggle theme'>
             <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7'></path></svg>
         </button>
     </div>
@@ -28,7 +20,7 @@
     <main class='signin'>
         <div class='signin-mark' role='img' aria-label='Baseport'></div>
 
-        <form class='signin-panel' onsubmit='return bpSignIn(event)'>
+        <form class='signin-panel' data-submit='bpSignIn' data-args='["$event"]'>
             <header class='signin-header'>
                 <h1>Sign in</h1>
                 <p>Use the account you registered with.</p>
@@ -57,9 +49,6 @@
     <script src='/js/connection.js'></script>
     <script src='/js/sso.js'></script>
     <script src='/js/userauth.js'></script>
-    <script>
-        bpGuestOnly();
-        ssoInit('public');
-    </script>
+    <script src='/js/page-login.js'></script>
 </body>
 </html>

@@ -301,6 +301,14 @@ const SECTION_ROUTES = {
     logs: () => loadLogs()
 };
 
+function selectText(el) {
+    el.select();
+}
+
+function reloadTables() {
+    return loadTables().then(() => render());
+}
+
 async function render() {
     const route = parseRoute();
     currentSection = route.section;

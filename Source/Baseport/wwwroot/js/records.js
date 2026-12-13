@@ -68,8 +68,8 @@ function renderRecordPager(data) {
     const label = data.countExact ? `${data.total}` : `${data.total}+`;
     const last = data.countExact ? data.page >= pages : !data.hasMore;
     el.innerHTML = `<span class="muted">${from}-${Math.max(from, to)} of ${label}</span>
-                <button class="btn btn-outline btn-sm" ${data.page <= 1 ? 'disabled' : ''} onclick="loadRecords(${data.page - 1})">Previous</button>
-                <button class="btn btn-outline btn-sm" ${last ? 'disabled' : ''} onclick="loadRecords(${data.page + 1})">Next</button>`;
+                <button class="btn btn-outline btn-sm" ${data.page <= 1 ? 'disabled' : ''} data-click="loadRecords" data-args="[${data.page - 1}]">Previous</button>
+                <button class="btn btn-outline btn-sm" ${last ? 'disabled' : ''} data-click="loadRecords" data-args="[${data.page + 1}]">Next</button>`;
 }
 
 function deleteRecord(rid, label) {

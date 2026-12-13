@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xunit;
 using Baseport;
 using Microsoft.AspNetCore.Http;
@@ -299,29 +300,19 @@ public class AuthTests
         Assert.Equal(expected, Html.Text(raw));
     }
 
-    [Theory]
-    [InlineData("plain", "plain")]
-    [InlineData("it's", "it\\'s")]
-    [InlineData("back\\slash", "back\\\\slash")]
-    [InlineData("line\nbreak", "line\\nbreak")]
-    public void OnclickIdsEscaped(string raw, string expected)
-    {
-
-        Assert.Equal(expected, Html.JsString(raw));
-    }
-
     [Fact]
     public void ButtonEscapesBothContexts()
     {
         var html = Html.Button("Delete", "deleteRecord", "it's\"bad");
 
-        var start = html.IndexOf("onclick=\"", StringComparison.Ordinal) + "onclick=\"".Length;
+        var start = html.IndexOf("data-args=\"", StringComparison.Ordinal) + "data-args=\"".Length;
         var attribute = html[start..html.IndexOf('"', start)];
 
         Assert.DoesNotContain("<", attribute);
         Assert.DoesNotContain(">", attribute);
-
-        Assert.Contains("\\&#39;", attribute);
+        Assert.DoesNotContain("'", attribute);
+        Assert.Contains("data-click=\"deleteRecord\"", html);
+        Assert.Equal(new[] { "it's\"bad" }, JsonSerializer.Deserialize<string[]>(System.Net.WebUtility.HtmlDecode(attribute)));
     }
 
     [Fact]

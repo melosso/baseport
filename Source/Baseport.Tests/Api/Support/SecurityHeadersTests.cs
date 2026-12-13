@@ -34,5 +34,5 @@ public class SecurityHeadersTests
 
     [Fact]
     public async Task ConsoleKeepsPolicy() =>
-        Assert.Contains("script-src 'self'", await PolicyForAsync("/_/admin"));
+        Assert.Contains("script-src 'self';", await PolicyForAsync("/_/admin"));
 }

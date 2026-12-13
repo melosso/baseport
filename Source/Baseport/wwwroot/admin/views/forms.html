@@ -6,12 +6,12 @@
                             <p class='page-sub'>Embed your data through forms, anywhere.</p>
                         </div>
                         <div class='page-actions'>
-                            <select id='formsFilterKind' class='input' onchange='renderFormsList()'>
+                            <select id='formsFilterKind' class='input' data-change='renderFormsList'>
                                 <option value=''>All types</option>
                                 <option value='form'>Forms</option>
                                 <option value='list'>Lists</option>
                             </select>
-                            <button class='btn' onclick='navigate("/forms/new")'>New form</button>
+                            <button class='btn' data-click='navigate' data-args='["/forms/new"]'>New form</button>
                         </div>
                     </div>
 
@@ -38,16 +38,16 @@
                             <p class='page-sub' id='formEditorHint'>Pick a table and a kind, then configure what the form does.</p>
                         </div>
                         <div class='page-actions'>
-                            <button class='btn btn-outline btn-danger hidden' id='formDeleteBtn' onclick='deleteCurrentForm()'>Delete</button>
-                            <button class='btn btn-outline hidden' id='formPreviewBtn' onclick='previewCurrentForm()'>Preview ↗</button>
-                            <button class='btn btn-outline' onclick='cancelFormEditor()'>Cancel</button>
-                            <button class='btn' id='saveFormBtn' onclick='saveForm(this)'>Publish form</button>
+                            <button class='btn btn-outline btn-danger hidden' id='formDeleteBtn' data-click='deleteCurrentForm'>Delete</button>
+                            <button class='btn btn-outline hidden' id='formPreviewBtn' data-click='previewCurrentForm'>Preview ↗</button>
+                            <button class='btn btn-outline' data-click='cancelFormEditor'>Cancel</button>
+                            <button class='btn' id='saveFormBtn' data-click='saveForm' data-args='["$el"]'>Publish form</button>
                         </div>
                     </div>
 
                     <div class='grid-form two'>
                         <input type='text' id='formTitle' class='input' placeholder='Form title'>
-                        <select id='formTable' class='input' onchange='onFormTableChange()'></select>
+                        <select id='formTable' class='input' data-change='onFormTableChange'></select>
                     </div>
                     <input type='text' id='formDescription' class='input' placeholder='Description (optional)'>
 
@@ -56,13 +56,13 @@
                          editor states it instead of offering it. -->
                     <div class='form-shape'>
                         <div class='segmented' id='formKinds'>
-                            <button type='button' class='seg-btn active' data-kind='form' onclick='chooseKind("form")'>Form</button>
-                            <button type='button' class='seg-btn' data-kind='list' onclick='chooseKind("list")'>List</button>
+                            <button type='button' class='seg-btn active' data-kind='form' data-click='chooseKind' data-args='["form"]'>Form</button>
+                            <button type='button' class='seg-btn' data-kind='list' data-click='chooseKind' data-args='["list"]'>List</button>
                         </div>
                         <span class='badge hidden' id='formKindBadge'></span>
                         <div class='form-actions-pick' id='formActions'>
-                            <label class='switch-row'><span class='switch'><input type='checkbox' value='submit' onchange='onActionsChange()'><span class='track'></span><span class='thumb'></span></span><span>Create records</span></label>
-                            <label class='switch-row'><span class='switch'><input type='checkbox' value='lookup' onchange='onActionsChange()'><span class='track'></span><span class='thumb'></span></span><span>Look up a record</span></label>
+                            <label class='switch-row'><span class='switch'><input type='checkbox' value='submit' data-change='onActionsChange'><span class='track'></span><span class='thumb'></span></span><span>Create records</span></label>
+                            <label class='switch-row'><span class='switch'><input type='checkbox' value='lookup' data-change='onActionsChange'><span class='track'></span><span class='thumb'></span></span><span>Look up a record</span></label>
                         </div>
                     </div>
                     <p class='muted field-hint' id='formKindHint'></p>
@@ -91,13 +91,13 @@
                             <div class='builder-main'>
                                 <div class='builder-toolbar'>
                                     <div class='segmented'>
-                                        <button type='button' class='seg-btn' id='builderUndo' onclick='undoLayout()' title='Undo' disabled>↶ Undo</button>
-                                        <button type='button' class='seg-btn' id='builderRedo' onclick='redoLayout()' title='Redo' disabled>↷ Redo</button>
+                                        <button type='button' class='seg-btn' id='builderUndo' data-click='undoLayout' title='Undo' disabled>↶ Undo</button>
+                                        <button type='button' class='seg-btn' id='builderRedo' data-click='redoLayout' title='Redo' disabled>↷ Redo</button>
                                     </div>
                                     <div class='segmented' id='builderViewport'>
-                                        <button type='button' class='seg-btn active' onclick='setBuilderViewport("desktop", this)'>Desktop</button>
-                                        <button type='button' class='seg-btn' onclick='setBuilderViewport("tablet", this)'>Tablet</button>
-                                        <button type='button' class='seg-btn' onclick='setBuilderViewport("mobile", this)'>Mobile</button>
+                                        <button type='button' class='seg-btn active' data-click='setBuilderViewport' data-args='["desktop", "$el"]'>Desktop</button>
+                                        <button type='button' class='seg-btn' data-click='setBuilderViewport' data-args='["tablet", "$el"]'>Tablet</button>
+                                        <button type='button' class='seg-btn' data-click='setBuilderViewport' data-args='["mobile", "$el"]'>Mobile</button>
                                     </div>
                                 </div>
                                 <div class='builder-canvas' id='layoutCanvas'>
@@ -126,14 +126,14 @@
                     <div id='kindLookup' class='hidden'>
                         <div class='lookup-onboard-nav hidden' id='lookupOnboardNav'>
                             <div class='segmented'>
-                                <button type='button' class='seg-btn' data-step='0' onclick='goToLookupStep(0)'>1. Match on</button>
-                                <button type='button' class='seg-btn' data-step='1' onclick='goToLookupStep(1)'>2. Show</button>
-                                <button type='button' class='seg-btn' data-step='2' onclick='goToLookupStep(2)'>3. Not-found message</button>
+                                <button type='button' class='seg-btn' data-step='0' data-click='goToLookupStep' data-args='[0]'>1. Match on</button>
+                                <button type='button' class='seg-btn' data-step='1' data-click='goToLookupStep' data-args='[1]'>2. Show</button>
+                                <button type='button' class='seg-btn' data-step='2' data-click='goToLookupStep' data-args='[2]'>3. Not-found message</button>
                             </div>
                             <div class='row'>
-                                <button type='button' class='btn btn-outline btn-sm hidden' id='lookupOnboardBack' onclick='lookupOnboardBack()'>Back</button>
-                                <button type='button' class='btn btn-outline btn-sm' id='lookupOnboardSkip' onclick='lookupOnboardSkip()'>Skip setup</button>
-                                <button type='button' class='btn btn-sm' id='lookupOnboardNext' onclick='lookupOnboardNext()' disabled>Next</button>
+                                <button type='button' class='btn btn-outline btn-sm hidden' id='lookupOnboardBack' data-click='lookupOnboardBack'>Back</button>
+                                <button type='button' class='btn btn-outline btn-sm' id='lookupOnboardSkip' data-click='lookupOnboardSkip'>Skip setup</button>
+                                <button type='button' class='btn btn-sm' id='lookupOnboardNext' data-click='lookupOnboardNext' disabled>Next</button>
                             </div>
                         </div>
                         <div class='setting-row' id='lookupStepMatch'>
@@ -156,8 +156,8 @@
                                 <div class='builder-main'>
                                     <div class='builder-toolbar'>
                                         <div class='segmented'>
-                                            <button type='button' class='seg-btn' id='lookupResultUndo' onclick='undoLookupResult()' title='Undo' disabled>↶ Undo</button>
-                                            <button type='button' class='seg-btn' id='lookupResultRedo' onclick='redoLookupResult()' title='Redo' disabled>↷ Redo</button>
+                                            <button type='button' class='seg-btn' id='lookupResultUndo' data-click='undoLookupResult' title='Undo' disabled>↶ Undo</button>
+                                            <button type='button' class='seg-btn' id='lookupResultRedo' data-click='redoLookupResult' title='Redo' disabled>↷ Redo</button>
                                         </div>
                                     </div>
                                     <div class='builder-canvas' id='lookupResultCanvas'>
@@ -185,8 +185,8 @@
                             <div class='builder-main'>
                                 <div class='builder-toolbar'>
                                     <div class='segmented'>
-                                        <button type='button' class='seg-btn' id='listUndo' onclick='undoListColumns()' title='Undo' disabled>↶ Undo</button>
-                                        <button type='button' class='seg-btn' id='listRedo' onclick='redoListColumns()' title='Redo' disabled>↷ Redo</button>
+                                        <button type='button' class='seg-btn' id='listUndo' data-click='undoListColumns' title='Undo' disabled>↶ Undo</button>
+                                        <button type='button' class='seg-btn' id='listRedo' data-click='redoListColumns' title='Redo' disabled>↷ Redo</button>
                                     </div>
                                 </div>
                                 <div class='builder-canvas' id='listCanvas'>
@@ -209,7 +209,7 @@
                             </div>
                             <div>
                                 <div id='listFilters'></div>
-                                <button type='button' class='btn btn-outline btn-sm' onclick='addListFilter()'>Add filter</button>
+                                <button type='button' class='btn btn-outline btn-sm' data-click='addListFilter'>Add filter</button>
                             </div>
                         </div>
                         <div class='setting-row stack'>
@@ -219,7 +219,7 @@
                             </div>
                             <div>
                                 <div id='listActions'></div>
-                                <button type='button' class='btn btn-outline btn-sm' onclick='addListAction()'>Add action</button>
+                                <button type='button' class='btn btn-outline btn-sm' data-click='addListAction'>Add action</button>
                             </div>
                         </div>
                         <div class='setting-row'>

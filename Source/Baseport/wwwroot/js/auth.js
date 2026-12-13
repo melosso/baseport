@@ -244,7 +244,8 @@ function authMode() {
     return document.getElementById('tabOtp').classList.contains('active') ? 'otp' : 'password';
 }
 
-function showForgot() {
+function showForgot(ev) {
+    ev.preventDefault();
     showPanel('forgot');
 }
 

@@ -4,15 +4,7 @@
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <meta name='color-scheme' content='light dark'>
-    <script>
-        (function () {
-            var stored = null;
-            try { stored = localStorage.getItem('baseport.theme'); } catch (e) {}
-            var dark = stored ? stored === 'dark'
-                : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        })();
-    </script>
+    <script src='/js/theme-init.js'></script>
     <style>
         * {
             -webkit-user-select: none;
@@ -29,10 +21,10 @@
 </head>
 <body>
     <div class='shell' id='appShell' hidden>
-        <div class='nav-scrim' id='navScrim' onclick='closeNavDrawer()' aria-hidden='true'></div>
+        <div class='nav-scrim' id='navScrim' data-click='closeNavDrawer' aria-hidden='true'></div>
         <aside class='sidebar' id='sidebar'>
             <div class='sidebar-brand'>
-                <button type='button' class='brand-trigger' onclick='toggleSidebar()' title='Toggle sidebar' aria-expanded='true'>
+                <button type='button' class='brand-trigger' data-click='toggleSidebar' title='Toggle sidebar' aria-expanded='true'>
                     <span class='brand-mark'>
                         <svg class='brand-glyph' width='12' height='12' viewBox='0 0 20 20' fill='none' stroke='#FDFDFD' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'>
                             <path d='M5 4v12'/><path d='M7 4h4.5a3 3 0 0 1 0 6H7'/><path d='M7 10h5a3 3 0 0 1 0 6H7'/>
@@ -45,7 +37,7 @@
             <nav class='side-nav' id='sectionNav'></nav>
 
             <div class='sidebar-footer'>
-                <button type='button' class='account-trigger' onclick='toggleAccountMenu(event)' title='Account'>
+                <button type='button' class='account-trigger' data-click='toggleAccountMenu' data-args='["$event"]' title='Account'>
                     <span class='avatar' id='sidebarAvatar'>A</span>
                     <span class='account-meta'>
                         <span class='account-name' id='sidebarAccountName'></span>
@@ -59,34 +51,34 @@
                     </div>
                     <div class='account-menu-sep' role='separator'></div>
                     <div class='account-menu-nest'>
-                        <button type='button' role='menuitem' id='appearanceTrigger' aria-haspopup='menu' aria-expanded='false' onclick='toggleAppearance(event)'>
+                        <button type='button' role='menuitem' id='appearanceTrigger' aria-haspopup='menu' aria-expanded='false' data-click='toggleAppearance' data-args='["$event"]'>
                             Appearance
                             <svg class='account-menu-chevron' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m9 18 6-6-6-6'/></svg>
                         </button>
                         <div class='account-submenu hidden' id='appearanceMenu' role='menu' aria-label='Appearance'>
-                            <button type='button' role='menuitemradio' data-appearance='light' onclick='chooseAppearance("light", event)'>Light</button>
-                            <button type='button' role='menuitemradio' data-appearance='dark' onclick='chooseAppearance("dark", event)'>Dark</button>
-                            <button type='button' role='menuitemradio' data-appearance='system' onclick='chooseAppearance("system", event)'>System</button>
+                            <button type='button' role='menuitemradio' data-appearance='light' data-click='chooseAppearance' data-args='["light", "$event"]'>Light</button>
+                            <button type='button' role='menuitemradio' data-appearance='dark' data-click='chooseAppearance' data-args='["dark", "$event"]'>Dark</button>
+                            <button type='button' role='menuitemradio' data-appearance='system' data-click='chooseAppearance' data-args='["system", "$event"]'>System</button>
                         </div>
                     </div>
-                    <button type='button' role='menuitem' onclick='openTwoFactor()'>Two-factor</button>
+                    <button type='button' role='menuitem' data-click='openTwoFactor'>Two-factor</button>
                     <div class='account-menu-sep' role='separator'></div>
-                    <button type='button' role='menuitem' onclick='signOut()'>Sign out</button>
+                    <button type='button' role='menuitem' data-click='signOut'>Sign out</button>
                 </div>
             </div>
         </aside>
 
         <div class='workspace'>
             <header class='topbar'>
-                <button type='button' class='topbar-trigger' onclick='toggleSidebar()' title='Toggle sidebar' aria-expanded='true'>
+                <button type='button' class='topbar-trigger' data-click='toggleSidebar' title='Toggle sidebar' aria-expanded='true'>
                     <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M4 6h16M4 12h16M4 18h16'/></svg>
                 </button>
                 <nav class='breadcrumb' id='breadcrumb' aria-label='Breadcrumb'></nav>
                 <div class='topbar-actions'>
-                    <button type='button' class='topbar-btn' onclick="window.open('/docs', '_blank', 'noopener')" title='API reference'>
+                    <button type='button' class='topbar-btn' data-click='openDocs' title='API reference'>
                         <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z'/><path d='M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z'/></svg>
                     </button>
-                    <button type='button' class='topbar-btn' onclick='toggleTheme()' title='Toggle theme'>
+                    <button type='button' class='topbar-btn' data-click='toggleTheme' title='Toggle theme'>
                         <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7'/></svg>
                     </button>
                 </div>

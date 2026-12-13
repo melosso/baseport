@@ -27,12 +27,12 @@ function renderActionsList() {
             const status = a.isEnabled
                 ? '<span class="badge badge-ok">Enabled</span>'
                 : '<span class="badge">Disabled</span>';
-            return `<tr class="row-link" onclick="navigate('/actions/${a.id}')">
+            return `<tr class="row-link" data-click="navigate" data-args="${escapeHtml(JSON.stringify([`/actions/${a.id}`]))}">
                 <td>${escapeHtml(a.name || 'Untitled action')}</td>
                 <td>${escapeHtml(actionTableName(a.tableId))}</td>
                 <td>${TRIGGER_LABELS[a.triggerKind] || a.triggerKind}</td>
                 <td>${status}</td>
-                <td><button class="btn btn-outline btn-sm btn-danger" onclick="event.stopPropagation(); deleteAction('${a.id}')">Delete</button></td>
+                <td><button class="btn btn-outline btn-sm btn-danger" data-click="deleteAction" data-args="${escapeHtml(JSON.stringify([a.id]))}">Delete</button></td>
             </tr>`;
         })
         .join('');

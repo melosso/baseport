@@ -152,6 +152,46 @@ module.redoLookupResult = redoLookupResult;
     };
 }
 
+test('PagesRunNoInlineScriptOrHandler', () => {
+    const files = [];
+    const walk = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (entry.name !== 'vendor') walk(full);
+            } else if (/\.(html|js)$/.test(entry.name)) files.push(full);
+        }
+    };
+    walk(wwwroot);
+    const hits = [];
+    for (const file of files) {
+        const text = fs.readFileSync(file, 'utf8');
+        const rel = path.relative(wwwroot, file);
+        for (const m of text.matchAll(/\son[a-z]+\s*=\s*\\?["']/g)) hits.push(`${rel}: ${m[0].trim()}`);
+        if (file.endsWith('.html'))
+            for (const m of text.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))
+                if (m[1].trim()) hits.push(`${rel}: inline script`);
+    }
+    assert.deepStrictEqual(hits, []);
+});
+
+test('DelegatedHandlersNameGlobalFunctions', () => {
+    const scripts = [...ADMIN_SCRIPTS.map(read), read('js/userauth.js'), read('js/sso.js')].join('\n');
+    const names = new Set();
+    for (const file of [
+        ...HTML_PARTS,
+        ...AUTH_PART,
+        'auth/login.html',
+        'auth/register.html',
+        'auth/profile.html',
+        ...ADMIN_SCRIPTS
+    ])
+        for (const m of read(file).matchAll(/data-(?:click|change|input|submit)=["']([A-Za-z_]\w*)["']/g))
+            names.add(m[1]);
+    const missing = [...names].filter((n) => !new RegExp(`\\bfunction ${n}\\(`).test(scripts));
+    assert.deepStrictEqual(missing, []);
+});
+
 test('LookupOnlyShowsInactiveBuilder', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['lookup']);
@@ -420,6 +460,8 @@ test('LoadedScriptsExist', () => {
 test('ScriptLoadOrder', () => {
     const consoleHtml = HTML_PARTS.map(read).join('\n');
     const order = [...consoleHtml.matchAll(/<script src='\/([^']+)'/g)].map((m) => m[1]);
+    assert.strictEqual(order[0], 'js/theme-init.js', 'the theme must be set before the page paints');
+    order.shift();
     assert.ok(order.indexOf('ui.js') === 0, 'ui.js must load first: every other file calls it');
     assert.ok(order.indexOf('js/auth.js') === order.length - 1, 'auth.js must load last: it boots the app');
     assert.ok(order.indexOf('forms.js') < order.indexOf('js/auth.js'), 'forms.js must precede auth.js');
@@ -684,7 +726,7 @@ test('BracesInHeaderStayLiteral', () => {
 
 test('ApiImportBesideFileImport', () => {
     assert.ok(
-        read('admin/views/tables.html').includes("openRemoteImport()'>Import from API"),
+        read('admin/views/tables.html').includes("data-click='openRemoteImport'>Import from API"),
         'the tables menu lost Import from API'
     );
     assert.ok(
@@ -781,7 +823,7 @@ test('SignInBackdropIsStatic', () => {
 
 test('AccountMenuOffersTwoFactor', () => {
     const shell = read('admin/_shell.html');
-    assert.ok(/id='accountMenu'[\s\S]*onclick='openTwoFactor\(\)'/.test(shell), 'the menu has no two-factor item');
+    assert.ok(/id='accountMenu'[\s\S]*data-click='openTwoFactor'/.test(shell), 'the menu has no two-factor item');
     assert.ok(/function openTwoFactor/.test(read('js/auth.js')), 'the two-factor handler is not defined');
 });
 
@@ -828,7 +870,10 @@ test('ForgotLinkSwapsCard', () => {
     const page = read('admin/_auth.html');
     const auth = read('js/auth.js');
     assert.ok(page.includes("href='/forgot-password'"), 'the forgot link is gone');
-    assert.ok(/onclick='showForgot\(\);return false/.test(page), 'the link no longer swaps the card in place');
+    assert.ok(
+        /data-click='showForgot' data-args='\["\$event"\]'/.test(page),
+        'the link no longer swaps the card in place'
+    );
     assert.ok(page.includes("id='forgotCard' hidden"), 'the forgot card is not hidden behind the login form');
     const forgot = page.slice(page.indexOf("id='forgotCard'"), page.indexOf("id='changeCard'"));
     assert.ok(/command line|shell|baseport accounts/i.test(forgot), 'the card no longer explains the only reset path');
@@ -869,19 +914,25 @@ test('ChangeCardIsForm', () => {
     const page = read('admin/_auth.html');
     const card = page.slice(page.indexOf("id='changeCard'"));
     assert.ok(/<form[^>]*id='changeCard'/.test(page), 'the change card is not a form');
-    assert.ok(/onsubmit='return changePassword\(event\)'/.test(page), 'the change card has no submit handler');
+    assert.ok(
+        /data-submit='changePassword' data-args='\["\$event"\]'/.test(page),
+        'the change card has no submit handler'
+    );
     assert.ok(
         /<button[^>]*type='submit'/.test(card.slice(0, card.indexOf('</form>'))),
         'the set-password button never submits'
     );
     assert.ok(/id='newPass2'/.test(page), 'the new password is confirmed only once');
-    assert.ok(/onclick='signOut\(\)'>Cancel/.test(card), 'the change card has no way out');
+    assert.ok(/data-click='signOut'>Cancel/.test(card), 'the change card has no way out');
 });
 
 test('ChangeCardValidatesInScript', () => {
     const page = read('admin/_auth.html');
     const auth = read('js/auth.js');
-    assert.ok(!/id='changeCard'[^>]*oninput/.test(page), 'the change card still validates from an inline handler');
+    assert.ok(
+        !/id='changeCard'[^>]*(oninput|data-input)/.test(page),
+        'the change card still validates from an inline handler'
+    );
     assert.ok(auth.includes("card.addEventListener('input'"), 'the change card lost its live validation');
 });
 
@@ -1030,7 +1081,7 @@ test('BackupsPaneRetention', () => {
     const html = read('admin/views/settings.html');
     const settings = read('js/settings.js');
     assert.ok(html.includes("id='settingsBackupRetention'"), 'the retention input is gone');
-    assert.ok(html.includes("onclick='triggerBackup()'>Trigger backup"), 'the trigger control is gone');
+    assert.ok(html.includes("data-click='triggerBackup'>Trigger backup"), 'the trigger control is gone');
     assert.ok(/<tbody id='backupsBody'><\/tbody>/.test(html), 'the backups table body is gone');
     assert.ok(settings.includes("'/api/_admin/backups'"), 'backups no longer read the store');
     assert.ok(settings.includes('function deleteBackup('), 'deleteBackup is gone');
@@ -1048,7 +1099,7 @@ test('BackupsPaneLayout', () => {
         pane.indexOf('<h2>Backup settings</h2>') < pane.indexOf('<h2>Archives</h2>'),
         'the settings card no longer leads'
     );
-    assert.ok(pane.includes("onclick='triggerBackup()'>Trigger backup"), 'the trigger control is gone');
+    assert.ok(pane.includes("data-click='triggerBackup'>Trigger backup"), 'the trigger control is gone');
     assert.ok(/\.settings-form-footer\s*\{[^}]*gap:\s*\.5rem/.test(css), 'footer buttons can still touch');
 });
 
@@ -1070,8 +1121,8 @@ test('SummaryCardsReportWeight', () => {
 test('UsersPageLayout', () => {
     const auth = read('admin/views/auth.html');
     assert.ok(/<div class='page-actions'>/.test(auth), 'the users header has no actions');
-    assert.ok(/onclick='loadAccounts\(\)'>Refresh/.test(auth), 'the users header lost its refresh button');
-    assert.ok(/onclick='openAccountForm\(\)'>New user/.test(auth), 'the add-user control is no longer next to refresh');
+    assert.ok(/data-click='loadAccounts'>Refresh/.test(auth), 'the users header lost its refresh button');
+    assert.ok(/data-click='openAccountForm'>New user/.test(auth), 'the add-user control is no longer next to refresh');
     assert.ok(
         /accounts-toolbar[\s\S]*?<div class='table-pager' id='accountsPager'>/.test(auth),
         'the pager is no longer inside the toolbar'
@@ -1095,13 +1146,13 @@ test('CreateControlsInHeader', () => {
     assert.ok(!/action: \(\) => ui\.button\('New'/.test(sidebar), 'a New button crept back into the sidebar');
     const sql = read('admin/views/sql.html');
     assert.ok(/<div class='page-actions'>/.test(sql), 'the sql header includes no actions');
-    assert.ok(/onclick='newQuery\(\)'/.test(sql), 'the sql header lost its new-query button');
-    assert.ok(/onclick='saveQuery\(\)'[\s\S]*>Save/.test(sql), 'the sql header lost its save button');
-    assert.ok(/onclick='runSql\(\)'[\s\S]*>Execute/.test(sql), 'the sql header lost its execute button');
+    assert.ok(/data-click='newQuery'/.test(sql), 'the sql header lost its new-query button');
+    assert.ok(/data-click='saveQuery'[\s\S]*>Save/.test(sql), 'the sql header lost its save button');
+    assert.ok(/data-click='runSql'[\s\S]*>Execute/.test(sql), 'the sql header lost its execute button');
     assert.ok(!/class='sql-actions'/.test(sql), 'the sql actions still live in the card bar');
-    assert.ok(/onclick='renameCurrentQuery\(\)'[\s\S]*>Rename/.test(sql), 'Rename is not in the sql header actions');
+    assert.ok(/data-click='renameCurrentQuery'[\s\S]*>Rename/.test(sql), 'Rename is not in the sql header actions');
     assert.ok(
-        /title='Delete query'[^>]*onclick='deleteCurrentQuery\(\)'/.test(sql),
+        /title='Delete query'[^>]*data-click='deleteCurrentQuery'/.test(sql),
         'Delete is not an icon-only action in the sql header'
     );
     assert.ok(!/deleteCurrentQuery\(\)'[\s\S]*>Delete\b/.test(sql), 'Delete still includes its text label');
@@ -1134,7 +1185,7 @@ test('ConsoleChromeLayout', () => {
 test('NewTableFromOverview', () => {
     const tables = read('admin/views/tables.html');
     const core = read('js/core.js');
-    assert.ok(/newTable\(\)/.test(tables), 'the tables overview lost its New table action');
+    assert.ok(/data-click='newTable'/.test(tables), 'the tables overview lost its New table action');
     assert.ok(/function\s+newTable/.test(core), 'newTable is gone');
     assert.ok(!/createMenu/.test(read('js/sidebar.js')), 'the sidebar still builds a create menu');
 });
@@ -1160,7 +1211,7 @@ test('SqlActionsNeedSavedQuery', () => {
 test('FormEditorHasDelete', () => {
     const forms = read('admin/views/forms.html');
     assert.ok(
-        /class='[^']*hidden[^']*' id='formDeleteBtn' onclick='deleteCurrentForm\(\)'[\s\S]*>Delete/.test(forms),
+        /class='[^']*hidden[^']*' id='formDeleteBtn' data-click='deleteCurrentForm'[\s\S]*>Delete/.test(forms),
         'the form editor header lost its Delete button'
     );
     const formsJs = read('forms.js');
@@ -1181,7 +1232,7 @@ test('FormsRowHasOpen', () => {
     const fragments = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
     const formsRow = fragments.slice(fragments.indexOf('fragments/forms'), fragments.indexOf('fragments/accounts'));
     assert.ok(
-        /class=\\"row-link\\" onclick=\\"navigate\('\/forms\//.test(formsRow),
+        /class=\\"row-link\\"\{Html\.Click\("navigate", \$"\/forms\//.test(formsRow),
         'the forms row is not a row-link that navigates to the editor'
     );
     assert.ok(
@@ -1331,17 +1382,15 @@ test('TablesSubbarMarksProxy', () => {
 test('TopbarLinksReference', () => {
     const shell = read('admin/_shell.html');
     assert.ok(
-        /class='topbar-actions'[\s\S]*window\.open\('\/docs'/.test(shell),
+        /class='topbar-actions'[\s\S]*data-click='openDocs'/.test(shell) &&
+            /window\.open\('\/docs'/.test(read('js/sidebar.js')),
         'the topbar no longer links the API reference'
     );
     assert.ok(
-        /onclick='toggleAccountMenu\(event\)'/.test(shell),
+        /data-click='toggleAccountMenu' data-args='\["\$event"\]'/.test(shell),
         'the account trigger drops the click event, the popout closes instantly'
     );
-    assert.ok(
-        /id='accountMenu'[\s\S]*onclick='signOut\(\)'/.test(shell),
-        'the account popout lost its Sign out action'
-    );
+    assert.ok(/id='accountMenu'[\s\S]*data-click='signOut'/.test(shell), 'the account popout lost its Sign out action');
 });
 
 test('SidebarCollapsePersists', () => {
@@ -1379,7 +1428,13 @@ test('SchemaCanvasLayout', () => {
 /* the public API reference */
 
 test('ReferenceServedLocally', () => {
-    const docs = read('docs.html');
+    const page = read('docs.html');
+    assert.ok(
+        page.indexOf("src='/js/docs-config.js'") >= 0 &&
+            page.indexOf("src='/js/docs-config.js'") < page.indexOf("src='/js/vendor/scalar-api-reference.js'"),
+        'the Scalar configuration must load before the Scalar bundle'
+    );
+    const docs = page + read('js/docs-config.js');
     const external = [...docs.matchAll(/(?:src|href)=['"](https?:)?\/\//g)].map((m) => m[0]);
     assert.deepStrictEqual(external, [], `docs.html loads something off-origin: ${external.join(', ')}`);
     assert.ok(docs.includes("src='/js/vendor/scalar-api-reference.js'"), 'the vendored Scalar bundle is not loaded');
@@ -1408,8 +1463,11 @@ test('ReferenceDocumentsPublishedSpec', () => {
 
 test('ConsoleLinksToReference', () => {
     const html = readHtml();
-    assert.ok(html.includes("window.open('/docs'"), 'the rail no longer opens the API reference');
-    assert.ok(!html.includes("window.open('/api/openapi.json'"), 'the rail still opens raw JSON');
+    assert.ok(
+        html.includes("data-click='openDocs'") && read('js/sidebar.js').includes("window.open('/docs'"),
+        'the rail no longer opens the API reference'
+    );
+    assert.ok(!read('js/sidebar.js').includes("window.open('/api/openapi.json'"), 'the rail still opens raw JSON');
 });
 
 test('RowHandlersDefined', () => {
@@ -1420,8 +1478,7 @@ test('RowHandlersDefined', () => {
     const called = new Set([
         ...[...fragments.matchAll(/Html\.Button\("[^"]*",\s*"(\w+)"/g)].map((m) => m[1]),
         ...[...fragments.matchAll(/Html\.IconButton\([^,]+,\s*"[^"]*",\s*"(\w+)"/g)].map((m) => m[1]),
-        // onclick written inline in the fragment markup
-        ...[...fragments.matchAll(/onclick=\\"(?:event\.stopPropagation\(\);\s*)?(\w+)\(/g)].map((m) => m[1])
+        ...[...fragments.matchAll(/Html\.Click\("(\w+)"/g)].map((m) => m[1])
     ]);
 
     const missing = [...called].filter((fn) => !defined.has(fn) && fn !== 'this');
@@ -1430,7 +1487,7 @@ test('RowHandlersDefined', () => {
 
 test('EndpointSheetIsShared', () => {
     assert.ok(
-        read('admin/views/tables.html').includes("onclick='openEndpointSheet()'"),
+        read('admin/views/tables.html').includes("data-click='openEndpointSheet'"),
         "a table's own settings page has no endpoint button"
     );
     assert.ok(read('js/settings.js').includes('openEndpointSheet(t.id)'), 'Settings > API has no endpoint button');
@@ -1628,8 +1685,12 @@ test('SignOutReachesServer', () => {
 });
 
 test('GuestPagesCallGuard', () => {
-    ['auth/login.html', 'auth/register.html'].forEach((page) => {
-        assert.ok(read(page).includes('bpGuestOnly()'), `${page} never calls bpGuestOnly`);
+    ['login', 'register'].forEach((page) => {
+        assert.ok(
+            read(`auth/${page}.html`).includes(`src='/js/page-${page}.js'`),
+            `auth/${page}.html skips its page script`
+        );
+        assert.ok(read(`js/page-${page}.js`).includes('bpGuestOnly()'), `auth/${page}.html never calls bpGuestOnly`);
     });
 });
 
@@ -2201,9 +2262,18 @@ test('CanvasFieldLabels', () => {
 
 test('StepIndicatorIsControl', () => {
     const html = read('admin/views/forms.html');
-    assert.ok(/data-step='0' onclick='goToLookupStep\(0\)'/.test(html), 'step 0 indicator has no click handler');
-    assert.ok(/data-step='1' onclick='goToLookupStep\(1\)'/.test(html), 'step 1 indicator has no click handler');
-    assert.ok(/data-step='2' onclick='goToLookupStep\(2\)'/.test(html), 'step 2 indicator has no click handler');
+    assert.ok(
+        /data-step='0' data-click='goToLookupStep' data-args='\[0\]'/.test(html),
+        'step 0 indicator has no click handler'
+    );
+    assert.ok(
+        /data-step='1' data-click='goToLookupStep' data-args='\[1\]'/.test(html),
+        'step 1 indicator has no click handler'
+    );
+    assert.ok(
+        /data-step='2' data-click='goToLookupStep' data-args='\[2\]'/.test(html),
+        'step 2 indicator has no click handler'
+    );
 
     const { module } = loadFormsModule();
     module.setTableFields([
@@ -2338,7 +2408,10 @@ test('SignInProvidersShared', () => {
             'the page has no server-rendered payload to read the providers from'
         );
     }
-    assert.ok(/ssoInit\('public'\)/.test(publicPage), 'the end-user screen does not say which door it is');
+    assert.ok(
+        /ssoInit\('public'\)/.test(read('js/page-login.js')),
+        'the end-user screen does not say which door it is'
+    );
     assert.ok(/ssoInit\('console'\)/.test(read('js/auth.js')), 'the console screen does not say which door it is');
 });
 
@@ -2840,7 +2913,7 @@ test('ReferencePreselectsScheme', () => {
     const match = spec.match(/ApiTokenScheme\s*=\s*"([^"]+)"/);
     assert.ok(match, 'OpenApiSpec no longer defines ApiTokenScheme');
 
-    const docs = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'docs.html'), 'utf8');
+    const docs = read('js/docs-config.js');
     assert.ok(docs.includes(`preferredSecurityScheme: '${match[1]}'`), `docs.html does not preselect '${match[1]}'`);
 });
 
@@ -2867,7 +2940,7 @@ test('TableRenameRepaints', () => {
     const tables = read('js/tables.js');
     const records = read('js/records.js');
     assert.ok(/id='tableName'/.test(html), 'the table name is not editable');
-    assert.ok(/oninput='markTableDirty\(\)'/.test(html), 'renaming does not arm the save button');
+    assert.ok(/data-input='markTableDirty'/.test(html), 'renaming does not arm the save button');
     assert.ok(/name: document\.getElementById\('tableName'\)/.test(tables), 'the rename is never sent');
     assert.ok(/function paintTableName/.test(tables), 'the name is painted in more than one place');
     assert.ok(/paintTableName\(table\)/.test(records), 'a saved rename never repaints the heading');
@@ -2915,7 +2988,7 @@ test('ImportStubGone', () => {
 test('DropdownCaretFollowsMenu', () => {
     const html = readHtml();
     const css = read('app.css');
-    const triggers = (html.match(/onclick='toggleDropdown\(event\)'/g) || []).length;
+    const triggers = (html.match(/data-click='toggleDropdown' data-args='\["\$event", "\$el"\]'/g) || []).length;
     const carets = (html.match(/class='dropdown-caret'/g) || []).length;
     assert.ok(triggers > 0, 'no dropdown triggers left to check');
     assert.strictEqual(carets, triggers, 'a dropdown trigger is missing its caret');
@@ -2929,14 +3002,20 @@ test('DropdownCaretFollowsMenu', () => {
 test('NewRecordDropdownDefined', () => {
     const html = readHtml();
     assert.ok(/id='newRecordMenu'/.test(html), 'the record dropdown is gone');
-    assert.ok(/closeDropdown\(\); openNewRecordModal\(\)/.test(html), 'creating a record by hand is no longer offered');
-    assert.ok(/closeDropdown\(\); openImportRecords\(\)/.test(html), 'importing records is not offered');
+    assert.ok(
+        /id='newRecordMenu'[\s\S]*data-click='openNewRecordModal'/.test(html),
+        'creating a record by hand is no longer offered'
+    );
+    assert.ok(/id='newRecordMenu'[\s\S]*data-click='openImportRecords'/.test(html), 'importing records is not offered');
 });
 
 /* httpRequest action step */
 test('ActionEditorOffersHttp', () => {
     const html = read('admin/views/actions.html');
-    assert.ok(/onclick='addActionStep\("httpRequest"\)'/.test(html), 'no button adds an httpRequest step');
+    assert.ok(
+        /data-click='addActionStep' data-args='\["httpRequest"\]'/.test(html),
+        'no button adds an httpRequest step'
+    );
 });
 
 test('AddActionStepBuildsHttp', () => {

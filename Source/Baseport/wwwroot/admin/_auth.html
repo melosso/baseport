@@ -5,15 +5,7 @@
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <meta name='color-scheme' content='light dark'>
     <meta name='robots' content='noindex, nofollow'>
-    <script>
-        (function () {
-            var stored = null;
-            try { stored = localStorage.getItem('baseport.theme'); } catch (e) {}
-            var dark = stored ? stored === 'dark'
-                : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        })();
-    </script>
+    <script src='/js/theme-init.js'></script>
     <title>Sign in · Baseport</title>
     <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
     <link rel='stylesheet' href='/ui.css'>
@@ -21,7 +13,7 @@
 </head>
 <body>
     <div class='signin-theme'>
-        <button type='button' class='topbar-btn' onclick='toggleTheme()' title='Toggle theme'>
+        <button type='button' class='topbar-btn' data-click='toggleTheme' title='Toggle theme'>
             <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7'></path></svg>
         </button>
     </div>
@@ -31,15 +23,15 @@
     <main class='signin' id='loginScreen'>
         <div class='signin-mark' role='img' aria-label='Baseport'></div>
 
-        <form class='signin-panel' id='loginForm' onsubmit='return signIn(event)'>
+        <form class='signin-panel' id='loginForm' data-submit='signIn' data-args='["$event"]'>
             <header class='signin-header'>
                 <h1 class="select-none">Sign in</h1>
                 <p>Please sign in to continue.</p>
             </header>
 
             <div class='segmented signin-modes'>
-                <button type='button' class='seg-btn active' id='tabPassword' onclick='switchAuthMode("password")'>Password</button>
-                <button type='button' class='seg-btn' id='tabOtp' onclick='switchAuthMode("otp")'>One-time code</button>
+                <button type='button' class='seg-btn active' id='tabPassword' data-click='switchAuthMode' data-args='["password"]'>Password</button>
+                <button type='button' class='seg-btn' id='tabOtp' data-click='switchAuthMode' data-args='["otp"]'>One-time code</button>
             </div>
 
             <label class='field-label' for='loginUser'>Username
@@ -68,7 +60,7 @@
 
             <button class='btn btn-block signin-submit' type='submit' id='loginBtn'>Sign in</button>
 
-            <a href='/forgot-password' onclick='showForgot();return false' class='signin-aside'>Forgot your password?</a>
+            <a href='/forgot-password' data-click='showForgot' data-args='["$event"]' class='signin-aside'>Forgot your password?</a>
         </form>
 
         <div class='signin-sso' id='ssoBlock' hidden>
@@ -81,10 +73,10 @@
                 <h1 class="select-none">Forgot your password?</h1>
                 <p>Please reset it from the command line using administrative credentials.</p>
             </header>
-            <button type='button' class='btn btn-outline btn-block' onclick='backToLogin()'>Back to sign in</button>
+            <button type='button' class='btn btn-outline btn-block' data-click='backToLogin'>Back to sign in</button>
         </div>
 
-        <form class='signin-panel' id='changeCard' onsubmit='return changePassword(event)' hidden>
+        <form class='signin-panel' id='changeCard' data-submit='changePassword' data-args='["$event"]' hidden>
             <header class='signin-header'>
                 <h1 class="select-none">Set a new password</h1>
                 <p>This account is on a one-time password. Replace it to continue.</p>
@@ -100,7 +92,7 @@
             </label>
             <p class='field-hint invalid hidden' id='changeHint'></p>
             <button class='btn btn-block signin-submit' type='submit'>Set password</button>
-            <button class='btn btn-ghost btn-block' type='button' onclick='signOut()'>Cancel</button>
+            <button class='btn btn-ghost btn-block' type='button' data-click='signOut'>Cancel</button>
         </form>
 
         <footer class='signin-footer'>

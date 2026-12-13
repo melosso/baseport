@@ -4,15 +4,7 @@
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <meta name='color-scheme' content='light dark'>
-    <script>
-        (function () {
-            var stored = null;
-            try { stored = localStorage.getItem('baseport.theme'); } catch (e) {}
-            var dark = stored ? stored === 'dark'
-                : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        })();
-    </script>
+    <script src='/js/theme-init.js'></script>
     <title>Your account</title>
     <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
     <link rel='stylesheet' href='/ui.css'>
@@ -29,7 +21,7 @@
                 <p>User ID <code id='profileId'></code></p>
             </header>
 
-            <form onsubmit='return bpChangePassword(event)'>
+            <form data-submit='bpChangePassword' data-args='["$event"]'>
                 <label class='field-label' for='currentPassword'>Current password
                     <input type='password' id='currentPassword' class='input' autocomplete='current-password' required>
                 </label>
@@ -41,13 +33,13 @@
                 <button type='submit' class='btn btn-block signin-submit'>Change password</button>
             </form>
 
-            <button type='button' class='btn btn-outline btn-block' onclick='bpSignOut()'>Sign out</button>
-            <button type='button' class='btn btn-ghost btn-block signin-danger' onclick='bpDeleteAccount()'>Delete account</button>
+            <button type='button' class='btn btn-outline btn-block' data-click='bpSignOut'>Sign out</button>
+            <button type='button' class='btn btn-ghost btn-block signin-danger' data-click='bpDeleteAccount'>Delete account</button>
         </div>
     </main>
     <script src='/ui.js'></script>
     <script src='/js/connection.js'></script>
     <script src='/js/userauth.js'></script>
-    <script>bpLoadProfile();</script>
+    <script src='/js/page-profile.js'></script>
 </body>
 </html>

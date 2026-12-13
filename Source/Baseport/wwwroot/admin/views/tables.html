@@ -6,14 +6,14 @@
                             <p class='page-sub'>Define your data model.</p>
                         </div>
                         <div class='page-actions'>
-                            <button class='btn btn-outline' onclick='loadTables().then(() => render())'>Refresh</button>
+                            <button class='btn btn-outline' data-click='reloadTables'>Refresh</button>
                             <div class='dropdown'>
-                                <button class='btn' onclick='toggleDropdown(event)'>New table<svg class='dropdown-caret' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg></button>
+                                <button class='btn' data-click='toggleDropdown' data-args='["$event", "$el"]'>New table<svg class='dropdown-caret' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg></button>
                                 <div class='dropdown-menu hidden' id='newTableMenu'>
-                                    <button onclick='closeDropdown(); newTable()'>New table</button>
-                                    <button onclick='closeDropdown(); openProxySheet()'>New proxy</button>
-                                    <button onclick='closeDropdown(); openImportDefinition()'>Import</button>
-                                    <button onclick='closeDropdown(); openRemoteImport()'>Import from API</button>
+                                    <button data-click='newTable'>New table</button>
+                                    <button data-click='openProxySheet'>New proxy</button>
+                                    <button data-click='openImportDefinition'>Import</button>
+                                    <button data-click='openRemoteImport'>Import from API</button>
                                 </div>
                             </div>
                         </div>
@@ -47,11 +47,11 @@
                         </div>
                         <div class='page-actions'>
                             <div class='segmented' id='viewToggle'>
-                                <button class='seg-btn active' data-view='builder' onclick='setView("builder")'>Builder</button>
-                                <button class='seg-btn' data-view='records' onclick='setView("records")'>Records</button>
+                                <button class='seg-btn active' data-view='builder' data-click='setView' data-args='["builder"]'>Builder</button>
+                                <button class='seg-btn' data-view='records' data-click='setView' data-args='["records"]'>Records</button>
                             </div>
-                            <button class='btn btn-outline' onclick='refreshAll()'>Refresh</button>
-                            <button class='btn btn-outline btn-danger' onclick='deleteCurrentTable()'>Delete</button>
+                            <button class='btn btn-outline' data-click='refreshAll'>Refresh</button>
+                            <button class='btn btn-outline btn-danger' data-click='deleteCurrentTable'>Delete</button>
                         </div>
                     </div>
 
@@ -67,7 +67,7 @@
                         <div class='grid-form'>
                             <input type='text' id='fieldName' class='input' placeholder='Field name'>
                             <div id='fieldTypeRow'></div>
-                            <button class='btn' onclick='addField()'>Add field</button>
+                            <button class='btn' data-click='addField'>Add field</button>
                         </div>
                         <p class='muted field-hint'>Set validation, options, a default and more after adding, in Edit.</p>
                         <div class='table-wrap'>
@@ -81,7 +81,7 @@
                         <p id='fieldsEmpty' class='muted empty-hint'>No fields yet. Add one above.</p>
                         <div class='card-footer'>
                             <span class='muted' id='fieldsDirtyHint'></span>
-                            <button class='btn' id='saveFieldsBtn' onclick='commitFields()' disabled>Save</button>
+                            <button class='btn' id='saveFieldsBtn' data-click='commitFields' disabled>Save</button>
                         </div>
                     </div>
 
@@ -97,21 +97,21 @@
                                 <label for='tableName'>Name</label>
                                 <p class='muted'>What this table is called in the console. The published API name is set under API configuration and does not change with it.</p>
                             </div>
-                            <input type='text' id='tableName' class='input' placeholder='Table name' oninput='markTableDirty()'>
+                            <input type='text' id='tableName' class='input' placeholder='Table name' data-input='markTableDirty'>
                         </div>
                         <div class='setting-row'>
                             <div class='setting-label'>
                                 <label for='tableDescription'>Description</label>
                                 <p class='muted'>A summary describing the contents of this object.</p>
                             </div>
-                            <input type='text' id='tableDescription' class='input' placeholder='What this table holds' oninput='markTableDirty()'>
+                            <input type='text' id='tableDescription' class='input' placeholder='What this table holds' data-input='markTableDirty'>
                         </div>
                         <div class='setting-row'>
                             <div class='setting-label'>
                                 <label>API configuration</label>
                                 <p class='muted'>Exposure, endpoint name, documentation and allowed methods.</p>
                             </div>
-                            <button class='btn btn-outline btn-sm' type='button' onclick='openEndpointSheet()'>Configure</button>
+                            <button class='btn btn-outline btn-sm' type='button' data-click='openEndpointSheet'>Configure</button>
                         </div>
                         <div id='proxySettings' class='hidden'>
                             <div class='setting-row'>
@@ -120,12 +120,12 @@
                                     <p class='muted'>Where a submit form forwards to. Validated here first, stored nowhere.</p>
                                 </div>
                                 <div class='input-group'>
-                                    <select id='proxyMethod' class='input' onchange='markTableDirty()'>
+                                    <select id='proxyMethod' class='input' data-change='markTableDirty'>
                                         <option value='POST'>POST</option>
                                         <option value='PUT'>PUT</option>
                                         <option value='PATCH'>PATCH</option>
                                     </select>
-                                    <input type='url' id='proxyUrl' class='input' placeholder='https://host/api/...' oninput='markTableDirty()'>
+                                    <input type='url' id='proxyUrl' class='input' placeholder='https://host/api/...' data-input='markTableDirty'>
                                 </div>
                             </div>
                             <div class='setting-row'>
@@ -133,7 +133,7 @@
                                     <label for='proxyReadUrl'>Read endpoint</label>
                                     <p class='muted'>The GET that lookup and list forms read from. Leave empty to disable both.</p>
                                 </div>
-                                <input type='url' id='proxyReadUrl' class='input' placeholder='https://host/api/...' oninput='markTableDirty()'>
+                                <input type='url' id='proxyReadUrl' class='input' placeholder='https://host/api/...' data-input='markTableDirty'>
                             </div>
                             <div class='setting-row'>
                                 <div class='setting-label'>
@@ -141,15 +141,15 @@
                                     <p class='muted' id='proxyTokenState'></p>
                                 </div>
                                 <div class='input-group'>
-                                    <input type='password' id='proxyToken' class='input' placeholder='Leave empty to keep the current token' oninput='markTableDirty()' autocomplete='off'>
-                                    <button class='btn btn-outline btn-sm' type='button' onclick='clearProxyToken()'>Clear</button>
+                                    <input type='password' id='proxyToken' class='input' placeholder='Leave empty to keep the current token' data-input='markTableDirty' autocomplete='off'>
+                                    <button class='btn btn-outline btn-sm' type='button' data-click='clearProxyToken'>Clear</button>
                                 </div>
                             </div>
                         </div>
                         <p class='muted' id='tableFormsHint'></p>
                         <div class='card-footer'>
                             <span class='muted' id='tableDirtyHint'></span>
-                            <button class='btn' id='saveTableBtn' onclick='saveTableSettings(this)' disabled>Save</button>
+                            <button class='btn' id='saveTableBtn' data-click='saveTableSettings' data-args='["$el"]' disabled>Save</button>
                         </div>
                     </div>
                 </div>
@@ -162,13 +162,13 @@
                                 <p class='muted'>Submissions stored for <strong id='recordsTableName'></strong>.</p>
                             </div>
                             <div class='page-actions'>
-                                <input type='search' id='recordSearch' class='input' placeholder='Search all values…' oninput='debouncedRecordSearch()'>
-                                <button class='btn btn-outline' onclick='loadRecords()'>Refresh</button>
+                                <input type='search' id='recordSearch' class='input' placeholder='Search all values…' data-input='debouncedRecordSearch'>
+                                <button class='btn btn-outline' data-click='loadRecords'>Refresh</button>
                                 <div class='dropdown'>
-                                    <button class='btn' onclick='toggleDropdown(event)'>New record<svg class='dropdown-caret' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg></button>
+                                    <button class='btn' data-click='toggleDropdown' data-args='["$event", "$el"]'>New record<svg class='dropdown-caret' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg></button>
                                     <div class='dropdown-menu hidden' id='newRecordMenu'>
-                                        <button onclick='closeDropdown(); openNewRecordModal()'>Create new record</button>
-                                        <button onclick='closeDropdown(); openImportRecords()'>Import records</button>
+                                        <button data-click='openNewRecordModal'>Create new record</button>
+                                        <button data-click='openImportRecords'>Import records</button>
                                     </div>
                                 </div>
                             </div>

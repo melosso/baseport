@@ -5,13 +5,13 @@
                         <p class='page-sub'>Run your read-only queries.</p>
                     </div>
                     <div class='page-actions'>
-                        <button class='icon-btn' onclick='newQuery()' title='New query'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 5v14M5 12h14'/></svg></button>
+                        <button class='icon-btn' data-click='newQuery' title='New query'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 5v14M5 12h14'/></svg></button>
                         <span id='sqlQueryActions' class='hidden'>
-                            <button class='icon-btn danger' title='Delete query' onclick='deleteCurrentQuery()'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6h18'/><path d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/><path d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/></svg></button>
-                            <button class='btn btn-outline' onclick='renameCurrentQuery()' title='Rename query'>Rename</button>
+                            <button class='icon-btn danger' title='Delete query' data-click='deleteCurrentQuery'><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 6h18'/><path d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/><path d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/></svg></button>
+                            <button class='btn btn-outline' data-click='renameCurrentQuery' title='Rename query'>Rename</button>
                         </span>
-                        <button class='btn btn-outline' onclick='saveQuery()' title='Save (Ctrl+S)'>Save</button>
-                        <button class='btn' onclick='runSql()' title='Execute (Ctrl+Enter)'>Execute</button>
+                        <button class='btn btn-outline' data-click='saveQuery' title='Save (Ctrl+S)'>Save</button>
+                        <button class='btn' data-click='runSql' title='Execute (Ctrl+Enter)'>Execute</button>
                     </div>
                 </div>
                 <div class='sql-layout'>
@@ -36,7 +36,7 @@
                                 <h2>Schedule</h2>
                                 <p class='muted'>Runs this query unattended and posts the result where you point it.</p>
                             </div>
-                            <button class='btn btn-outline' onclick='runScheduleNow()' title='Run it the way the tick would, webhook included'>Run now</button>
+                            <button class='btn btn-outline' data-click='runScheduleNow' title='Run it the way the tick would, webhook included'>Run now</button>
                         </div>
                         <div class='setting-row'>
                             <div class='setting-label'>
@@ -65,7 +65,7 @@
                         </div>
                         <div class='card-footer'>
                             <span class='muted' id='sqlScheduleStatus'></span>
-                            <button class='btn' onclick='saveSchedule()'>Save schedule</button>
+                            <button class='btn' data-click='saveSchedule'>Save schedule</button>
                         </div>
                     </div>
                 </div>

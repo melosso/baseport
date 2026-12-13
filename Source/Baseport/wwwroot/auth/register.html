@@ -4,15 +4,7 @@
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <meta name='color-scheme' content='light dark'>
-    <script>
-        (function () {
-            var stored = null;
-            try { stored = localStorage.getItem('baseport.theme'); } catch (e) {}
-            var dark = stored ? stored === 'dark'
-                : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        })();
-    </script>
+    <script src='/js/theme-init.js'></script>
     <title>Create an account</title>
     <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
     <link rel='stylesheet' href='/ui.css'>
@@ -22,7 +14,7 @@
     <main class='signin'>
         <div class='signin-mark' role='img' aria-label='Baseport'></div>
 
-        <form class='signin-panel' onsubmit='return bpRegister(event)'>
+        <form class='signin-panel' data-submit='bpRegister' data-args='["$event"]'>
             <header class='signin-header'>
                 <h1>Create an account</h1>
                 <p>Pick a password of at least 10 characters.</p>
@@ -47,6 +39,6 @@
     <script src='/ui.js'></script>
     <script src='/js/connection.js'></script>
     <script src='/js/userauth.js'></script>
-    <script>bpGuestOnly();</script>
+    <script src='/js/page-register.js'></script>
 </body>
 </html>

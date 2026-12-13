@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 namespace Baseport;
 
@@ -64,20 +65,14 @@ public static class Html
     public static string Badge(object? value, string? extra = null) =>
         $"<span class=\"badge{(extra is null ? "" : " " + extra)}\">{Text(value)}</span>";
 
-    public static string Button(string label, string function, params string[] args)
-    {
-        var call = $"{function}({string.Join(", ", args.Select(a => $"'{JsString(a)}'"))})";
-        return $"<button class=\"btn btn-ghost btn-sm\" onclick=\"{Text(call)}\">{Text(label)}</button>";
-    }
+    public static string Button(string label, string function, params string[] args) =>
+        $"<button class=\"btn btn-ghost btn-sm\"{Click(function, args)}>{Text(label)}</button>";
 
-    public static string IconButton(string icon, string title, string function, params string[] args)
-    {
-        var call = $"{function}({string.Join(", ", args.Select(a => $"'{JsString(a)}'"))})";
-        return $"<button class=\"icon-btn\" title=\"{Text(title)}\" onclick=\"{Text(call)}\">{icon}</button>";
-    }
+    public static string IconButton(string icon, string title, string function, params string[] args) =>
+        $"<button class=\"icon-btn\" title=\"{Text(title)}\"{Click(function, args)}>{icon}</button>";
 
-    public static string JsString(string value) =>
-        value.Replace("\\", "\\\\").Replace("'", "\\'").Replace("\r", "").Replace("\n", "\\n");
+    public static string Click(string function, params string[] args) =>
+        $" data-click=\"{Text(function)}\"" + (args.Length == 0 ? "" : $" data-args=\"{Text(JsonSerializer.Serialize(args))}\"");
 
     private static readonly System.Text.Json.JsonSerializerOptions DisplayJson =
         new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

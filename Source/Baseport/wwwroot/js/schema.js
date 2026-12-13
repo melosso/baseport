@@ -232,8 +232,8 @@ function openSchemaContext(clientX, clientY) {
     const menu = document.createElement('div');
     menu.className = 'schema-context';
     menu.innerHTML =
-        "<button type='button' class='btn btn-ghost btn-sm' onclick='resetSchemaLayout()'>Reset layout</button>" +
-        "<button type='button' class='btn btn-ghost btn-sm' onclick='exportSchemaWebp()'>Export as WebP</button>";
+        "<button type='button' class='btn btn-ghost btn-sm' data-click='resetSchemaLayout'>Reset layout</button>" +
+        "<button type='button' class='btn btn-ghost btn-sm' data-click='exportSchemaWebp'>Export as WebP</button>";
     canvas.appendChild(menu);
     const rect = canvas.getBoundingClientRect();
     menu.style.left = Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 8) + 'px';
