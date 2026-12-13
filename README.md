@@ -15,7 +15,7 @@ Meet Baseport: a .NET-first, single-binary backend designed to deliver sub-milli
 
 Built on .NET 11, Baseport runs as one process over one SQLite database file. There is no database server to run alongside it, allowing for blazing-fast product development. Copy the binary to a server, back up the file. That is all it takes for your deployment. Reads stay in single-digit milliseconds at a quarter of a million rows.
 
-> **Warning!** In development. The database format and the API surface both still move between commits. Do not put production data in it.
+> **Warning!** In development. The database format and the API surface both still move between commits. Do not put production data in it. Expect first official release in 2027.
 
 ## Installation
 
