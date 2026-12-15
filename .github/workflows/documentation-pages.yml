@@ -1,78 +1,78 @@
 name: Publish Documentation
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'Documentation/docs/**'
-      - '.github/workflows/documentation-pages.yml'
-  workflow_dispatch: {}
+    push:
+        branches: [main]
+        paths:
+            - 'Documentation/docs/**'
+            - '.github/workflows/documentation-pages.yml'
+    workflow_dispatch: {}
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+    contents: read
+    pages: write
+    id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: false
+    group: 'pages'
+    cancel-in-progress: false
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    deploy:
+        runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
 
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v7
-      with:
-        path: baseport
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v7
+              with:
+                  path: baseport
 
-    - name: Resolve latest Bark 
-      id: bark
-      run: |
-        tag=$(git ls-remote --tags --refs --sort=-v:refname \
-          https://github.com/melosso/bark.git | head -1 | sed 's#.*/##')
-        [ -n "$tag" ] || { echo "::error::No tags found on melosso/bark"; exit 1; }
-        echo "tag=$tag" >> "$GITHUB_OUTPUT"
-        echo "Building docs with Bark $tag"
+            - name: Resolve latest Bark
+              id: bark
+              run: |
+                  tag=$(git ls-remote --tags --refs --sort=-v:refname \
+                    https://github.com/melosso/bark.git | head -1 | sed 's#.*/##')
+                  [ -n "$tag" ] || { echo "::error::No tags found on melosso/bark"; exit 1; }
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+                  echo "Building docs with Bark $tag"
 
-    - name: Checkout Bark
-      uses: actions/checkout@v7
-      with:
-        repository: melosso/bark
-        ref: ${{ steps.bark.outputs.tag }}
-        path: bark
+            - name: Checkout Bark
+              uses: actions/checkout@v7
+              with:
+                  repository: melosso/bark
+                  ref: ${{ steps.bark.outputs.tag }}
+                  path: bark
 
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v6
-      with:
-        global-json-file: bark/Bark/global.json
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v6
+              with:
+                  global-json-file: bark/Bark/global.json
 
-    - name: Build Bark
-      run: |
-        dotnet publish ${{ github.workspace }}/bark/Bark/src/Bark/Bark.csproj \
-          -c Release -o ${{ github.workspace }}/publish
+            - name: Build Bark
+              run: |
+                  dotnet publish ${{ github.workspace }}/bark/Bark/src/Bark/Bark.csproj \
+                    -c Release -o ${{ github.workspace }}/publish
 
-    - name: Copy docs
-      run: |
-        rm -rf ${{ github.workspace }}/publish/docs
-        cp -r ${{ github.workspace }}/baseport/Documentation/docs ${{ github.workspace }}/publish/docs
+            - name: Copy docs
+              run: |
+                  rm -rf ${{ github.workspace }}/publish/docs
+                  cp -r ${{ github.workspace }}/baseport/Documentation/docs ${{ github.workspace }}/publish/docs
 
-    - name: Generate static site
-      working-directory: ${{ github.workspace }}/publish
-      run: |
-        ./Bark --export ${{ github.workspace }}/site \
-          --base-url https://melosso.github.io \
-          --base-path /baseport
+            - name: Generate static site
+              working-directory: ${{ github.workspace }}/publish
+              run: |
+                  ./Bark --export ${{ github.workspace }}/site \
+                    --base-url https://melosso.github.io \
+                    --base-path /baseport
 
-    - name: Upload artifact
-      uses: actions/upload-pages-artifact@v5
-      with:
-        path: '${{ github.workspace }}/site'
+            - name: Upload artifact
+              uses: actions/upload-pages-artifact@v5
+              with:
+                  path: '${{ github.workspace }}/site'
 
-    - name: Deploy to GitHub Pages
-      id: deployment
-      uses: actions/deploy-pages@v5
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v5

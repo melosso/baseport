@@ -7,10 +7,10 @@ description: "API tokens, end user accounts, single sign-on, two-factor and anon
 
 Two credential types authenticate the `/api/v1` routes:
 
-| Credential | Lifetime | Issued by | Typical caller |
-| --- | --- | --- | --- |
+| Credential    | Lifetime              | Issued by                | Typical caller           |
+| ------------- | --------------------- | ------------------------ | ------------------------ |
 | **API token** | Until its expiry date | An operator, per account | Server-side integrations |
-| **JWT** | Short, refreshable | A sign-in | Application users |
+| **JWT**       | Short, refreshable    | A sign-in                | Application users        |
 
 ```
 Authorization: Bearer <token or jwt>
@@ -36,28 +36,28 @@ curl -X POST http://localhost:5000/api/auth/v1/login \
 { "auth_token": "eyJ...", "refresh_token": "...", "expires_at": 1755680000 }
 ```
 
-| Route | Action |
-| --- | --- |
-| `POST /api/auth/v1/register` | Sign up, when registration is open |
-| `POST /api/auth/v1/login` | Exchange credentials for a token pair |
-| `POST /api/auth/v1/anonymous` | Create an anonymous account, when enabled |
-| `POST /api/auth/v1/refresh` | Mint a new auth token from a refresh token |
-| `POST /api/auth/v1/logout` | Revoke a refresh token |
-| `GET /api/auth/v1/status` | The calling account |
-| `POST /api/auth/v1/change_password` | Change the caller's password |
-| `DELETE /api/auth/v1/delete` | Delete the caller's account |
-| `GET /api/auth/v1/jwks.json` | Public signing key |
+| Route                               | Action                                     |
+| ----------------------------------- | ------------------------------------------ |
+| `POST /api/auth/v1/register`        | Sign up, when registration is open         |
+| `POST /api/auth/v1/login`           | Exchange credentials for a token pair      |
+| `POST /api/auth/v1/anonymous`       | Create an anonymous account, when enabled  |
+| `POST /api/auth/v1/refresh`         | Mint a new auth token from a refresh token |
+| `POST /api/auth/v1/logout`          | Revoke a refresh token                     |
+| `GET /api/auth/v1/status`           | The calling account                        |
+| `POST /api/auth/v1/change_password` | Change the caller's password               |
+| `DELETE /api/auth/v1/delete`        | Delete the caller's account                |
+| `GET /api/auth/v1/jwks.json`        | Public signing key                         |
 
 `change_password`, `delete` and `status` require an end-user JWT.
 
-| Status | Cause |
-| --- | --- |
-| `400` | Malformed JSON or an unknown body member |
-| `401` | Wrong credentials, invalid refresh token, or authenticator code required (`totp: true`) |
-| `403` | Registration closed, or wrong current password on `change_password` |
-| `409` | Username or email already registered |
-| `413` | Body over 16 KB |
-| `422` | Username, email or password rejected by policy |
+| Status | Cause                                                                                   |
+| ------ | --------------------------------------------------------------------------------------- |
+| `400`  | Malformed JSON or an unknown body member                                                |
+| `401`  | Wrong credentials, invalid refresh token, or authenticator code required (`totp: true`) |
+| `403`  | Registration closed, or wrong current password on `change_password`                     |
+| `409`  | Username or email already registered                                                    |
+| `413`  | Body over 16 KB                                                                         |
+| `422`  | Username, email or password rejected by policy                                          |
 
 Errors are [problem documents](/docs/api#errors).
 
@@ -112,9 +112,9 @@ The subject id is written to the log by the refused sign-in.
 
 Admin accounts can require an authenticator code after the password. Setup: account menu (sidebar) > **Two-factor**, add the key or `otpauth://` link to an authenticator app, confirm with a code. Enabling it revokes every other session on the account.
 
-| Sign-in | Code field |
-| --- | --- |
-| Console, `POST /api/auth/login` | `code` |
+| Sign-in                           | Code field  |
+| --------------------------------- | ----------- |
+| Console, `POST /api/auth/login`   | `code`      |
 | Public, `POST /api/auth/v1/login` | `totp_code` |
 
 A `401` with `"totp": true` means the password was accepted and the code is missing or invalid. Each code is accepted once; an invalid code counts toward the lockout. One-time codes and single sign-on do not ask for a code.

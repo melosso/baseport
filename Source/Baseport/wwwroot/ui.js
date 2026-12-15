@@ -780,7 +780,9 @@ const ui = (() => {
             panel.classList.add('open');
         });
         document.addEventListener('keydown', escapeToClose);
-        const first = body.querySelector('input:not([type="hidden"], :disabled, .hidden), select:enabled, textarea:enabled');
+        const first = body.querySelector(
+            'input:not([type="hidden"], :disabled, .hidden), select:enabled, textarea:enabled'
+        );
         (first || head.lastElementChild).focus();
         return panel;
     }

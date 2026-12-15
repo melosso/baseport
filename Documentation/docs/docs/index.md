@@ -14,12 +14,15 @@ Baseport is pre-alpha. The database format and the API surface change between co
 ## Install and start
 
 ::: code-group
+
 ```sh [Linux]
 curl -sSL https://raw.githubusercontent.com/melosso/baseport/main/Scripts/install.sh | bash
 ```
+
 ```powershell [Windows]
 iwr https://raw.githubusercontent.com/melosso/baseport/main/Scripts/install.ps1 | iex
 ```
+
 ```yaml [Docker]
 services:
   baseport:
@@ -34,6 +37,7 @@ services:
 volumes:
   baseport-data:
 ```
+
 :::
 
 Releases ship `linux-x64` and `win-x64` builds.
@@ -50,25 +54,25 @@ The installer adds a `baseport` wrapper to the PATH for status, logs, updates an
 
 ## Addresses
 
-| Surface | Address | Access |
-| --- | --- | --- |
-| Admin console | `/_/admin` | Operators, session cookie |
-| REST API | `/api/v1/{apiName}/records` | Anything with a bearer token |
-| End user sign-in | `/auth` and `/api/auth/v1` | Application users. Off by default |
-| Forms | `/f/{formId}` and `/embed.js` | Anyone, per published form |
-| OpenAPI document | `/api/openapi.json` | Anonymous |
+| Surface          | Address                       | Access                            |
+| ---------------- | ----------------------------- | --------------------------------- |
+| Admin console    | `/_/admin`                    | Operators, session cookie         |
+| REST API         | `/api/v1/{apiName}/records`   | Anything with a bearer token      |
+| End user sign-in | `/auth` and `/api/auth/v1`    | Application users. Off by default |
+| Forms            | `/f/{formId}` and `/embed.js` | Anyone, per published form        |
+| OpenAPI document | `/api/openapi.json`           | Anonymous                         |
 
 ## Files on disk
 
 Baseport writes everything to its working directory. A backup covers the whole directory, not only the database:
 
-| File | Contents |
-| --- | --- |
-| `baseport.db` | Schema, records, accounts and settings |
+| File           | Contents                                                         |
+| -------------- | ---------------------------------------------------------------- |
+| `baseport.db`  | Schema, records, accounts and settings                           |
 | `baseport.key` | The ES256 key that signs auth tokens, readable only by the owner |
-| `log/` | Rolling log files |
-| `uploads/` | Files uploaded through forms or the API |
-| `backups/` | Database snapshots |
+| `log/`         | Rolling log files                                                |
+| `uploads/`     | Files uploaded through forms or the API                          |
+| `backups/`     | Database snapshots                                               |
 
 ::: danger
 Losing `baseport.key` invalidates every issued token. All users must sign in again.

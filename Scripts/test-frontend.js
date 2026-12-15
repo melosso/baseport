@@ -43,7 +43,15 @@ const HTML_PARTS = [
 ];
 const AUTH_PART = ['admin/_auth.html'];
 const readHtml = () => [...HTML_PARTS, ...AUTH_PART].map(read).join('\n');
-const read = (f) => fs.readFileSync(path.join(wwwroot, f), 'utf8');
+const read = (f) => {
+    const source = fs.readFileSync(path.join(wwwroot, f), 'utf8');
+    if (!f.endsWith('.html')) return source;
+    return source
+        .replace(/(\s[\w-]+)="([^"']*)"/g, "$1='$2'")
+        .replace(/\s*\n\s*/g, ' ')
+        .replace(/ +>/g, '>')
+        .replace(/> +/g, '>');
+};
 
 let passed = 0,
     failed = 0;
@@ -1137,7 +1145,7 @@ test('BackupsPaneLayout', () => {
         'the settings card no longer leads'
     );
     assert.ok(pane.includes("data-click='triggerBackup'>Trigger backup"), 'the trigger control is gone');
-    assert.ok(/\.settings-form-footer\s*\{[^}]*gap:\s*\.5rem/.test(css), 'footer buttons can still touch');
+    assert.ok(/\.settings-form-footer\s*\{[^}]*gap:\s*0?\.5rem/.test(css), 'footer buttons can still touch');
 });
 
 test('TablesOverviewShowsInventoryTotals', () => {
@@ -1421,6 +1429,10 @@ test('TopbarLinksReference', () => {
             /window\.open\('\/docs'/.test(read('js/sidebar.js')),
         'the topbar no longer links the API reference'
     );
+    const docs = shell.match(/<button[^>]*data-click='openDocs'[\s\S]*?<\/button>/)[0];
+    assert.match(docs, /aria-label='API reference'/);
+    assert.match(docs, /<svg\b/);
+    assert.strictEqual(docs.replace(/<[^>]+>/g, '').trim(), '', 'the API reference should be icon-only');
     assert.ok(
         /data-click='toggleAccountMenu' data-args='\["\$event"\]'/.test(shell),
         'the account trigger drops the click event, the popout closes instantly'
@@ -2867,7 +2879,9 @@ test('MobileDrawerShowsOneListAtATime', () => {
     subbar.setAttribute('aria-label', 'Tables');
     subbar.childElementCount = 3;
     navDrawer.contains = (node) => navDrawer.children.includes(node);
-    navDrawer.showModal = () => { navDrawer.open = true; };
+    navDrawer.showModal = () => {
+        navDrawer.open = true;
+    };
     const js = read('js/sidebar.js');
     const drawer = js.slice(js.indexOf('function openNavDrawer'), js.indexOf('function closeNavDrawer'));
     const isNarrowViewport = () => true;

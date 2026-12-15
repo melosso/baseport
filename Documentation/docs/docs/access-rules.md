@@ -15,13 +15,13 @@ _ROW_.owner = _USER_.id
 
 ## References
 
-| Reference | Resolves to |
-| --- | --- |
-| `_USER_.id` | Id of the calling account. |
-| `_USER_.role` | Role of the calling account: `admin`, `consumer` or `user`. |
-| `_USER_.scope` | Customer the calling account is limited to. `NULL` when the account has none. |
-| `_ROW_.<field>` | A field on the stored record. `NULL` on create. |
-| `_REQ_.<field>` | A field in the request body. |
+| Reference       | Resolves to                                                                   |
+| --------------- | ----------------------------------------------------------------------------- |
+| `_USER_.id`     | Id of the calling account.                                                    |
+| `_USER_.role`   | Role of the calling account: `admin`, `consumer` or `user`.                   |
+| `_USER_.scope`  | Customer the calling account is limited to. `NULL` when the account has none. |
+| `_ROW_.<field>` | A field on the stored record. `NULL` on create.                               |
+| `_REQ_.<field>` | A field in the request body.                                                  |
 
 References are rewritten into `json_extract` calls and bound parameters; the rest of the expression is passed to SQLite unchanged. Any expression valid in a SQLite `WHERE` clause is accepted.
 
@@ -41,11 +41,11 @@ The last example refuses end-user JWTs and allows service tokens.
 
 ## Evaluation
 
-| Operation | Rule result `false` or `NULL` |
-| --- | --- |
-| List (`GET /records`) | Row omitted from the result |
-| Get, create, update, delete | `403` |
-| Live updates (SSE) | Event not delivered |
+| Operation                   | Rule result `false` or `NULL` |
+| --------------------------- | ----------------------------- |
+| List (`GET /records`)       | Row omitted from the result   |
+| Get, create, update, delete | `403`                         |
+| Live updates (SSE)          | Event not delivered           |
 
 A rule that refers to a deleted record evaluates as a refusal. Live updates re-read the rule for every event; a changed rule applies to open streams. The role reaches every evaluation: single-record checks, list filters, relation expansion, transactions, SSE and the wire views.
 

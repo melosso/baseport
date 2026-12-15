@@ -1,433 +1,679 @@
-            <div id='settingsView' class='view'>
-                <div class='page-header'>
-                    <div>
-                        <h1 id='settingsTitle'>Host</h1>
-                        <p class='page-sub' id='settingsSub'>Application and database overview.</p>
+<div id="settingsView" class="view">
+    <div class="page-header">
+        <div>
+            <h1 id="settingsTitle">Host</h1>
+            <p class="page-sub" id="settingsSub">Application and database overview.</p>
+        </div>
+    </div>
+    <div class="settings-layout">
+        <div class="settings-content">
+            <div class="settings-pane" data-pane="host">
+                <div class="card">
+                    <div class="card-header">
+                        <div><h2>Info</h2></div>
+                    </div>
+                    <div class="info-rows" id="settingsInfoRows"></div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Settings</h2>
+                            <p class="muted">Application-level configuration.</p>
+                        </div>
+                    </div>
+                    <div class="settings-form">
+                        <div class="settings-form-row">
+                            <label for="settingsAppName">App name</label>
+                            <input type="text" class="input" id="settingsAppName" />
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsSiteUrl">Site URL</label>
+                            <input type="text" class="input" id="settingsSiteUrl" placeholder="https://example.com" />
+                            <p class="desc">Used for absolute links and embed callbacks.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsLogRetention">Log retention (seconds)</label>
+                            <input type="number" class="input" id="settingsLogRetention" min="0" />
+                            <p class="desc">Audit entries older than this are pruned. 0 disables pruning.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsUploadsMax">Upload storage (MB)</label>
+                            <input type="number" class="input" id="settingsUploadsMax" min="1" max="1048576" />
+                            <p class="desc" id="settingsUploadsUsed">Uploads past this limit are refused.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsCurrency">Default currency</label>
+                            <select class="input" id="settingsCurrency"></select>
+                            <p class="desc">ISO 4217 code used by currency fields that do not set their own.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsTimeZone">Time zone</label>
+                            <select class="input" id="settingsTimeZone"></select>
+                            <p class="desc">
+                                Timestamps are stored in UTC and rendered in this zone, here and in published forms.
+                                Starts on the server's own zone.
+                            </p>
+                        </div>
+                        <div class="settings-form-footer">
+                            <button class="btn" data-click="submitSettings" data-args='["$el"]'>Save</button>
+                        </div>
                     </div>
                 </div>
-                <div class='settings-layout'>
-                    <div class='settings-content'>
-                        <div class='settings-pane' data-pane='host'>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Info</h2></div></div>
-                                <div class='info-rows' id='settingsInfoRows'></div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Settings</h2><p class='muted'>Application-level configuration.</p></div></div>
-                                <div class='settings-form'>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsAppName'>App name</label>
-                                        <input type='text' class='input' id='settingsAppName'>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsSiteUrl'>Site URL</label>
-                                        <input type='text' class='input' id='settingsSiteUrl' placeholder='https://example.com'>
-                                        <p class='desc'>Used for absolute links and embed callbacks.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsLogRetention'>Log retention (seconds)</label>
-                                        <input type='number' class='input' id='settingsLogRetention' min='0'>
-                                        <p class='desc'>Audit entries older than this are pruned. 0 disables pruning.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsUploadsMax'>Upload storage (MB)</label>
-                                        <input type='number' class='input' id='settingsUploadsMax' min='1' max='1048576'>
-                                        <p class='desc' id='settingsUploadsUsed'>Uploads past this limit are refused.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsCurrency'>Default currency</label>
-                                        <select class='input' id='settingsCurrency'></select>
-                                        <p class='desc'>ISO 4217 code used by currency fields that do not set their own.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsTimeZone'>Time zone</label>
-                                        <select class='input' id='settingsTimeZone'></select>
-                                        <p class='desc'>Timestamps are stored in UTC and rendered in this zone, here and in published forms. Starts on the server's own zone.</p>
-                                    </div>
-                                    <div class='settings-form-footer'>
-                                        <button class='btn' data-click='submitSettings' data-args='["$el"]'>Save</button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div>
-                                        <h2>Buckets</h2>
-                                        <p class='muted'>File storage at <code>/api/v1/files/{bucket}</code>. A bucket answers only when declared and enabled.</p>
-                                    </div>
-                                    <button class='btn btn-outline' data-click='openBucketSheet'>Add bucket</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Methods</th><th>End users</th><th>Enabled</th><th></th></tr></thead>
-                                        <tbody id='bucketBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='bucketEmpty' class='muted empty-hint'>No buckets declared. File uploads through the API are refused.</p>
-                            </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Buckets</h2>
+                            <p class="muted">
+                                File storage at <code>/api/v1/files/{bucket}</code>. A bucket answers only when declared
+                                and enabled.
+                            </p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='auth'>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>API reference</h2><p class='muted'>Introductory content displayed at the top of <a href='/docs' target='_blank' rel='noopener'>the published reference</a>.</p></div></div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsOpenApiEnabled'>OpenAPI document</label>
-                                        <p class='muted'>Hide the OpenAPI document. Note that this does not disable the underlying API endpoints.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsOpenApiEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsApiTitle'>Title</label>
-                                        <p class='muted'>Specify the name of the API used in the reference documentation and generated clients.</p>
-                                    </div>
-                                    <input type='text' id='settingsApiTitle' class='input' maxlength='120' placeholder='Baseport REST API'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsApiDescription'>Description</label>
-                                        <p class='muted'>Content for the opening section of the reference.</p>
-                                    </div>
-                                    <textarea id='settingsApiDescription' class='input textarea' rows='6' maxlength='8000' placeholder='Describe the purpose of this API and instructions for obtaining a token.'></textarea>
-                                </div>
-                                <div class='card-footer'>
-                                    <span class='muted'></span>
-                                    <button class='btn' data-click='submitApiInfo' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>API per table</h2><p class='muted'>Expose endpoints at <code>/api/v1</code> and control whether they appear in the documentation.</p></div></div>
-                                <ul class='api-table-list' id='apiTableList'></ul>
-                                <p id='apiTablesEmpty' class='muted empty-hint'>No tables.</p>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div>
-                                        <h2>End-user authentication</h2>
-                                        <p class='muted'>Configure application authentication endpoints at <code>/auth</code> and <code>/api/auth/v1</code>, separated from administrative console accounts.</p>
-                                    </div>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsPublicAuthEnabled'>Enabled</label>
-                                        <p class='muted'>Enable public authentication pages and API endpoints. When disabled, both return 404 responses.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsPublicAuthEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsPublicRegistrationEnabled'>Sign-up</label>
-                                        <p class='muted'>Allow new users to register via <code>/auth/register</code>. This applies only to the standard password form; single sign-on providers configured with automatic account creation on first sign-in remain operational.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsPublicRegistrationEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsAnonymousAuthEnabled'>Anonymous accounts</label>
-                                        <p class='muted'>Allow visitors to test the application without creating an account. <code>POST /api/auth/v1/anonymous</code> generates a temporary token pair without credentials. Signing up while using this token converts the temporary account, preserving any existing data.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsAnonymousAuthEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsAnonymousRetention'>Anonymous retention (days)</label>
-                                        <p class='muted'>Retention period for unclaimed anonymous accounts after their last session expires. Set to zero to retain accounts indefinitely.</p>
-                                    </div>
-                                    <input type='number' id='settingsAnonymousRetention' class='input' min='0' max='3650'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class="setting-label">
-                                        <label for="settingsAuthIssuer">Token issuer</label>
-                                        <p class="muted">Issuer identifier included in the JWT. Changing this value invalidates all active tokens.</p>
-                                    </div>
-                                    <input type='text' id='settingsAuthIssuer' class='input' maxlength='128' placeholder='baseport'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsAuthTokenLifetime'>Token lifetime (seconds)</label>
-                                        <p class='muted'>Validity duration for access tokens. Valid range is between 60 and 86400 seconds.</p>
-                                    </div>
-                                    <input type='number' id='settingsAuthTokenLifetime' class='input' min='60' max='86400'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsAuthRefreshLifetime'>Refresh lifetime (days)</label>
-                                        <p class='muted'>Validity duration during which a refresh token can be exchanged for new access tokens. Valid range is between 1 and 365 days.</p>
-                                    </div>
-                                    <input type='number' id='settingsAuthRefreshLifetime' class='input' min='1' max='365'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class="setting-label">
-                                        <label>Signing key</label>
-                                        <p class="muted">Signed using ES256. Expose <code id="settingsAuthJwks">/api/auth/v1/jwks.json</code> for JWT middleware verification. Rotating this key terminates all active user sessions.</p>
-                                    </div>
-                                    <button class='btn btn-outline' data-click='rotateAuthKey' data-args='["$el"]'>Rotate</button>
-                                </div>
-                                <div class='card-footer'>
-                                    <span class='muted'></span>
-                                    <button class='btn' data-click='submitAuthSettings' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div>
-                                        <h2>Single sign-on</h2>
-                                        <p class='muted'>OpenID Connect providers on your authentication routes using discovery-compliant provider. Accounts are matched using the subject identifier issued by the provider.</p>
-                                    </div>
-                                    <button class='btn btn-outline' data-click='openOidcSheet'>Add provider</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Issuer</th><th>Offered at</th><th>Enabled</th><th></th></tr></thead>
-                                        <tbody id='oidcBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='oidcEmpty' class='muted empty-hint'>No providers configured. Sign-in screens require a password only.</p>
-                            </div>
+                        <button class="btn btn-outline" data-click="openBucketSheet">Add bucket</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Methods</th>
+                                    <th>End users</th>
+                                    <th>Enabled</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="bucketBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="bucketEmpty" class="muted empty-hint">
+                        No buckets declared. File uploads through the API are refused.
+                    </p>
+                </div>
+            </div>
+            <div class="settings-pane hidden" data-pane="auth">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>API reference</h2>
+                            <p class="muted">
+                                Introductory content displayed at the top of
+                                <a href="/docs" target="_blank" rel="noopener">the published reference</a>.
+                            </p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='providers'>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>PostgreSQL</h2><p class='muted'>Enable the PostgreSQL wire protocol on this port. Tokens travel in cleartext, so it binds to loopback unless <code>Baseport:AllowRemoteProviders</code> is set.</p></div></div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsPostgresEnabled'>Enabled</label>
-                                        <p class='muted'>Open the configured network port.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsPostgresEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsPostgresPort'>Port</label>
-                                        <p class='muted'>Port used by PostgreSQL clients to connect.</p>
-                                    </div>
-                                    <input type='number' id='settingsPostgresPort' class='input' min='1' max='65535'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsPostgresBindAddress'>Bind address</label>
-                                        <p class='muted'>Use 127.0.0.1 for local access only, or 0.0.0.0 to accept remote connections.</p>
-                                    </div>
-                                    <input type='text' id='settingsPostgresBindAddress' class='input' placeholder='127.0.0.1'>
-                                </div>
-                                <div class='card-footer'>
-                                    <span class='muted'></span>
-                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>SQL Server (TDS)</h2><p class='muted'>Enable the TDS wire protocol on this port. Tokens travel in cleartext, so it binds to loopback unless <code>Baseport:AllowRemoteProviders</code> is set.</p></div></div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsTdsEnabled'>Enabled</label>
-                                        <p class='muted'>Open the configured network port.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsTdsEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsTdsPort'>Port</label>
-                                        <p class='muted'>Port used by TDS clients to connect.</p>
-                                    </div>
-                                    <input type='number' id='settingsTdsPort' class='input' min='1' max='65535'>
-                                </div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsTdsBindAddress'>Bind address</label>
-                                        <p class='muted'>Use 127.0.0.1 for local access only, or 0.0.0.0 to accept remote connections.</p>
-                                    </div>
-                                    <input type='text' id='settingsTdsBindAddress' class='input' placeholder='127.0.0.1'>
-                                </div>
-                                <div class='card-footer'>
-                                    <span class='muted'></span>
-                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Proxy targets</h2><p class='muted'>Allowed sources for proxy tables and OpenAPI imports.</p></div></div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsProxyPrivateTargetsEnabled'>Allow private targets</label>
-                                        <p class='muted'>When disabled, proxies can only reach public addresses. When enabled, proxies can access localhost, local area networks, and cloud metadata endpoints. Enable only if trusted targets reside on these networks.</p>
-                                    </div>
-                                    <label class='switch'>
-                                        <input type='checkbox' id='settingsProxyPrivateTargetsEnabled'>
-                                        <span class='track'></span>
-                                        <span class='thumb'></span>
-                                    </label>
-                                </div>
-                                <div class='card-footer'>
-                                    <span class='muted'></span>
-                                    <button class='btn' data-click='saveProviderSettings' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsOpenApiEnabled">OpenAPI document</label>
+                            <p class="muted">
+                                Hide the OpenAPI document. Note that this does not disable the underlying API endpoints.
+                            </p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='sites'>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Allowed sites</h2><p class='muted'>Origins where published forms may be embedded.</p></div></div>
-                                <div class='setting-row'>
-                                    <div class='setting-label'>
-                                        <label for='settingsAllowedOrigins'>Origins</label>
-                                        <p class='muted'>Beware to include the scheme and domain. Specify one origin per line. Leave empty to allow any site.</p>
-                                    </div>
-                                    <textarea id='settingsAllowedOrigins' class='input textarea' rows='6' spellcheck='false' placeholder='https://shop.example.com&#10;https://portal.example.org'></textarea>
-                                </div>
-                                <div class='card-footer'>
-                                    <p class='muted'>
-                                    </p>
-                                    <button class='btn btn-primary' data-click='saveAllowedOrigins' data-args='["$el"]'>Save</button>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>In use</h2><p class='muted'>Origins currently accepted.</p></div></div>
-                                <ul class='api-table-list' id='allowedOriginList'></ul>
-                                <p id='allowedOriginsEmpty' class='muted empty-hint'>No restrictions configured. Any site may embed a form.</p>
-                            </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsOpenApiEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsApiTitle">Title</label>
+                            <p class="muted">
+                                Specify the name of the API used in the reference documentation and generated clients.
+                            </p>
                         </div>
-
-                        <div class='settings-pane hidden' data-pane='secrets'>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div><h2>Secrets</h2></div>
-                                    <button class='btn btn-outline' data-click='openSecretSheet'>Add secret</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Updated</th><th>Last used</th><th></th></tr></thead>
-                                        <tbody id='secretBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='secretEmpty' class='muted empty-hint'>No secrets stored.</p>
-                            </div>
+                        <input
+                            type="text"
+                            id="settingsApiTitle"
+                            class="input"
+                            maxlength="120"
+                            placeholder="Baseport REST API"
+                        />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsApiDescription">Description</label>
+                            <p class="muted">Content for the opening section of the reference.</p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='connections'>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div><h2>Connections</h2></div>
-                                    <button class='btn btn-outline' data-click='openConnectionSheet'>Add connection</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Base URL</th><th>Protocol</th><th>Authentication</th><th></th></tr></thead>
-                                        <tbody id='connectionBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='connectionEmpty' class='muted empty-hint'>No connections.</p>
-                            </div>
+                        <textarea
+                            id="settingsApiDescription"
+                            class="input textarea"
+                            rows="6"
+                            maxlength="8000"
+                            placeholder="Describe the purpose of this API and instructions for obtaining a token."
+                        ></textarea>
+                    </div>
+                    <div class="card-footer">
+                        <span class="muted"></span>
+                        <button class="btn" data-click="submitApiInfo" data-args='["$el"]'>Save</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>API per table</h2>
+                            <p class="muted">
+                                Expose endpoints at <code>/api/v1</code> and control whether they appear in the
+                                documentation.
+                            </p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='jobs'>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div><h2>Clones</h2></div>
-                                    <button class='btn btn-outline' data-click='openCloneSheet'>Add clone</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Mode</th><th>Schedule</th><th>Next run</th><th>Last run</th><th></th></tr></thead>
-                                        <tbody id='cloneBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='cloneEmpty' class='muted empty-hint'>No clones.</p>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Maintenance</h2></div></div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Name</th><th>Schedule</th><th>Next run</th><th>Last run</th><th>Enabled</th><th></th></tr></thead>
-                                        <tbody id='jobsBody'></tbody>
-                                    </table>
-                                </div>
-                            </div>
+                    </div>
+                    <ul class="api-table-list" id="apiTableList"></ul>
+                    <p id="apiTablesEmpty" class="muted empty-hint">No tables.</p>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>End-user authentication</h2>
+                            <p class="muted">
+                                Configure application authentication endpoints at <code>/auth</code> and
+                                <code>/api/auth/v1</code>, separated from administrative console accounts.
+                            </p>
                         </div>
-                        <div class='settings-pane hidden' data-pane='backups'>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Backup settings</h2><p class='muted'>Retention for the archives below.</p></div></div>
-                                <div class='settings-form'>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsBackupRetention'>Retention window</label>
-                                        <input type='number' class='input' id='settingsBackupRetention' min='1' max='50'>
-                                        <p class='desc'>How many backups to keep. Older ones are deleted automatically.</p>
-                                    </div>
-                                    <div class='settings-form-footer'>
-                                        <button class='btn' data-click='saveBackupSettings' data-args='["$el"]'>Save</button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'><div><h2>Export to S3</h2><p class='muted'>Push every archive to S3-compatible object storage, without the signing key.</p></div></div>
-                                <div class='settings-form'>
-                                    <label class='switch-row'><span class='switch'><input type='checkbox' id='settingsS3ExportEnabled'><span class='track'></span><span class='thumb'></span></span><span>Export archives to S3</span></label>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3Bucket'>Bucket</label>
-                                        <input type='text' class='input' id='settingsS3Bucket' placeholder='my-backups'>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3Region'>Region</label>
-                                        <input type='text' class='input' id='settingsS3Region' placeholder='eu-central-1'>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3ServiceUrl'>Service URL</label>
-                                        <input type='text' class='input' id='settingsS3ServiceUrl' placeholder='https://s3.example.com (blank for AWS S3)'>
-                                        <p class='desc'>Set this for an S3-compatible service (Hetzner, Garage, Backblaze, ...). Falls back to AWS S3 itself.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3AccessKey'>Access key</label>
-                                        <input type='text' class='input' id='settingsS3AccessKey' autocomplete='off' placeholder='ABC...'>
-                                        <p class='desc' id='settingsS3AccessKeyHint'>Leave blank to keep the current one.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3SecretKey'>Secret key</label>
-                                        <input type='password' class='input' id='settingsS3SecretKey' autocomplete='new-password' placeholder='••••••••'>
-                                        <p class='desc' id='settingsS3SecretKeyHint'>Leave blank to keep the current one.</p>
-                                    </div>
-                                    <div class='settings-form-row'>
-                                        <label for='settingsS3Prefix'>Key prefix</label>
-                                        <input type='text' class='input' id='settingsS3Prefix' placeholder='prod/'>
-                                        <p class='desc'>Prepended to every object key. Allows you to split your data in the same bucket.</p>
-                                    </div>
-                                    <div class='settings-form-footer'>
-                                        <button class='btn btn-outline' id='settingsS3TestBtn' data-click='testS3Settings' data-args='["$el"]'>Test connection</button>
-                                        <button class='btn' data-click='saveS3Settings' data-args='["$el"]'>Save</button>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class='card'>
-                                <div class='card-header'>
-                                    <div><h2>Archives</h2><p class='muted'>Database, uploads and keys.</p></div>
-                                    <button class='btn btn-outline' id='triggerBackupBtn' data-click='triggerBackup'>Trigger backup</button>
-                                </div>
-                                <div class='table-wrap'>
-                                    <table class='table'>
-                                        <thead><tr><th>Time</th><th>Size</th><th></th></tr></thead>
-                                        <tbody id='backupsBody'></tbody>
-                                    </table>
-                                </div>
-                                <p id='backupsEmpty' class='muted empty-hint hidden'>No backups yet.</p>
-                            </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsPublicAuthEnabled">Enabled</label>
+                            <p class="muted">
+                                Enable public authentication pages and API endpoints. When disabled, both return 404
+                                responses.
+                            </p>
                         </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsPublicAuthEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsPublicRegistrationEnabled">Sign-up</label>
+                            <p class="muted">
+                                Allow new users to register via <code>/auth/register</code>. This applies only to the
+                                standard password form; single sign-on providers configured with automatic account
+                                creation on first sign-in remain operational.
+                            </p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsPublicRegistrationEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAnonymousAuthEnabled">Anonymous accounts</label>
+                            <p class="muted">
+                                Allow visitors to test the application without creating an account.
+                                <code>POST /api/auth/v1/anonymous</code> generates a temporary token pair without
+                                credentials. Signing up while using this token converts the temporary account,
+                                preserving any existing data.
+                            </p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsAnonymousAuthEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAnonymousRetention">Anonymous retention (days)</label>
+                            <p class="muted">
+                                Retention period for unclaimed anonymous accounts after their last session expires. Set
+                                to zero to retain accounts indefinitely.
+                            </p>
+                        </div>
+                        <input type="number" id="settingsAnonymousRetention" class="input" min="0" max="3650" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAuthIssuer">Token issuer</label>
+                            <p class="muted">
+                                Issuer identifier included in the JWT. Changing this value invalidates all active
+                                tokens.
+                            </p>
+                        </div>
+                        <input
+                            type="text"
+                            id="settingsAuthIssuer"
+                            class="input"
+                            maxlength="128"
+                            placeholder="baseport"
+                        />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAuthTokenLifetime">Token lifetime (seconds)</label>
+                            <p class="muted">
+                                Validity duration for access tokens. Valid range is between 60 and 86400 seconds.
+                            </p>
+                        </div>
+                        <input type="number" id="settingsAuthTokenLifetime" class="input" min="60" max="86400" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAuthRefreshLifetime">Refresh lifetime (days)</label>
+                            <p class="muted">
+                                Validity duration during which a refresh token can be exchanged for new access tokens.
+                                Valid range is between 1 and 365 days.
+                            </p>
+                        </div>
+                        <input type="number" id="settingsAuthRefreshLifetime" class="input" min="1" max="365" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label>Signing key</label>
+                            <p class="muted">
+                                Signed using ES256. Expose <code id="settingsAuthJwks">/api/auth/v1/jwks.json</code> for
+                                JWT middleware verification. Rotating this key terminates all active user sessions.
+                            </p>
+                        </div>
+                        <button class="btn btn-outline" data-click="rotateAuthKey" data-args='["$el"]'>Rotate</button>
+                    </div>
+                    <div class="card-footer">
+                        <span class="muted"></span>
+                        <button class="btn" data-click="submitAuthSettings" data-args='["$el"]'>Save</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Single sign-on</h2>
+                            <p class="muted">
+                                OpenID Connect providers on your authentication routes using discovery-compliant
+                                provider. Accounts are matched using the subject identifier issued by the provider.
+                            </p>
+                        </div>
+                        <button class="btn btn-outline" data-click="openOidcSheet">Add provider</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Issuer</th>
+                                    <th>Offered at</th>
+                                    <th>Enabled</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="oidcBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="oidcEmpty" class="muted empty-hint">
+                        No providers configured. Sign-in screens require a password only.
+                    </p>
+                </div>
+            </div>
+            <div class="settings-pane hidden" data-pane="providers">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>PostgreSQL</h2>
+                            <p class="muted">
+                                Enable the PostgreSQL wire protocol on this port. Tokens travel in cleartext, so it
+                                binds to loopback unless <code>Baseport:AllowRemoteProviders</code> is set.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsPostgresEnabled">Enabled</label>
+                            <p class="muted">Open the configured network port.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsPostgresEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsPostgresPort">Port</label>
+                            <p class="muted">Port used by PostgreSQL clients to connect.</p>
+                        </div>
+                        <input type="number" id="settingsPostgresPort" class="input" min="1" max="65535" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsPostgresBindAddress">Bind address</label>
+                            <p class="muted">
+                                Use 127.0.0.1 for local access only, or 0.0.0.0 to accept remote connections.
+                            </p>
+                        </div>
+                        <input type="text" id="settingsPostgresBindAddress" class="input" placeholder="127.0.0.1" />
+                    </div>
+                    <div class="card-footer">
+                        <span class="muted"></span>
+                        <button class="btn" data-click="saveProviderSettings" data-args='["$el"]'>Save</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>SQL Server (TDS)</h2>
+                            <p class="muted">
+                                Enable the TDS wire protocol on this port. Tokens travel in cleartext, so it binds to
+                                loopback unless <code>Baseport:AllowRemoteProviders</code> is set.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsTdsEnabled">Enabled</label>
+                            <p class="muted">Open the configured network port.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsTdsEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsTdsPort">Port</label>
+                            <p class="muted">Port used by TDS clients to connect.</p>
+                        </div>
+                        <input type="number" id="settingsTdsPort" class="input" min="1" max="65535" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsTdsBindAddress">Bind address</label>
+                            <p class="muted">
+                                Use 127.0.0.1 for local access only, or 0.0.0.0 to accept remote connections.
+                            </p>
+                        </div>
+                        <input type="text" id="settingsTdsBindAddress" class="input" placeholder="127.0.0.1" />
+                    </div>
+                    <div class="card-footer">
+                        <span class="muted"></span>
+                        <button class="btn" data-click="saveProviderSettings" data-args='["$el"]'>Save</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Proxy targets</h2>
+                            <p class="muted">Allowed sources for proxy tables and OpenAPI imports.</p>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsProxyPrivateTargetsEnabled">Allow private targets</label>
+                            <p class="muted">
+                                When disabled, proxies can only reach public addresses. When enabled, proxies can access
+                                localhost, local area networks, and cloud metadata endpoints. Enable only if trusted
+                                targets reside on these networks.
+                            </p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="settingsProxyPrivateTargetsEnabled" />
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                    </div>
+                    <div class="card-footer">
+                        <span class="muted"></span>
+                        <button class="btn" data-click="saveProviderSettings" data-args='["$el"]'>Save</button>
                     </div>
                 </div>
             </div>
+            <div class="settings-pane hidden" data-pane="sites">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Allowed sites</h2>
+                            <p class="muted">Origins where published forms may be embedded.</p>
+                        </div>
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="settingsAllowedOrigins">Origins</label>
+                            <p class="muted">
+                                Beware to include the scheme and domain. Specify one origin per line. Leave empty to
+                                allow any site.
+                            </p>
+                        </div>
+                        <textarea
+                            id="settingsAllowedOrigins"
+                            class="input textarea"
+                            rows="6"
+                            spellcheck="false"
+                            placeholder="https://shop.example.com&#10;https://portal.example.org"
+                        ></textarea>
+                    </div>
+                    <div class="card-footer">
+                        <p class="muted"></p>
+                        <button class="btn btn-primary" data-click="saveAllowedOrigins" data-args='["$el"]'>
+                            Save
+                        </button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>In use</h2>
+                            <p class="muted">Origins currently accepted.</p>
+                        </div>
+                    </div>
+                    <ul class="api-table-list" id="allowedOriginList"></ul>
+                    <p id="allowedOriginsEmpty" class="muted empty-hint">
+                        No restrictions configured. Any site may embed a form.
+                    </p>
+                </div>
+            </div>
+
+            <div class="settings-pane hidden" data-pane="secrets">
+                <div class="card">
+                    <div class="card-header">
+                        <div><h2>Secrets</h2></div>
+                        <button class="btn btn-outline" data-click="openSecretSheet">Add secret</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Updated</th>
+                                    <th>Last used</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="secretBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="secretEmpty" class="muted empty-hint">No secrets stored.</p>
+                </div>
+            </div>
+            <div class="settings-pane hidden" data-pane="connections">
+                <div class="card">
+                    <div class="card-header">
+                        <div><h2>Connections</h2></div>
+                        <button class="btn btn-outline" data-click="openConnectionSheet">Add connection</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Base URL</th>
+                                    <th>Protocol</th>
+                                    <th>Authentication</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="connectionBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="connectionEmpty" class="muted empty-hint">No connections.</p>
+                </div>
+            </div>
+            <div class="settings-pane hidden" data-pane="jobs">
+                <div class="card">
+                    <div class="card-header">
+                        <div><h2>Clones</h2></div>
+                        <button class="btn btn-outline" data-click="openCloneSheet">Add clone</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Mode</th>
+                                    <th>Schedule</th>
+                                    <th>Next run</th>
+                                    <th>Last run</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="cloneBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="cloneEmpty" class="muted empty-hint">No clones.</p>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div><h2>Maintenance</h2></div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Schedule</th>
+                                    <th>Next run</th>
+                                    <th>Last run</th>
+                                    <th>Enabled</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="jobsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="settings-pane hidden" data-pane="backups">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Backup settings</h2>
+                            <p class="muted">Retention for the archives below.</p>
+                        </div>
+                    </div>
+                    <div class="settings-form">
+                        <div class="settings-form-row">
+                            <label for="settingsBackupRetention">Retention window</label>
+                            <input type="number" class="input" id="settingsBackupRetention" min="1" max="50" />
+                            <p class="desc">How many backups to keep. Older ones are deleted automatically.</p>
+                        </div>
+                        <div class="settings-form-footer">
+                            <button class="btn" data-click="saveBackupSettings" data-args='["$el"]'>Save</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Export to S3</h2>
+                            <p class="muted">
+                                Push every archive to S3-compatible object storage, without the signing key.
+                            </p>
+                        </div>
+                    </div>
+                    <div class="settings-form">
+                        <label class="switch-row"
+                            ><span class="switch"
+                                ><input type="checkbox" id="settingsS3ExportEnabled" /><span class="track"></span
+                                ><span class="thumb"></span></span
+                            ><span>Export archives to S3</span></label
+                        >
+                        <div class="settings-form-row">
+                            <label for="settingsS3Bucket">Bucket</label>
+                            <input type="text" class="input" id="settingsS3Bucket" placeholder="my-backups" />
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsS3Region">Region</label>
+                            <input type="text" class="input" id="settingsS3Region" placeholder="eu-central-1" />
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsS3ServiceUrl">Service URL</label>
+                            <input
+                                type="text"
+                                class="input"
+                                id="settingsS3ServiceUrl"
+                                placeholder="https://s3.example.com (blank for AWS S3)"
+                            />
+                            <p class="desc">
+                                Set this for an S3-compatible service (Hetzner, Garage, Backblaze, ...). Falls back to
+                                AWS S3 itself.
+                            </p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsS3AccessKey">Access key</label>
+                            <input
+                                type="text"
+                                class="input"
+                                id="settingsS3AccessKey"
+                                autocomplete="off"
+                                placeholder="ABC..."
+                            />
+                            <p class="desc" id="settingsS3AccessKeyHint">Leave blank to keep the current one.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsS3SecretKey">Secret key</label>
+                            <input
+                                type="password"
+                                class="input"
+                                id="settingsS3SecretKey"
+                                autocomplete="new-password"
+                                placeholder="••••••••"
+                            />
+                            <p class="desc" id="settingsS3SecretKeyHint">Leave blank to keep the current one.</p>
+                        </div>
+                        <div class="settings-form-row">
+                            <label for="settingsS3Prefix">Key prefix</label>
+                            <input type="text" class="input" id="settingsS3Prefix" placeholder="prod/" />
+                            <p class="desc">
+                                Prepended to every object key. Allows you to split your data in the same bucket.
+                            </p>
+                        </div>
+                        <div class="settings-form-footer">
+                            <button
+                                class="btn btn-outline"
+                                id="settingsS3TestBtn"
+                                data-click="testS3Settings"
+                                data-args='["$el"]'
+                            >
+                                Test connection
+                            </button>
+                            <button class="btn" data-click="saveS3Settings" data-args='["$el"]'>Save</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h2>Archives</h2>
+                            <p class="muted">Database, uploads and keys.</p>
+                        </div>
+                        <button class="btn btn-outline" id="triggerBackupBtn" data-click="triggerBackup">
+                            Trigger backup
+                        </button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Size</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="backupsBody"></tbody>
+                        </table>
+                    </div>
+                    <p id="backupsEmpty" class="muted empty-hint hidden">No backups yet.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

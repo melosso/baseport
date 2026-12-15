@@ -129,13 +129,11 @@ function setView(v) {
 function applyView(v) {
     document.getElementById('builderView').classList.toggle('hidden', v !== 'builder');
     document.getElementById('recordsView').classList.toggle('hidden', v !== 'records');
-    document
-        .querySelectorAll('#viewToggle .seg-btn')
-        .forEach((b) => {
-            const active = b.dataset.view === v;
-            b.classList.toggle('active', active);
-            b.setAttribute('aria-pressed', String(active));
-        });
+    document.querySelectorAll('#viewToggle .seg-btn').forEach((b) => {
+        const active = b.dataset.view === v;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-pressed', String(active));
+    });
     if (v === 'records') loadRecords();
 }
 
@@ -356,7 +354,8 @@ async function loadTables() {
 function updateSummary(tables) {
     const records = tables.reduce((n, table) => n + (table.recordCount || 0), 0);
     const count = (n, label) => `${n.toLocaleString()} ${label}${n === 1 ? '' : 's'}`;
-    document.getElementById('tablesSummary').textContent = `${count(tables.length, 'table')} · ${count(records, 'record')}`;
+    document.getElementById('tablesSummary').textContent =
+        `${count(tables.length, 'table')} · ${count(records, 'record')}`;
 }
 
 async function newTable() {

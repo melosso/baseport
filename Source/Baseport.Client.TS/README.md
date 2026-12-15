@@ -26,9 +26,9 @@ async function listOrders(token: string) {
   const res = await fetch('/api/v1/orders/records', {
     headers: { Authorization: `Bearer ${token}` },
   });
-  
+
   const body: paths['/api/v1/orders/records']['get']['responses']['200']['content']['application/json'] = await res.json();
-  
+
   return (body.rows ?? []).map((row) => row.data as Order);
 }
 ```

@@ -1,249 +1,410 @@
-            <div id='formsView' class='view'>
-                <div id='formsOverview'>
-                    <div class='page-header'>
-                        <div>
-                            <h1>Forms</h1>
-                            <p class='page-sub'>Embed your data through forms, anywhere.</p>
-                        </div>
-                        <div class='page-actions'>
-                            <select id='formsFilterKind' class='input' data-change='renderFormsList'>
-                                <option value=''>All types</option>
-                                <option value='form'>Forms</option>
-                                <option value='list'>Lists</option>
-                            </select>
-                            <button class='btn' data-click='navigate' data-args='["/forms/new"]'>New form</button>
-                        </div>
-                    </div>
+<div id="formsView" class="view">
+    <div id="formsOverview">
+        <div class="page-header">
+            <div>
+                <h1>Forms</h1>
+                <p class="page-sub">Embed your data through forms, anywhere.</p>
+            </div>
+            <div class="page-actions">
+                <select id="formsFilterKind" class="input" data-change="renderFormsList">
+                    <option value="">All types</option>
+                    <option value="form">Forms</option>
+                    <option value="list">Lists</option>
+                </select>
+                <button class="btn" data-click="navigate" data-args='["/forms/new"]'>New form</button>
+            </div>
+        </div>
 
-                    <div class='table-wrap'>
-                        <table class='table'>
-                            <thead><tr id='formsHead'>
-                                <th data-sort='title'>Title</th>
-                                <th data-sort='kind'>Kind</th>
-                                <th data-sort='table'>Table</th>
-                                <th data-sort='status'>Status</th>
-                                <th>Embed</th>
-                                <th></th>
-                            </tr></thead>
-                            <tbody id='formsRows'></tbody>
-                        </table>
-                    </div>
-                    <p id='formsEmpty' class='muted empty-hint'>No forms yet. Create one to get started.</p>
-                </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr id="formsHead">
+                        <th data-sort="title">Title</th>
+                        <th data-sort="kind">Kind</th>
+                        <th data-sort="table">Table</th>
+                        <th data-sort="status">Status</th>
+                        <th>Embed</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="formsRows"></tbody>
+            </table>
+        </div>
+        <p id="formsEmpty" class="muted empty-hint">No forms yet. Create one to get started.</p>
+    </div>
 
-                <div class='hidden' id='formEditor'>
-                    <div class='page-header'>
-                        <div>
-                            <h1 id='formEditorTitle'>New form</h1>
-                            <p class='page-sub' id='formEditorHint'>Pick a table and a kind, then configure what the form does.</p>
-                        </div>
-                        <div class='page-actions'>
-                            <button class='btn btn-outline btn-danger hidden' id='formDeleteBtn' data-click='deleteCurrentForm'>Delete</button>
-                            <button class='btn btn-outline hidden' id='formPreviewBtn' data-click='previewCurrentForm'>Preview ↗</button>
-                            <button class='btn btn-outline' data-click='cancelFormEditor'>Cancel</button>
-                            <button class='btn' id='saveFormBtn' data-click='saveForm' data-args='["$el"]'>Publish form</button>
-                        </div>
-                    </div>
+    <div class="hidden" id="formEditor">
+        <div class="page-header">
+            <div>
+                <h1 id="formEditorTitle">New form</h1>
+                <p class="page-sub" id="formEditorHint">Pick a table and a kind, then configure what the form does.</p>
+            </div>
+            <div class="page-actions">
+                <button class="btn btn-outline btn-danger hidden" id="formDeleteBtn" data-click="deleteCurrentForm">
+                    Delete
+                </button>
+                <button class="btn btn-outline hidden" id="formPreviewBtn" data-click="previewCurrentForm">
+                    Preview ↗
+                </button>
+                <button class="btn btn-outline" data-click="cancelFormEditor">Cancel</button>
+                <button class="btn" id="saveFormBtn" data-click="saveForm" data-args='["$el"]'>Publish form</button>
+            </div>
+        </div>
 
-                    <div class='grid-form two'>
-                        <input type='text' id='formTitle' class='input' placeholder='Form title'>
-                        <select id='formTable' class='input' data-change='onFormTableChange'></select>
-                    </div>
-                    <input type='text' id='formDescription' class='input' placeholder='Description (optional)'>
+        <div class="grid-form two">
+            <input type="text" id="formTitle" class="input" placeholder="Form title" />
+            <select id="formTable" class="input" data-change="onFormTableChange"></select>
+        </div>
+        <input type="text" id="formDescription" class="input" placeholder="Description (optional)" />
 
-                    <!-- Kind is chosen once, at creation. A form renders fields; a
+        <!-- Kind is chosen once, at creation. A form renders fields; a
                          list renders rows. One cannot become the other, the
                          editor states it instead of offering it. -->
-                    <div class='form-shape'>
-                        <div class='segmented' id='formKinds'>
-                            <button type='button' class='seg-btn active' data-kind='form' data-click='chooseKind' data-args='["form"]'>Form</button>
-                            <button type='button' class='seg-btn' data-kind='list' data-click='chooseKind' data-args='["list"]'>List</button>
-                        </div>
-                        <span class='badge hidden' id='formKindBadge'></span>
-                        <div class='form-actions-pick' id='formActions'>
-                            <label class='switch-row'><span class='switch'><input type='checkbox' value='submit' data-change='onActionsChange'><span class='track'></span><span class='thumb'></span></span><span>Create records</span></label>
-                            <label class='switch-row'><span class='switch'><input type='checkbox' value='lookup' data-change='onActionsChange'><span class='track'></span><span class='thumb'></span></span><span>Look up a record</span></label>
-                        </div>
-                    </div>
-                    <p class='muted field-hint' id='formKindHint'></p>
-                    <p class='muted field-hint hidden' id='formProxyNote'></p>
+        <div class="form-shape">
+            <div class="segmented" id="formKinds">
+                <button
+                    type="button"
+                    class="seg-btn active"
+                    data-kind="form"
+                    data-click="chooseKind"
+                    data-args='["form"]'
+                >
+                    Form
+                </button>
+                <button type="button" class="seg-btn" data-kind="list" data-click="chooseKind" data-args='["list"]'>
+                    List
+                </button>
+            </div>
+            <span class="badge hidden" id="formKindBadge"></span>
+            <div class="form-actions-pick" id="formActions">
+                <label class="switch-row"
+                    ><span class="switch"
+                        ><input type="checkbox" value="submit" data-change="onActionsChange" /><span
+                            class="track"
+                        ></span
+                        ><span class="thumb"></span></span
+                    ><span>Create records</span></label
+                >
+                <label class="switch-row"
+                    ><span class="switch"
+                        ><input type="checkbox" value="lookup" data-change="onActionsChange" /><span
+                            class="track"
+                        ></span
+                        ><span class="thumb"></span></span
+                    ><span>Look up a record</span></label
+                >
+            </div>
+        </div>
+        <p class="muted field-hint" id="formKindHint"></p>
+        <p class="muted field-hint hidden" id="formProxyNote"></p>
 
-                    <!-- SUBMIT: matrix layout designer. Stays visible and saved even with "Create records" off,
+        <!-- SUBMIT: matrix layout designer. Stays visible and saved even with "Create records" off,
                          since the layout belongs to the form and takes effect the moment that switch is turned on. -->
-                    <div id='kindSubmit'>
-                        <p class='muted field-hint' id='submitInactiveHint'>This layout is saved but has no effect until "Create records" is turned on.</p>
-                        <div class='builder'>
-                            <div class='builder-palette'>
-                                <h4>Fields</h4>
-                                <ul id='paletteFields' class='palette-list'></ul>
-                                <h4>Blocks</h4>
-                                <ul class='palette-list'>
-                                    <li class='palette-item' draggable='true' data-block='row'>Row</li>
-                                    <li class='palette-item' draggable='true' data-block='group'>Group</li>
-                                    <li class='palette-item' draggable='true' data-block='container'>Container</li>
-                                    <li class='palette-item' draggable='true' data-block='line_items'>Line items</li>
-                                    <li class='palette-item' draggable='true' data-block='child_table'>Child table</li>
-                                    <li class='palette-item' draggable='true' data-block='subtotal'>Subtotal</li>
-                                    <li class='palette-item' draggable='true' data-block='button'>Button</li>
-                                    <li class='palette-item' draggable='true' data-block='button_bar'>Button bar</li>
-                                </ul>
-                            </div>
-                            <div class='builder-main'>
-                                <div class='builder-toolbar'>
-                                    <div class='segmented'>
-                                        <button type='button' class='seg-btn' id='builderUndo' data-click='undoLayout' title='Undo' disabled>↶ Undo</button>
-                                        <button type='button' class='seg-btn' id='builderRedo' data-click='redoLayout' title='Redo' disabled>↷ Redo</button>
-                                    </div>
-                                    <div class='segmented' id='builderViewport'>
-                                        <button type='button' class='seg-btn active' data-click='setBuilderViewport' data-args='["desktop", "$el"]'>Desktop</button>
-                                        <button type='button' class='seg-btn' data-click='setBuilderViewport' data-args='["tablet", "$el"]'>Tablet</button>
-                                        <button type='button' class='seg-btn' data-click='setBuilderViewport' data-args='["mobile", "$el"]'>Mobile</button>
-                                    </div>
-                                </div>
-                                <div class='builder-canvas' id='layoutCanvas'>
-                                    <div class='canvas-empty' id='canvasEmpty'>Drag fields into columns, or drop a block here to start.</div>
-                                </div>
-                                <details class='builder-raw-json'>
-                                    <summary class='muted'>Raw layout JSON</summary>
-                                    <textarea id='formLayout' class='input textarea' rows='4'></textarea>
-                                </details>
-                            </div>
+        <div id="kindSubmit">
+            <p class="muted field-hint" id="submitInactiveHint">
+                This layout is saved but has no effect until "Create records" is turned on.
+            </p>
+            <div class="builder">
+                <div class="builder-palette">
+                    <h4>Fields</h4>
+                    <ul id="paletteFields" class="palette-list"></ul>
+                    <h4>Blocks</h4>
+                    <ul class="palette-list">
+                        <li class="palette-item" draggable="true" data-block="row">Row</li>
+                        <li class="palette-item" draggable="true" data-block="group">Group</li>
+                        <li class="palette-item" draggable="true" data-block="container">Container</li>
+                        <li class="palette-item" draggable="true" data-block="line_items">Line items</li>
+                        <li class="palette-item" draggable="true" data-block="child_table">Child table</li>
+                        <li class="palette-item" draggable="true" data-block="subtotal">Subtotal</li>
+                        <li class="palette-item" draggable="true" data-block="button">Button</li>
+                        <li class="palette-item" draggable="true" data-block="button_bar">Button bar</li>
+                    </ul>
+                </div>
+                <div class="builder-main">
+                    <div class="builder-toolbar">
+                        <div class="segmented">
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                id="builderUndo"
+                                data-click="undoLayout"
+                                title="Undo"
+                                disabled
+                            >
+                                ↶ Undo
+                            </button>
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                id="builderRedo"
+                                data-click="redoLayout"
+                                title="Redo"
+                                disabled
+                            >
+                                ↷ Redo
+                            </button>
                         </div>
-                        <div class='setting-row'>
-                            <div class='setting-label'>
-                                <label for='formSuccessRedirect'>Redirect on success</label>
-                                <p class='muted'>A URL expression, evaluated against the submitted data. Blank stays on the form.</p>
-                            </div>
-                            <div class='input-group'>
-                                <input type='text' id='formSuccessRedirect' class='input mono' placeholder="'/thanks?id=' + data.Id">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- LOOKUP: match on an identifier, show chosen fields. A brand-new, unconfigured lookup
-                         walks through the three settings one at a time (lookupOnboardStep); an already-
-                         configured one shows them flat, as before, editing never re-triggers the wizard. -->
-                    <div id='kindLookup' class='hidden'>
-                        <div class='lookup-onboard-nav hidden' id='lookupOnboardNav'>
-                            <div class='segmented'>
-                                <button type='button' class='seg-btn' data-step='0' data-click='goToLookupStep' data-args='[0]'>1. Match on</button>
-                                <button type='button' class='seg-btn' data-step='1' data-click='goToLookupStep' data-args='[1]'>2. Show</button>
-                                <button type='button' class='seg-btn' data-step='2' data-click='goToLookupStep' data-args='[2]'>3. Not-found message</button>
-                            </div>
-                            <div class='row'>
-                                <button type='button' class='btn btn-outline btn-sm hidden' id='lookupOnboardBack' data-click='lookupOnboardBack'>Back</button>
-                                <button type='button' class='btn btn-outline btn-sm' id='lookupOnboardSkip' data-click='lookupOnboardSkip'>Skip setup</button>
-                                <button type='button' class='btn btn-sm' id='lookupOnboardNext' data-click='lookupOnboardNext' disabled>Next</button>
-                            </div>
-                        </div>
-                        <div class='setting-row' id='lookupStepMatch'>
-                            <div class='setting-label'>
-                                <label>Match on</label>
-                                <p class='muted'>The visitor types one of these values. Only fields the visitor could already hold, such as an id, a reference, or an e-mail.</p>
-                            </div>
-                            <div class='check-grid' id='lookupMatchFields'></div>
-                        </div>
-                        <div class='setting-row' id='lookupStepShow'>
-                            <div class='setting-label'>
-                                <label>Show</label>
-                                <p class='muted'>Drag fields in to reveal them when a record is found, in this order. Everything else stays on the server.</p>
-                            </div>
-                            <div class='builder'>
-                                <div class='builder-palette'>
-                                    <h4>Fields</h4>
-                                    <ul id='lookupResultPalette' class='palette-list'></ul>
-                                </div>
-                                <div class='builder-main'>
-                                    <div class='builder-toolbar'>
-                                        <div class='segmented'>
-                                            <button type='button' class='seg-btn' id='lookupResultUndo' data-click='undoLookupResult' title='Undo' disabled>↶ Undo</button>
-                                            <button type='button' class='seg-btn' id='lookupResultRedo' data-click='redoLookupResult' title='Redo' disabled>↷ Redo</button>
-                                        </div>
-                                    </div>
-                                    <div class='builder-canvas' id='lookupResultCanvas'>
-                                        <div class='canvas-empty'>Drag fields here to show them when a record is found.</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class='setting-row' id='lookupStepNotFound'>
-                            <div class='setting-label'>
-                                <label for='lookupNotFound'>Not-found message</label>
-                                <p class='muted'>Shown when nothing matches. Keep it identical for every miss so it reveals nothing.</p>
-                            </div>
-                            <input type='text' id='lookupNotFound' class='input' placeholder='No matching record was found.'>
+                        <div class="segmented" id="builderViewport">
+                            <button
+                                type="button"
+                                class="seg-btn active"
+                                data-click="setBuilderViewport"
+                                data-args='["desktop", "$el"]'
+                            >
+                                Desktop
+                            </button>
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                data-click="setBuilderViewport"
+                                data-args='["tablet", "$el"]'
+                            >
+                                Tablet
+                            </button>
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                data-click="setBuilderViewport"
+                                data-args='["mobile", "$el"]'
+                            >
+                                Mobile
+                            </button>
                         </div>
                     </div>
-
-                    <!-- LIST: paged overview builder -->
-                    <div id='kindList' class='hidden'>
-                        <div class='builder'>
-                            <div class='builder-palette'>
-                                <h4>Fields</h4>
-                                <ul id='listPalette' class='palette-list'></ul>
-                            </div>
-                            <div class='builder-main'>
-                                <div class='builder-toolbar'>
-                                    <div class='segmented'>
-                                        <button type='button' class='seg-btn' id='listUndo' data-click='undoListColumns' title='Undo' disabled>↶ Undo</button>
-                                        <button type='button' class='seg-btn' id='listRedo' data-click='redoListColumns' title='Redo' disabled>↷ Redo</button>
-                                    </div>
-                                </div>
-                                <div class='builder-canvas' id='listCanvas'>
-                                    <div class='canvas-empty' id='listCanvasEmpty'>Drag fields here to make them columns.</div>
-                                </div>
-                            </div>
-                        </div>
-                        <p class='muted field-hint'>Drag fields in to add or reorder columns. Each column can use a render expression.</p>
-                        <div class='setting-row'>
-                            <div class='setting-label'>
-                                <label>Searchable</label>
-                                <p class='muted'>Choose which columns to search. Leave empty to search everything shown.</p>
-                            </div>
-                            <div class='check-grid' id='listSearchFields'></div>
-                        </div>
-                        <div class='setting-row stack'>
-                            <div class='setting-label'>
-                                <label>Filters</label>
-                                <p class='muted'>Limits the records displayed in the list.</p>
-                            </div>
-                            <div>
-                                <div id='listFilters'></div>
-                                <button type='button' class='btn btn-outline btn-sm' data-click='addListFilter'>Add filter</button>
-                            </div>
-                        </div>
-                        <div class='setting-row stack'>
-                            <div class='setting-label'>
-                                <label>Row actions</label>
-                                <p class='muted'>A button per row, e.g. "View" or "Approve". The URL is built from that row's data.</p>
-                            </div>
-                            <div>
-                                <div id='listActions'></div>
-                                <button type='button' class='btn btn-outline btn-sm' data-click='addListAction'>Add action</button>
-                            </div>
-                        </div>
-                        <div class='setting-row'>
-                            <div class='setting-label'>
-                                <label for='listSortField'>Sort</label>
-                                <p class='muted'>Defaults to newest first.</p>
-                            </div>
-                            <div class='input-group'>
-                                <select id='listSortField' class='input'></select>
-                                <select id='listSortDir' class='input'>
-                                    <option value='desc'>Descending</option>
-                                    <option value='asc'>Ascending</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class='setting-row'>
-                            <div class='setting-label'>
-                                <label for='listPageSize'>Rows per page</label>
-                                <p class='muted'>Sets the maximum limit a visitor can request.</p>
-                            </div>
-                            <input type='number' id='listPageSize' class='input' min='0' max='200' value='25'>
+                    <div class="builder-canvas" id="layoutCanvas">
+                        <div class="canvas-empty" id="canvasEmpty">
+                            Drag fields into columns, or drop a block here to start.
                         </div>
                     </div>
-
-                    <label class='switch-row'><span class='switch'><input type='checkbox' id='formPublished' checked><span class='track'></span><span class='thumb'></span></span><span>Turning this off hides the form and returns a 404 on public links.</span></label>
+                    <details class="builder-raw-json">
+                        <summary class="muted">Raw layout JSON</summary>
+                        <textarea id="formLayout" class="input textarea" rows="4"></textarea>
+                    </details>
                 </div>
             </div>
+            <div class="setting-row">
+                <div class="setting-label">
+                    <label for="formSuccessRedirect">Redirect on success</label>
+                    <p class="muted">
+                        A URL expression, evaluated against the submitted data. Blank stays on the form.
+                    </p>
+                </div>
+                <div class="input-group">
+                    <input
+                        type="text"
+                        id="formSuccessRedirect"
+                        class="input mono"
+                        placeholder="'/thanks?id=' + data.Id"
+                    />
+                </div>
+            </div>
+        </div>
+
+        <!-- LOOKUP: match on an identifier, show chosen fields. A brand-new, unconfigured lookup
+                         walks through the three settings one at a time (lookupOnboardStep); an already-
+                         configured one shows them flat, as before, editing never re-triggers the wizard. -->
+        <div id="kindLookup" class="hidden">
+            <div class="lookup-onboard-nav hidden" id="lookupOnboardNav">
+                <div class="segmented">
+                    <button type="button" class="seg-btn" data-step="0" data-click="goToLookupStep" data-args="[0]">
+                        1. Match on
+                    </button>
+                    <button type="button" class="seg-btn" data-step="1" data-click="goToLookupStep" data-args="[1]">
+                        2. Show
+                    </button>
+                    <button type="button" class="seg-btn" data-step="2" data-click="goToLookupStep" data-args="[2]">
+                        3. Not-found message
+                    </button>
+                </div>
+                <div class="row">
+                    <button
+                        type="button"
+                        class="btn btn-outline btn-sm hidden"
+                        id="lookupOnboardBack"
+                        data-click="lookupOnboardBack"
+                    >
+                        Back
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-outline btn-sm"
+                        id="lookupOnboardSkip"
+                        data-click="lookupOnboardSkip"
+                    >
+                        Skip setup
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-sm"
+                        id="lookupOnboardNext"
+                        data-click="lookupOnboardNext"
+                        disabled
+                    >
+                        Next
+                    </button>
+                </div>
+            </div>
+            <div class="setting-row" id="lookupStepMatch">
+                <div class="setting-label">
+                    <label>Match on</label>
+                    <p class="muted">
+                        The visitor types one of these values. Only fields the visitor could already hold, such as an
+                        id, a reference, or an e-mail.
+                    </p>
+                </div>
+                <div class="check-grid" id="lookupMatchFields"></div>
+            </div>
+            <div class="setting-row" id="lookupStepShow">
+                <div class="setting-label">
+                    <label>Show</label>
+                    <p class="muted">
+                        Drag fields in to reveal them when a record is found, in this order. Everything else stays on
+                        the server.
+                    </p>
+                </div>
+                <div class="builder">
+                    <div class="builder-palette">
+                        <h4>Fields</h4>
+                        <ul id="lookupResultPalette" class="palette-list"></ul>
+                    </div>
+                    <div class="builder-main">
+                        <div class="builder-toolbar">
+                            <div class="segmented">
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    id="lookupResultUndo"
+                                    data-click="undoLookupResult"
+                                    title="Undo"
+                                    disabled
+                                >
+                                    ↶ Undo
+                                </button>
+                                <button
+                                    type="button"
+                                    class="seg-btn"
+                                    id="lookupResultRedo"
+                                    data-click="redoLookupResult"
+                                    title="Redo"
+                                    disabled
+                                >
+                                    ↷ Redo
+                                </button>
+                            </div>
+                        </div>
+                        <div class="builder-canvas" id="lookupResultCanvas">
+                            <div class="canvas-empty">Drag fields here to show them when a record is found.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="setting-row" id="lookupStepNotFound">
+                <div class="setting-label">
+                    <label for="lookupNotFound">Not-found message</label>
+                    <p class="muted">
+                        Shown when nothing matches. Keep it identical for every miss so it reveals nothing.
+                    </p>
+                </div>
+                <input type="text" id="lookupNotFound" class="input" placeholder="No matching record was found." />
+            </div>
+        </div>
+
+        <!-- LIST: paged overview builder -->
+        <div id="kindList" class="hidden">
+            <div class="builder">
+                <div class="builder-palette">
+                    <h4>Fields</h4>
+                    <ul id="listPalette" class="palette-list"></ul>
+                </div>
+                <div class="builder-main">
+                    <div class="builder-toolbar">
+                        <div class="segmented">
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                id="listUndo"
+                                data-click="undoListColumns"
+                                title="Undo"
+                                disabled
+                            >
+                                ↶ Undo
+                            </button>
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                id="listRedo"
+                                data-click="redoListColumns"
+                                title="Redo"
+                                disabled
+                            >
+                                ↷ Redo
+                            </button>
+                        </div>
+                    </div>
+                    <div class="builder-canvas" id="listCanvas">
+                        <div class="canvas-empty" id="listCanvasEmpty">Drag fields here to make them columns.</div>
+                    </div>
+                </div>
+            </div>
+            <p class="muted field-hint">
+                Drag fields in to add or reorder columns. Each column can use a render expression.
+            </p>
+            <div class="setting-row">
+                <div class="setting-label">
+                    <label>Searchable</label>
+                    <p class="muted">Choose which columns to search. Leave empty to search everything shown.</p>
+                </div>
+                <div class="check-grid" id="listSearchFields"></div>
+            </div>
+            <div class="setting-row stack">
+                <div class="setting-label">
+                    <label>Filters</label>
+                    <p class="muted">Limits the records displayed in the list.</p>
+                </div>
+                <div>
+                    <div id="listFilters"></div>
+                    <button type="button" class="btn btn-outline btn-sm" data-click="addListFilter">Add filter</button>
+                </div>
+            </div>
+            <div class="setting-row stack">
+                <div class="setting-label">
+                    <label>Row actions</label>
+                    <p class="muted">
+                        A button per row, e.g. "View" or "Approve". The URL is built from that row's data.
+                    </p>
+                </div>
+                <div>
+                    <div id="listActions"></div>
+                    <button type="button" class="btn btn-outline btn-sm" data-click="addListAction">Add action</button>
+                </div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label">
+                    <label for="listSortField">Sort</label>
+                    <p class="muted">Defaults to newest first.</p>
+                </div>
+                <div class="input-group">
+                    <select id="listSortField" class="input"></select>
+                    <select id="listSortDir" class="input">
+                        <option value="desc">Descending</option>
+                        <option value="asc">Ascending</option>
+                    </select>
+                </div>
+            </div>
+            <div class="setting-row">
+                <div class="setting-label">
+                    <label for="listPageSize">Rows per page</label>
+                    <p class="muted">Sets the maximum limit a visitor can request.</p>
+                </div>
+                <input type="number" id="listPageSize" class="input" min="0" max="200" value="25" />
+            </div>
+        </div>
+
+        <label class="switch-row"
+            ><span class="switch"
+                ><input type="checkbox" id="formPublished" checked /><span class="track"></span
+                ><span class="thumb"></span></span
+            ><span>Turning this off hides the form and returns a 404 on public links.</span></label
+        >
+    </div>
+</div>

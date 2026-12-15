@@ -23,30 +23,30 @@ The document covers records, end-user authentication, buckets and transactions, 
 
 `{apiName}` is the table's API name.
 
-| Method | Route | Notes |
-| --- | --- | --- |
-| `GET` | `/api/v1/{apiName}/records` | Paged, searchable, sortable |
-| `GET` | `/api/v1/{apiName}/records/{id}` | One record |
-| `POST` | `/api/v1/{apiName}/records` | Create |
-| `PATCH` | `/api/v1/{apiName}/records/{id}` | Merge onto the stored record |
-| `PUT` | `/api/v1/{apiName}/records/{id}` | Replace it |
-| `DELETE` | `/api/v1/{apiName}/records/{id}` | Delete |
-| `GET` | `/api/v1/{apiName}/subscribe` | Server-Sent Events for the table |
-| `GET` | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
+| Method   | Route                              | Notes                             |
+| -------- | ---------------------------------- | --------------------------------- |
+| `GET`    | `/api/v1/{apiName}/records`        | Paged, searchable, sortable       |
+| `GET`    | `/api/v1/{apiName}/records/{id}`   | One record                        |
+| `POST`   | `/api/v1/{apiName}/records`        | Create                            |
+| `PATCH`  | `/api/v1/{apiName}/records/{id}`   | Merge onto the stored record      |
+| `PUT`    | `/api/v1/{apiName}/records/{id}`   | Replace it                        |
+| `DELETE` | `/api/v1/{apiName}/records/{id}`   | Delete                            |
+| `GET`    | `/api/v1/{apiName}/subscribe`      | Server-Sent Events for the table  |
+| `GET`    | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
 
 A table answers only its enabled methods.
 
 ### List parameters
 
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `q` | none | Full text search across the record |
-| `sort` | none | A field name |
-| `order` | `desc` | `asc` or `desc` |
-| `page` | `1` | |
-| `pageSize` | `50` | Capped at 200 |
-| `cursor` | none | Position from a previous response's `nextCursor` |
-| `expand` | none | Comma separated reference fields, see [Relations](/docs/relations) |
+| Parameter  | Default | Notes                                                              |
+| ---------- | ------- | ------------------------------------------------------------------ |
+| `q`        | none    | Full text search across the record                                 |
+| `sort`     | none    | A field name                                                       |
+| `order`    | `desc`  | `asc` or `desc`                                                    |
+| `page`     | `1`     |                                                                    |
+| `pageSize` | `50`    | Capped at 200                                                      |
+| `cursor`   | none    | Position from a previous response's `nextCursor`                   |
+| `expand`   | none    | Comma separated reference fields, see [Relations](/docs/relations) |
 
 Every collection endpoint is paged.
 
@@ -111,10 +111,10 @@ Values for server-owned and read-only fields are ignored.
 }
 ```
 
-| `transaction` | Behavior |
-| --- | --- |
+| `transaction`     | Behavior                                                                       |
+| ----------------- | ------------------------------------------------------------------------------ |
 | `false` (default) | Each operation commits on its own; an error leaves earlier operations applied. |
-| `true` | One database transaction; the first error rolls back the batch. |
+| `true`            | One database transaction; the first error rolls back the batch.                |
 
 Each operation passes the same validation, method switches and access rules as the single-record routes. Body limit: 4 MB. Unknown members, an unknown `op`, or `update`/`delete` without `recordId` return `400` before any operation runs.
 
@@ -135,10 +135,10 @@ A failure adds `index` (failing operation) and `completed` (operations committed
 
 ## Files
 
-| Method | Route |
-| --- | --- |
-| `POST` | `/api/v1/files/{bucket}` |
-| `GET` | `/api/v1/files/{bucket}/{name}` |
+| Method   | Route                           |
+| -------- | ------------------------------- |
+| `POST`   | `/api/v1/files/{bucket}`        |
+| `GET`    | `/api/v1/files/{bucket}/{name}` |
 | `DELETE` | `/api/v1/files/{bucket}/{name}` |
 
 Buckets are declared in Settings. See [Files and uploads](/docs/files).
@@ -147,17 +147,17 @@ Buckets are declared in Settings. See [Files and uploads](/docs/files).
 
 Available when public authentication is on. See [Authentication](/docs/authentication).
 
-| Method | Route |
-| --- | --- |
-| `POST` | `/api/auth/v1/register` |
-| `POST` | `/api/auth/v1/login` |
-| `POST` | `/api/auth/v1/anonymous` |
-| `POST` | `/api/auth/v1/refresh` |
-| `POST` | `/api/auth/v1/logout` |
-| `GET` | `/api/auth/v1/status` |
-| `POST` | `/api/auth/v1/change_password` |
-| `DELETE` | `/api/auth/v1/delete` |
-| `GET` | `/api/auth/v1/jwks.json` |
+| Method   | Route                          |
+| -------- | ------------------------------ |
+| `POST`   | `/api/auth/v1/register`        |
+| `POST`   | `/api/auth/v1/login`           |
+| `POST`   | `/api/auth/v1/anonymous`       |
+| `POST`   | `/api/auth/v1/refresh`         |
+| `POST`   | `/api/auth/v1/logout`          |
+| `GET`    | `/api/auth/v1/status`          |
+| `POST`   | `/api/auth/v1/change_password` |
+| `DELETE` | `/api/auth/v1/delete`          |
+| `GET`    | `/api/auth/v1/jwks.json`       |
 
 Body limit: 16 KB. Unknown members return `400`.
 
@@ -165,14 +165,14 @@ Body limit: 16 KB. Unknown members return `400`.
 
 Anonymous, per form, rate limited. See [Forms and embeds](/docs/forms).
 
-| Method | Route |
-| --- | --- |
-| `GET` | `/api/forms/{formId}/schema` |
-| `GET` | `/api/forms/{formId}/list` |
-| `GET` | `/api/forms/{formId}/form` |
-| `POST` | `/api/forms/{formId}/form` |
-| `GET` | `/api/forms/{formId}/reference/{fieldName}` |
-| `GET` | `/f/{formId}` |
+| Method | Route                                       |
+| ------ | ------------------------------------------- |
+| `GET`  | `/api/forms/{formId}/schema`                |
+| `GET`  | `/api/forms/{formId}/list`                  |
+| `GET`  | `/api/forms/{formId}/form`                  |
+| `POST` | `/api/forms/{formId}/form`                  |
+| `GET`  | `/api/forms/{formId}/reference/{fieldName}` |
+| `GET`  | `/f/{formId}`                               |
 
 ## Errors
 
@@ -192,13 +192,13 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
 
 `errors` and `invalid` extend the standard members. `invalid` lists the rejected field names. All errors under `/api/v1`, `/api/auth/v1` and `/api/transaction` use this format.
 
-| Status | Meaning |
-| --- | --- |
-| `409` | Conflict with stored data: a duplicate unique value, or a concurrent write. |
-| `422` | The record is invalid; a retry needs a changed body. |
-| `413` | Body over the route's limit. |
-| `415` | File type refused by the bucket, or not `multipart/form-data`. |
-| `503` | Subscriber limit reached on `/subscribe` (1,000 per instance). `Retry-After: 30`. |
-| `507` | Upload storage full or disk space low. |
+| Status | Meaning                                                                           |
+| ------ | --------------------------------------------------------------------------------- |
+| `409`  | Conflict with stored data: a duplicate unique value, or a concurrent write.       |
+| `422`  | The record is invalid; a retry needs a changed body.                              |
+| `413`  | Body over the route's limit.                                                      |
+| `415`  | File type refused by the bucket, or not `multipart/form-data`.                    |
+| `503`  | Subscriber limit reached on `/subscribe` (1,000 per instance). `Retry-After: 30`. |
+| `507`  | Upload storage full or disk space low.                                            |
 
 A table with its API off returns `404`, identical to a missing table. A disabled method returns `405` with an `Allow` header.

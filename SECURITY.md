@@ -13,31 +13,33 @@ Please include the following details in your report:
 
 ## Supported Versions
 
-| Version | Supported |
-| --- | --- |
-| Latest release | Yes |
-| Older releases | No |
+| Version        | Supported |
+| -------------- | --------- |
+| Latest release | Yes       |
+| Older releases | No        |
 
 Prior to version 1.0, fixes ship only in new releases. Older releases do not receive backports.
 
 ## Response Timelines
 
-| Stage | Target |
-| --- | --- |
-| Initial acknowledgement | Within 5 business days |
-| Fix or mitigation plan (High or Critical) | Within 30 days |
-| Fix or mitigation plan (Medium or Low) | Next planned release |
+| Stage                                     | Target                 |
+| ----------------------------------------- | ---------------------- |
+| Initial acknowledgement                   | Within 5 business days |
+| Fix or mitigation plan (High or Critical) | Within 30 days         |
+| Fix or mitigation plan (Medium or Low)    | Next planned release   |
 
 Severity is evaluated using CVSS 3.1. Fixes are published alongside a GitHub Security Advisory crediting the reporter, unless anonymity is requested.
 
 ## Scope
 
 ### In Scope
+
 - Source code in this repository
 - Release binaries and installation scripts published from this repository
 - The .NET SDK package (`Source/Baseport.Client`)
 
 ### Out of Scope
+
 - Third-party or unowned instances
 - Denial-of-service attacks relying solely on traffic volume
 - Findings that depend on explicitly overriding documented safeguards (`AllowInsecureSignIn`, `AllowRemoteProviders`, or **Allow private targets** in Settings)

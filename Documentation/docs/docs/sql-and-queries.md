@@ -71,11 +71,11 @@ Pausing keeps the cron expression: `ScheduleEnabled` is separate from `Schedule`
 
 ### Validation
 
-| Check | On save | At run time |
-| --- | --- | --- |
-| SQL is read-only and a single statement | yes | yes |
-| Cron parses | yes | |
-| Webhook URL resolves, and is not private or loopback | yes | yes |
+| Check                                                | On save | At run time |
+| ---------------------------------------------------- | ------- | ----------- |
+| SQL is read-only and a single statement              | yes     | yes         |
+| Cron parses                                          | yes     |             |
+| Webhook URL resolves, and is not private or loopback | yes     | yes         |
 
 At run time the outbound connection uses the `ProxyTarget` guard shared with proxy tables: the host is resolved once, private and loopback addresses are refused, the connection goes to the checked address, and redirects are not followed. **Allow private targets** (Settings) lifts the address check.
 

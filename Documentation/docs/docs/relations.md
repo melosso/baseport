@@ -19,18 +19,18 @@ The id is validated on write; an id with no matching record in the target table 
 
 A reference holds one id; the relationship is determined by which table holds the field.
 
-| Shape | Model |
-| --- | --- |
-| One to many | Reference on the "many" side: a `Customer` field on **Orders**. |
-| One to one | As one to many, with **Unique** on the reference field. |
-| Many to many | A junction table with two references. |
+| Shape        | Model                                                           |
+| ------------ | --------------------------------------------------------------- |
+| One to many  | Reference on the "many" side: a `Customer` field on **Orders**. |
+| One to one   | As one to many, with **Unique** on the reference field.         |
+| Many to many | A junction table with two references.                           |
 
 Many to many, orders and tags:
 
-| Table | Fields |
-| --- | --- |
-| Orders | `OrderNo`, and the rest of the order |
-| Tags | `Name` |
+| Table     | Fields                                                   |
+| --------- | -------------------------------------------------------- |
+| Orders    | `OrderNo`, and the rest of the order                     |
+| Tags      | `Name`                                                   |
 | OrderTags | `Order` (reference to Orders), `Tag` (reference to Tags) |
 
 Each OrderTags row pairs one order with one tag. An order's tags: list OrderTags filtered by `Order`, with `expand=Tag`.

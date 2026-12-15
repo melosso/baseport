@@ -55,11 +55,12 @@ Commit the lock files with the version change.
 
 1. Cut an upgrade fixture from the previous tag, so the new release is tested against a database that release created:
 
-   ```bash
-   Scripts/make-fixture.sh v0.0.1-alpha.24
-   ```
+    ```bash
+    Scripts/make-fixture.sh v0.0.1-alpha.24
+    ```
 
-   It writes `<tag>.db` and `<tag>.expected.json` to `Source/Baseport.Tests/Fixtures/upgrades/`; `UpgradeFixtureTests` runs every fixture there.
+    It writes `<tag>.db` and `<tag>.expected.json` to `Source/Baseport.Tests/Fixtures/upgrades/`; `UpgradeFixtureTests` runs every fixture there.
+
 2. Run the release workflow with the new tag.
 
 ## Documentation

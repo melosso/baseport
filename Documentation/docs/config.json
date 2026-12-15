@@ -1,162 +1,162 @@
 {
-  "title": "Baseport",
-  "description": "A .NET-first, single-binary backend: typed tables, a REST API, live updates and embeddable forms over one SQLite file",
-  "lang": "en",
-  "theme": "default",
-  "brand": "Baseport",
-  "brandImage": "/assets/baseporteu.png",
-  "favicon": "🛟",
-  "lastUpdated": true,
-  "repo": "https://github.com/melosso/baseport",
-  "footer": "© {year} Baseport · Licensed under [EUPL 1.2](https://github.com/melosso/baseport/blob/main/LICENSE). Built with [Bark](https://github.com/melosso/bark/).",
-  "bottomNav": [
-    {
-      "text": "Issues",
-      "link": "https://github.com/melosso/baseport/issues"
-    },
-    {
-      "text": "Security",
-      "link": "https://github.com/melosso/baseport/security/policy"
-    }
-  ],
-  "editLink": {
-    "pattern": "https://github.com/melosso/baseport/edit/main/Documentation/docs/:path",
-    "text": "Edit this page on GitHub"
-  },
-  "head": [],
-  "topNav": [
-    {
-      "text": "Start",
-      "link": "/"
-    },
-    {
-      "text": "Documentation",
-      "link": "/docs/"
-    },
-    {
-      "text": "More",
-      "items": [
+    "title": "Baseport",
+    "description": "A .NET-first, single-binary backend: typed tables, a REST API, live updates and embeddable forms over one SQLite file",
+    "lang": "en",
+    "theme": "default",
+    "brand": "Baseport",
+    "brandImage": "/assets/baseporteu.png",
+    "favicon": "🛟",
+    "lastUpdated": true,
+    "repo": "https://github.com/melosso/baseport",
+    "footer": "© {year} Baseport · Licensed under [EUPL 1.2](https://github.com/melosso/baseport/blob/main/LICENSE). Built with [Bark](https://github.com/melosso/bark/).",
+    "bottomNav": [
         {
-          "text": "Download",
-          "link": "https://github.com/melosso/baseport/releases/"
+            "text": "Issues",
+            "link": "https://github.com/melosso/baseport/issues"
         },
         {
-          "text": "Source",
-          "link": "https://github.com/melosso/baseport"
+            "text": "Security",
+            "link": "https://github.com/melosso/baseport/security/policy"
         }
-      ]
+    ],
+    "editLink": {
+        "pattern": "https://github.com/melosso/baseport/edit/main/Documentation/docs/:path",
+        "text": "Edit this page on GitHub"
+    },
+    "head": [],
+    "topNav": [
+        {
+            "text": "Start",
+            "link": "/"
+        },
+        {
+            "text": "Documentation",
+            "link": "/docs/"
+        },
+        {
+            "text": "More",
+            "items": [
+                {
+                    "text": "Download",
+                    "link": "https://github.com/melosso/baseport/releases/"
+                },
+                {
+                    "text": "Source",
+                    "link": "https://github.com/melosso/baseport"
+                }
+            ]
+        }
+    ],
+    "sidebar": {
+        "/docs/": [
+            {
+                "title": "Introduction",
+                "path": "docs/"
+            },
+            {
+                "title": "Getting started",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "How to use Baseport",
+                        "path": "docs/how-to-use"
+                    }
+                ]
+            },
+            {
+                "title": "Data model",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Tables and fields",
+                        "path": "docs/tables-and-fields"
+                    },
+                    {
+                        "title": "Relations",
+                        "path": "docs/relations"
+                    },
+                    {
+                        "title": "Access rules",
+                        "path": "docs/access-rules"
+                    },
+                    {
+                        "title": "Import",
+                        "path": "docs/import"
+                    }
+                ]
+            },
+            {
+                "title": "Interfaces",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Web APIs reference",
+                        "path": "docs/api"
+                    },
+                    {
+                        "title": ".NET SDK",
+                        "path": "docs/dotnet-sdk"
+                    },
+                    {
+                        "title": "Forms and embeds",
+                        "path": "docs/forms"
+                    },
+                    {
+                        "title": "Files and uploads",
+                        "path": "docs/files"
+                    },
+                    {
+                        "title": "SQL and scheduled queries",
+                        "path": "docs/sql-and-queries"
+                    },
+                    {
+                        "title": "Postgres and TDS clients",
+                        "path": "docs/postgres-and-tds"
+                    }
+                ]
+            },
+            {
+                "title": "Automation",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Actions",
+                        "path": "docs/actions"
+                    },
+                    {
+                        "title": "Proxy tables",
+                        "path": "docs/proxy-tables"
+                    }
+                ]
+            },
+            {
+                "title": "Accounts",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Authentication",
+                        "path": "docs/authentication"
+                    }
+                ]
+            },
+            {
+                "title": "Operations",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Going to production",
+                        "path": "docs/going-to-production"
+                    },
+                    {
+                        "title": "Configuration reference",
+                        "path": "docs/configuration"
+                    },
+                    {
+                        "title": "Command line",
+                        "path": "docs/command-line"
+                    }
+                ]
+            }
+        ]
     }
-  ],
-  "sidebar": {
-    "/docs/": [
-      {
-        "title": "Introduction",
-        "path": "docs/"
-      },
-      {
-        "title": "Getting started",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "How to use Baseport",
-            "path": "docs/how-to-use"
-          }
-        ]
-      },
-      {
-        "title": "Data model",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "Tables and fields",
-            "path": "docs/tables-and-fields"
-          },
-          {
-            "title": "Relations",
-            "path": "docs/relations"
-          },
-          {
-            "title": "Access rules",
-            "path": "docs/access-rules"
-          },
-          {
-            "title": "Import",
-            "path": "docs/import"
-          }
-        ]
-      },
-      {
-        "title": "Interfaces",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "Web APIs reference",
-            "path": "docs/api"
-          },
-          {
-            "title": ".NET SDK",
-            "path": "docs/dotnet-sdk"
-          },
-          {
-            "title": "Forms and embeds",
-            "path": "docs/forms"
-          },
-          {
-            "title": "Files and uploads",
-            "path": "docs/files"
-          },
-          {
-            "title": "SQL and scheduled queries",
-            "path": "docs/sql-and-queries"
-          },
-          {
-            "title": "Postgres and TDS clients",
-            "path": "docs/postgres-and-tds"
-          }
-        ]
-      },
-      {
-        "title": "Automation",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "Actions",
-            "path": "docs/actions"
-          },
-          {
-            "title": "Proxy tables",
-            "path": "docs/proxy-tables"
-          }
-        ]
-      },
-      {
-        "title": "Accounts",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "Authentication",
-            "path": "docs/authentication"
-          }
-        ]
-      },
-      {
-        "title": "Operations",
-        "collapsed": false,
-        "items": [
-          {
-            "title": "Going to production",
-            "path": "docs/going-to-production"
-          },
-          {
-            "title": "Configuration reference",
-            "path": "docs/configuration"
-          },
-          {
-            "title": "Command line",
-            "path": "docs/command-line"
-          }
-        ]
-      }
-    ]
-  }
 }

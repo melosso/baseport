@@ -2,3 +2,7 @@ Source/Baseport/wwwroot/js/vendor/
 Source/Baseport/wwwroot/vendor/
 **/bin/
 **/obj/
+
+# These templates open and close the same document across separate files.
+Source/Baseport/wwwroot/admin/_shell.html
+Source/Baseport/wwwroot/admin/_footer.html

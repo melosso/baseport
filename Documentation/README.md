@@ -12,11 +12,11 @@ The site is served at `http://localhost:5991`.
 
 ## Layout
 
-| Path | Purpose |
-|---|---|
+| Path               | Purpose                                                       |
+| ------------------ | ------------------------------------------------------------- |
 | `docs/config.json` | Site configuration: navigation, sidebar, branding, edit links |
-| `docs/index.md` | Landing page |
-| `docs/docs/` | The documentation itself, published under `/docs/` |
+| `docs/index.md`    | Landing page                                                  |
+| `docs/docs/`       | The documentation itself, published under `/docs/`            |
 
 ## Publishing
 

@@ -11,14 +11,14 @@ Tables are managed under **Tables** in the console. Records are stored as JSON i
 
 A field's type determines the accepted values on write and the form control.
 
-| Group | Types |
-| --- | --- |
-| Text | `text`, `longtext`, `richtext`, `slug`, `email`, `url`, `password` |
-| Numbers | `number`, `currency` |
-| Time | `date`, `datetime`, `time` |
-| Choice | `boolean`, `select`, `multiselect` |
-| Structured | `json`, `array`, `file`, `reference` |
-| Server owned | `calculated`, `derived`, `systemid` |
+| Group        | Types                                                              |
+| ------------ | ------------------------------------------------------------------ |
+| Text         | `text`, `longtext`, `richtext`, `slug`, `email`, `url`, `password` |
+| Numbers      | `number`, `currency`                                               |
+| Time         | `date`, `datetime`, `time`                                         |
+| Choice       | `boolean`, `select`, `multiselect`                                 |
+| Structured   | `json`, `array`, `file`, `reference`                               |
+| Server owned | `calculated`, `derived`, `systemid`                                |
 
 `password` fields are hashed on write and excluded from every API response.
 

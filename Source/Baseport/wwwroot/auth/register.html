@@ -1,46 +1,56 @@
-<!DOCTYPE html>
-<html lang='en'>
-<head>
-    <meta charset='UTF-8'>
-    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-    <meta name='color-scheme' content='light dark'>
-    <script src='/js/theme-init.js'></script>
-    <title>Create an account</title>
-    <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
-    <link rel='stylesheet' href='/ui.css'>
-    <link rel='stylesheet' href='/app.css'>
-</head>
-<body>
-    <main class='signin'>
-        <div class='signin-mark' role='img' aria-label='Baseport'></div>
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light dark" />
+        <script src="/js/theme-init.js"></script>
+        <title>Create an account</title>
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="stylesheet" href="/ui.css" />
+        <link rel="stylesheet" href="/app.css" />
+    </head>
+    <body>
+        <main class="signin">
+            <div class="signin-mark" role="img" aria-label="Baseport"></div>
 
-        <form class='signin-panel' data-submit='bpRegister' data-args='["$event"]'>
-            <header class='signin-header'>
-                <h1>Create an account</h1>
-                <p>Pick a password of at least 10 characters.</p>
-            </header>
+            <form class="signin-panel" data-submit="bpRegister" data-args='["$event"]'>
+                <header class="signin-header">
+                    <h1>Create an account</h1>
+                    <p>Pick a password of at least 10 characters.</p>
+                </header>
 
-            <label class='field-label' for='authEmail'>Email
-                <input type='email' id='authEmail' class='input' autocomplete='email' required autofocus>
-            </label>
+                <label class="field-label" for="authEmail"
+                    >Email
+                    <input type="email" id="authEmail" class="input" autocomplete="email" required autofocus />
+                </label>
 
-            <label class='field-label' for='authUsername'>Username
-                <input type='text' id='authUsername' class='input' autocomplete='username' placeholder='Optional'>
-            </label>
+                <label class="field-label" for="authUsername"
+                    >Username
+                    <input type="text" id="authUsername" class="input" autocomplete="username" placeholder="Optional" />
+                </label>
 
-            <label class='field-label' for='authPassword'>Password
-                <input type='password' id='authPassword' class='input' autocomplete='new-password' minlength='10' required>
-            </label>
+                <label class="field-label" for="authPassword"
+                    >Password
+                    <input
+                        type="password"
+                        id="authPassword"
+                        class="input"
+                        autocomplete="new-password"
+                        minlength="10"
+                        required
+                    />
+                </label>
 
-            <button type='submit' class='btn btn-block signin-submit'>Create account</button>
-            <p class='signin-aside'>Already registered? <a href='/auth/login'>Sign in</a>.</p>
-        </form>
-    </main>
-    <script src='/js/vendor/purify.min.js'></script>
-    <script src='/js/trusted-types.js'></script>
-    <script src='/ui.js'></script>
-    <script src='/js/connection.js'></script>
-    <script src='/js/userauth.js'></script>
-    <script src='/js/page-register.js'></script>
-</body>
+                <button type="submit" class="btn btn-block signin-submit">Create account</button>
+                <p class="signin-aside">Already registered? <a href="/auth/login">Sign in</a>.</p>
+            </form>
+        </main>
+        <script src="/js/vendor/purify.min.js"></script>
+        <script src="/js/trusted-types.js"></script>
+        <script src="/ui.js"></script>
+        <script src="/js/connection.js"></script>
+        <script src="/js/userauth.js"></script>
+        <script src="/js/page-register.js"></script>
+    </body>
 </html>

@@ -11,14 +11,14 @@ A `file` field renders a file input in forms and the console. Files are saved to
 
 Buckets are declared in **Settings > Host > Buckets**. An undeclared or disabled bucket returns `404`.
 
-| Setting | Effect |
-| --- | --- |
-| Name | URL segment: 1 to 32 characters of lower-case letters, digits and hyphens |
-| Enabled | Off returns `404` |
-| Methods | `GET`, `POST`, `DELETE`, combined with the API token's methods; `405` otherwise |
-| Accept end-user tokens | Off returns `403` for end-user JWTs |
-| File size limit | 1 to 25 MB per file, `413` above it |
-| Accepted types | Comma separated MIME types, e.g. `image/*, application/pdf`; empty accepts all. `415` otherwise |
+| Setting                | Effect                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| Name                   | URL segment: 1 to 32 characters of lower-case letters, digits and hyphens                       |
+| Enabled                | Off returns `404`                                                                               |
+| Methods                | `GET`, `POST`, `DELETE`, combined with the API token's methods; `405` otherwise                 |
+| Accept end-user tokens | Off returns `403` for end-user JWTs                                                             |
+| File size limit        | 1 to 25 MB per file, `413` above it                                                             |
+| Accepted types         | Comma separated MIME types, e.g. `image/*, application/pdf`; empty accepts all. `415` otherwise |
 
 The type is derived from the file extension.
 
@@ -43,23 +43,23 @@ curl -X POST http://localhost:5000/api/v1/files/invoices \
 
 The returned `url` is the value for a `file` field.
 
-| Route | Action |
-| --- | --- |
-| `POST /api/v1/files/{bucket}` | Upload one file as `multipart/form-data` |
-| `GET /api/v1/files/{bucket}/{name}` | Read it back, with range requests |
-| `DELETE /api/v1/files/{bucket}/{name}` | Delete it |
+| Route                                  | Action                                   |
+| -------------------------------------- | ---------------------------------------- |
+| `POST /api/v1/files/{bucket}`          | Upload one file as `multipart/form-data` |
+| `GET /api/v1/files/{bucket}/{name}`    | Read it back, with range requests        |
+| `DELETE /api/v1/files/{bucket}/{name}` | Delete it                                |
 
 All three require a bearer token. Files are stored under `uploads/{bucket}/`. Deleting a bucket keeps its files and their URLs.
 
 ## Limits
 
-| Limit | Value |
-| --- | --- |
-| File size | 25 MB, or lower per bucket |
-| Extensions | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.pdf`, `.txt`, `.csv`, `.json`, `.zip` |
-| Instance total | **Upload storage (MB)** in **Settings > Host**, default 10,240 MB |
-| Free disk | Uploads are refused below 1 GB free, `507` |
-| `POST /api/v1/files/{bucket}` | 30 per minute per client |
+| Limit                         | Value                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| File size                     | 25 MB, or lower per bucket                                                                |
+| Extensions                    | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.pdf`, `.txt`, `.csv`, `.json`, `.zip` |
+| Instance total                | **Upload storage (MB)** in **Settings > Host**, default 10,240 MB                         |
+| Free disk                     | Uploads are refused below 1 GB free, `507`                                                |
+| `POST /api/v1/files/{bucket}` | 30 per minute per client                                                                  |
 
 Stored names are 22 random characters plus the original extension; the uploaded filename is not used. The instance total is approximate under concurrent uploads; the free-disk floor is the hard limit.
 

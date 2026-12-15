@@ -11,49 +11,49 @@ A proxy table is defined by an operation in a remote OpenAPI 3.x document. It st
 
 **Tables > New proxy** opens the import sheet:
 
-| Field | Purpose |
-| --- | --- |
-| OpenAPI 3.x spec URL | Remote document; **Fetch** lists its operations |
-| Target operation | The operation that receives form submissions, usually `POST` or `PUT` |
-| Path parameters | Values for placeholders in the operation path |
-| Table name | Console name of the new table |
-| Bearer token | Optional. Sent as `Authorization: Bearer` on every remote call, stored encrypted on this table only |
+| Field                | Purpose                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------- |
+| OpenAPI 3.x spec URL | Remote document; **Fetch** lists its operations                                                     |
+| Target operation     | The operation that receives form submissions, usually `POST` or `PUT`                               |
+| Path parameters      | Values for placeholders in the operation path                                                       |
+| Table name           | Console name of the new table                                                                       |
+| Bearer token         | Optional. Sent as `Authorization: Bearer` on every remote call, stored encrypted on this table only |
 
 Fields are generated from the operation's request body schema:
 
-| Schema | Field type |
-| --- | --- |
-| `enum` | `select` |
-| `format: date` | `date` |
-| `format: date-time` | `datetime` |
-| `format: email` | `email` |
-| `format: uri`, `url` | `url` |
-| `integer`, `number` | `number` |
-| `boolean` | `boolean` |
-| `object` | `json` |
-| `array` | `array` |
-| other | `text` |
+| Schema               | Field type |
+| -------------------- | ---------- |
+| `enum`               | `select`   |
+| `format: date`       | `date`     |
+| `format: date-time`  | `datetime` |
+| `format: email`      | `email`    |
+| `format: uri`, `url` | `url`      |
+| `integer`, `number`  | `number`   |
+| `boolean`            | `boolean`  |
+| `object`             | `json`     |
+| `array`              | `array`    |
+| other                | `text`     |
 
 Required properties become required fields. When the body schema declares no properties (a bare `{"type":"object"}`), one record is sampled from the `GET` operation on the same path and its keys become the fields. Import fails when neither source yields a field.
 
 ## Forwarding
 
-| Surface | Behavior |
-| --- | --- |
-| Form submit | Validated locally with the table's fields, then sent as JSON to the target operation. Success returns `{ "success": true, "proxy": true, "status": <remote status> }`. |
+| Surface     | Behavior                                                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Form submit | Validated locally with the table's fields, then sent as JSON to the target operation. Success returns `{ "success": true, "proxy": true, "status": <remote status> }`.                                       |
 | Form lookup | `GET` on the read URL. `$filter=<field> eq '<value>'` is added when the operation declares `$filter` and the form matches on one field; otherwise `$top=1000`. The first case-insensitive match is returned. |
-| Form list | `GET` on the read URL with `$top` and `$filter=contains(...)` when declared. Filtering, search, sorting and paging are applied locally to the returned records. |
-| REST API | Create, update and subscribe return `400`. Nothing is stored, so reads return no rows. |
+| Form list   | `GET` on the read URL with `$top` and `$filter=contains(...)` when declared. Filtering, search, sorting and paging are applied locally to the returned records.                                              |
+| REST API    | Create, update and subscribe return `400`. Nothing is stored, so reads return no rows.                                                                                                                       |
 
 Remote failures:
 
-| Case | Response |
-| --- | --- |
-| Remote returns a non-2xx status on submit | `400` with "Remote API rejected the submission (status)" and the remote error text when parseable |
-| Remote unreachable on submit | `400` "The remote service could not be reached." |
-| Remote returns a non-2xx status on read | `502` |
-| Read timeout | `504` |
-| Lookup or list on a table without a read URL | `400` "This proxy table has no readable GET endpoint." |
+| Case                                         | Response                                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Remote returns a non-2xx status on submit    | `400` with "Remote API rejected the submission (status)" and the remote error text when parseable |
+| Remote unreachable on submit                 | `400` "The remote service could not be reached."                                                  |
+| Remote returns a non-2xx status on read      | `502`                                                                                             |
+| Read timeout                                 | `504`                                                                                             |
+| Lookup or list on a table without a read URL | `400` "This proxy table has no readable GET endpoint."                                            |
 
 Every remote call is logged with method, target, outcome and elapsed time; query-string secrets are redacted.
 

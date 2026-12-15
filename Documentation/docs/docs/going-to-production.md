@@ -25,10 +25,10 @@ Runtime settings are managed under **Settings** in the console and stored in the
 
 `--urls` sets the interfaces Kestrel binds:
 
-| Value | Reachable from |
-| --- | --- |
-| `http://localhost:5000` | The host only |
-| `http://0.0.0.0:5000` | Any interface |
+| Value                   | Reachable from |
+| ----------------------- | -------------- |
+| `http://localhost:5000` | The host only  |
+| `http://0.0.0.0:5000`   | Any interface  |
 
 `localhost` suits a reverse proxy on the same host. `0.0.0.0` is for direct connections from other machines. Baseport does not terminate TLS; a public `0.0.0.0` bind without a proxy carries unencrypted traffic.
 
@@ -77,13 +77,13 @@ Service control, `update`, `doctor` and `uninstall`: see [Command line](/docs/co
 
 A backup covers the whole working directory:
 
-| File | Contents |
-| --- | --- |
-| `baseport.db` | Schema, records, accounts, settings |
-| `baseport.key` | ES256 token signing key. Without it every issued token is invalid |
-| `keys/` | Encryption keys for secrets, proxy tokens and provider client secrets |
-| `uploads/` | Uploaded files, not stored in the database |
-| `appsettings.json` | Local configuration |
+| File               | Contents                                                              |
+| ------------------ | --------------------------------------------------------------------- |
+| `baseport.db`      | Schema, records, accounts, settings                                   |
+| `baseport.key`     | ES256 token signing key. Without it every issued token is invalid     |
+| `keys/`            | Encryption keys for secrets, proxy tokens and provider client secrets |
+| `uploads/`         | Uploaded files, not stored in the database                            |
+| `appsettings.json` | Local configuration                                                   |
 
 The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** triggers one on demand and sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with the database checksum. `appsettings.json` and `.env` are not included.
 
@@ -136,20 +136,20 @@ A server holds an exclusive lock on `baseport.lock` beside the database for its 
 
 ## Health and limits
 
-| Route | Answer |
-| --- | --- |
-| `GET /api/healthz` | `200` while the process runs |
-| `GET /api/readyz` | `200` when the database answers and no migration is pending, otherwise `503` |
+| Route              | Answer                                                                       |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `GET /api/healthz` | `200` while the process runs                                                 |
+| `GET /api/readyz`  | `200` when the database answers and no migration is pending, otherwise `503` |
 
 Both are anonymous, answer on the public and the admin listener, and are limited to 120 requests per minute per client. The container image runs `/api/readyz` as its `HEALTHCHECK`; `baseport doctor` calls it too.
 
-| Limit | Value |
-| --- | --- |
-| Request time | 30 s, then `504` |
-| Uploads, record writes with files, imports, backups, proxy import | 10 min |
-| Realtime streams (`/subscribe`) | none |
-| Concurrent HTTP connections | 1000, `Baseport:MaxConnections` |
-| Shutdown | 30 s: realtime streams close at once, a running job finishes within the window |
+| Limit                                                             | Value                                                                          |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Request time                                                      | 30 s, then `504`                                                               |
+| Uploads, record writes with files, imports, backups, proxy import | 10 min                                                                         |
+| Realtime streams (`/subscribe`)                                   | none                                                                           |
+| Concurrent HTTP connections                                       | 1000, `Baseport:MaxConnections`                                                |
+| Shutdown                                                          | 30 s: realtime streams close at once, a running job finishes within the window |
 
 Statements on the SQL page, the wire listeners and scheduled queries keep their own 10 s limit.
 
@@ -161,13 +161,13 @@ Baseport publishes a `Baseport` meter. Read it on the host with [dotnet-counters
 dotnet-counters monitor -n Baseport --counters Baseport,Microsoft.AspNetCore.Hosting
 ```
 
-| Instrument | Unit | Meaning |
-| --- | --- | --- |
-| `baseport.sse.subscribers` | | Open realtime subscriptions |
-| `baseport.backup.age` | s | Age of the newest archive |
-| `baseport.record.write.duration` | ms | Time to save a change to records |
-| `baseport.audit.queue` | | Audit entries waiting to be written |
-| `baseport.job.failures` | | Failed job runs, tagged by `job` |
+| Instrument                       | Unit | Meaning                             |
+| -------------------------------- | ---- | ----------------------------------- |
+| `baseport.sse.subscribers`       |      | Open realtime subscriptions         |
+| `baseport.backup.age`            | s    | Age of the newest archive           |
+| `baseport.record.write.duration` | ms   | Time to save a change to records    |
+| `baseport.audit.queue`           |      | Audit entries waiting to be written |
+| `baseport.job.failures`          |      | Failed job runs, tagged by `job`    |
 
 A histogram or counter appears after its first measurement.
 
@@ -175,14 +175,14 @@ A histogram or counter appears after its first measurement.
 
 The scheduler runs maintenance jobs; schedules and switches are under **Settings**.
 
-| Key | Default | Action |
-| --- | --- | --- |
-| `backup` | 03:00 daily | Archive the database, uploads and keys into `backups/`, keep five |
-| `heartbeat` | every 5 min | Record scheduler liveness |
-| `logs-cleanup` | 04:00 daily | Prune audit rows past the log retention setting |
-| `session-cleanup` | hourly | Remove expired sessions, sign-in codes and lockouts |
-| `anonymous-cleanup` | 04:15 daily | Delete abandoned anonymous accounts, see [Authentication](/docs/authentication) |
-| `query-optimizer` | 05:00 Sundays | `PRAGMA optimize` |
+| Key                 | Default       | Action                                                                          |
+| ------------------- | ------------- | ------------------------------------------------------------------------------- |
+| `backup`            | 03:00 daily   | Archive the database, uploads and keys into `backups/`, keep five               |
+| `heartbeat`         | every 5 min   | Record scheduler liveness                                                       |
+| `logs-cleanup`      | 04:00 daily   | Prune audit rows past the log retention setting                                 |
+| `session-cleanup`   | hourly        | Remove expired sessions, sign-in codes and lockouts                             |
+| `anonymous-cleanup` | 04:15 daily   | Delete abandoned anonymous accounts, see [Authentication](/docs/authentication) |
+| `query-optimizer`   | 05:00 Sundays | `PRAGMA optimize`                                                               |
 
 | `search-index` | 05:30 Sundays | Optimize the full text index, rebuild on drift |
 | `file-deletions` | **off** | Delete uploads no record refers to, see [Files and uploads](/docs/files) |
@@ -195,25 +195,25 @@ Saved SQL queries can run on the same scheduler; see [SQL and scheduled queries]
 
 ## Default-off switches
 
-| Switch | Opens |
-| --- | --- |
-| Public authentication | `/auth` and `/api/auth/v1` |
-| Public registration | Self sign-up |
-| Anonymous accounts | Account creation by unauthenticated callers |
-| Postgres listener | Postgres wire protocol, default `127.0.0.1:5432` |
-| TDS listener | SQL Server wire protocol, default `127.0.0.1:1433` |
+| Switch                | Opens                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| Public authentication | `/auth` and `/api/auth/v1`                                                                          |
+| Public registration   | Self sign-up                                                                                        |
+| Anonymous accounts    | Account creation by unauthenticated callers                                                         |
+| Postgres listener     | Postgres wire protocol, default `127.0.0.1:5432`                                                    |
+| TDS listener          | SQL Server wire protocol, default `127.0.0.1:1433`                                                  |
 | Allow private targets | Outbound proxy, action and webhook requests to private networks, including cloud metadata endpoints |
 
 ## Wire listeners
 
 Both wire protocols send the API token in cleartext. A listener binds only to a loopback address unless `BASEPORT_ALLOW_REMOTE_PROVIDERS=true`. In Docker, container loopback is unreachable from the host, so the setting and a published port are both required. The console, the CLI and the listener at start all refuse a public bind address without it. A remote listener belongs behind a TLS tunnel.
 
-| Limit | Value |
-| --- | --- |
-| Message size | 1 MB |
+| Limit                    | Value                              |
+| ------------------------ | ---------------------------------- |
+| Message size             | 1 MB                               |
 | Connections per listener | 32; the next is closed immediately |
-| Handshake | 10 seconds |
-| Statement | 10 seconds |
+| Handshake                | 10 seconds                         |
+| Statement                | 10 seconds                         |
 
 Listener setup and client connections: [Postgres and TDS clients](/docs/postgres-and-tds).
 
@@ -226,15 +226,19 @@ Record data and form submissions are untrusted input; an AI agent that reads the
 `baseport update` replaces the binary in the original install directory. `baseport.db`, `baseport.key`, `log/`, `uploads/`, `backups/` and `appsettings.json` are not changed.
 
 ::: code-group
+
 ```sh [Linux]
 baseport update
 ```
+
 ```powershell [Windows]
 baseport update
 ```
+
 ```sh [Docker]
 docker compose pull && docker compose up -d
 ```
+
 :::
 
 Without the wrapper on the PATH, rerunning the installer has the same effect.
