@@ -70,8 +70,8 @@ public class QueryEngineTests : IDisposable
     {
         var match = _fields.Where(f => f.Name == "OrderNo").ToList();
 
-        var found = await QueryEngine.LookupAsync(_db, _table, match, "A-7");
-        var miss = await QueryEngine.LookupAsync(_db, _table, match, "A-999");
+        var found = await QueryEngine.LookupAsync(_db, _table, match, "A-7", ct: TestContext.Current.CancellationToken);
+        var miss = await QueryEngine.LookupAsync(_db, _table, match, "A-999", ct: TestContext.Current.CancellationToken);
 
         Assert.NotNull(found);
         Assert.Contains("A-7", found!.JsonData);
@@ -82,7 +82,7 @@ public class QueryEngineTests : IDisposable
     public async Task LookupEmptyTermFindsNothing()
     {
         var match = _fields.Where(f => f.Name == "OrderNo").ToList();
-        Assert.Null(await QueryEngine.LookupAsync(_db, _table, match, "   "));
+        Assert.Null(await QueryEngine.LookupAsync(_db, _table, match, "   ", ct: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class QueryEngineTests : IDisposable
     {
         var match = _fields.Where(f => f.Name == "OrderNo").ToList();
 
-        Assert.Null(await QueryEngine.LookupAsync(_db, _table, match, "%"));
+        Assert.Null(await QueryEngine.LookupAsync(_db, _table, match, "%", ct: TestContext.Current.CancellationToken));
     }
 
     [Fact]

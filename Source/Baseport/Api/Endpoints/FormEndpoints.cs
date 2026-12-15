@@ -44,7 +44,7 @@ public static class FormEndpoints
                 Title = Str(body, "title"),
                 Description = Str(body, "description"),
                 LayoutJson = Str(body, "layoutJson", "[]"),
-                ConfigJson = Str(body, "configJson", "{}"),
+                ConfigJson = body.ContainsKey("configJson") ? Str(body, "configJson") : "{}",
                 IsPublished = Bool(body, "isPublished") ?? true,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
@@ -86,7 +86,13 @@ public static class FormEndpoints
             if (patch.ContainsKey("title")) form.Title = Str(patch, "title");
             if (patch.ContainsKey("description")) form.Description = Str(patch, "description");
             if (patch.ContainsKey("layoutJson")) form.LayoutJson = Str(patch, "layoutJson", "[]");
-            if (patch.ContainsKey("configJson")) form.ConfigJson = Str(patch, "configJson", "{}");
+            if (patch.ContainsKey("configJson"))
+            {
+                var next = Str(patch, "configJson");
+                if (FormAccess.DropsAudience(form, next))
+                    return Results.BadRequest(new { errors = new[] { FormAccess.AudienceRequired } });
+                form.ConfigJson = next;
+            }
             if (Bool(patch, "isPublished") is { } published) form.IsPublished = published;
 
             var errors = await ValidateDefinitionAsync(db, form, table, ct);
@@ -132,14 +138,14 @@ $$"""
 
         app.MapGet("/api/forms/{fpid}/schema", async (AppDbContext db, HttpContext ctx, string fpid) =>
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (form, table, fields, plan) = loaded;
             return await RenderSchemaAsync(db, form, table, fields, plan, ctx.RequestAborted);
         }).RequireRateLimiting(RateLimit.Schema);
 
         app.MapGet("/api/forms/{fpid}/reference/{fieldName}", async (AppDbContext db, HttpContext ctx, string fpid, string fieldName, string? q) =>
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, _, fields, plan) = loaded;
             if (!loaded.Methods.Submit)
                 return Results.NotFound();
@@ -149,14 +155,14 @@ $$"""
             var targetId = FieldValidation.RefTableId(field.OptionsJson);
             if (targetId is null || string.IsNullOrWhiteSpace(q)) return Results.Ok(new { rows = Array.Empty<object>() });
 
-            return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted) });
+            return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted, loaded.Caller) });
         }).RequireRateLimiting(RateLimit.Schema);
 
         app.MapPost("/api/forms/{fpid}/form", SubmitAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
 
         static async Task<IResult> SubmitAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid)
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, table, fields, plan) = loaded;
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
 
@@ -166,10 +172,7 @@ $$"""
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
 
-            var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj);
-            if (outcome.HasErrors)
-                return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
-            await MultipartRecord.SaveFilesAsync(ctx, obj);
+            if (await PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
 
             if (table.IsProxy)
                 return await ForwardAsync(http, table, obj);
@@ -183,43 +186,53 @@ $$"""
             };
             db.Records.Add(record);
             await db.SaveChangesAsync(ctx.RequestAborted);
-            return Results.Ok(new { success = true, recordId = record.Id });
+            return Results.Ok(new
+            {
+                success = true, recordId = record.Id,
+                childToken = FormAccess.ChildToken(ctx, loaded.Form, plan, loaded.Caller, record.Id)
+            });
         }
 
         app.MapGet("/api/forms/{fpid}/child/{childTable}", async (AppDbContext db, HttpContext ctx, string fpid, string childTable, string? refId) =>
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Lookup) return MethodRefused(ctx, loaded.Methods);
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
+            if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();
             var (child, childFields, block) = await ChildTableBlockAsync(db, table, childPlan, ctx.RequestAborted);
             if (child is null || block is null)
                 return Results.BadRequest(new { errors = new[] { "This child table is not configured on this form." } });
-            if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted))
+            if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted)
+                || !await RecordAccess.AllowsAsync(db, table, loaded.Fields, Permission.Read, loaded.Caller, refId))
                 return Results.NotFound();
 
             var visible = VisibleChildColumns(childFields, block);
 
-            var page = await QueryEngine.ListAsync(db, child, Array.Empty<FieldDefinition>(), visible.FirstOrDefault(), false, null, 1, QueryEngine.MaxPageSize,
-                filters: new[] { new QueryEngine.Filter(block.RefField, "eq", refId) }, ct: ctx.RequestAborted);
+            if (!string.IsNullOrWhiteSpace(block.RefField.ReadRule)) return Results.NotFound();
+            var sort = visible.FirstOrDefault(f => string.IsNullOrWhiteSpace(f.ReadRule));
+            var page = await ReadPageAsync(db, child, childFields, loaded.Caller, [], sort, false, null, 1, QueryEngine.MaxPageSize,
+                [new(block.RefField, "eq", refId)], ctx.RequestAborted);
             return Results.Ok(new { rows = page.Records.Select(r => { var d = QueryEngine.Project(r, visible); d["id"] = r.Id; return d; }) });
         }).RequireRateLimiting(RateLimit.List);
 
         app.MapPost("/api/forms/{fpid}/child/{childTable}", async (AppDbContext db, HttpContext ctx, string fpid, string childTable, string? refId) =>
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
+            if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();
             var (child, childFields, block) = await ChildTableBlockAsync(db, table, childPlan, ctx.RequestAborted);
             if (child is null || block is null)
                 return Results.BadRequest(new { errors = new[] { "This child table is not configured on this form." } });
-            if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted))
-                return Results.BadRequest(new { errors = new[] { "The header record does not exist." } });
+            if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted)
+                || !await RecordAccess.AllowsAsync(db, table, loaded.Fields, Permission.Read, loaded.Caller, refId))
+                return Results.NotFound();
 
             var inputs = VisibleChildColumns(childFields, block).Where(FormPlan.Editable).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, inputs);
@@ -227,9 +240,7 @@ $$"""
             FormPlan.KeepInputs(obj, inputs);
             obj[block.RefField.Name] = refId;
 
-            var outcome = await RecordEngine.PrepareAsync(db, child, childFields, obj);
-            if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
-            await MultipartRecord.SaveFilesAsync(ctx, obj);
+            if (await PrepareSubmissionAsync(db, ctx, child, childFields, obj, loaded.Caller) is { } refusal) return refusal;
 
             var record = new Record { TableId = child.Id, Id = Ids.NewShortId(12), JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow };
             db.Records.Add(record);
@@ -242,7 +253,7 @@ $$"""
         static async Task<IResult> LookupAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid, string? q)
         {
 
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (form, table, fields, _) = loaded;
             if (!loaded.Methods.Lookup) return MethodRefused(ctx, loaded.Methods);
 
@@ -265,12 +276,14 @@ $$"""
                 return Results.Ok(new { found = true, proxy = true, Data = ProxyQuery.Project(remote, visible) });
             }
 
-            var record = await QueryEngine.LookupAsync(db, table, matchFields, q);
+            var record = await QueryEngine.LookupAsync(db, table, matchFields, q, fields, loaded.Caller, ctx.RequestAborted);
             if (record == null)
                 return Results.NotFound(new { found = false, message = notFound });
 
+            record = (await RecordAccess.RedactAsync(db, table, fields, loaded.Caller, [record], ctx.RequestAborted))[0];
             return Results.Ok(new
             {
+                childToken = FormAccess.ChildToken(ctx, form, loaded.Plan, loaded.Caller, record.Id),
                 found = true,
                 record.Id,
                 record.CreatedAt,
@@ -282,7 +295,7 @@ $$"""
 
         static async Task<IResult> PageAsync(AppDbContext db, HttpContext ctx, string fpid, string? q, int? page)
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (form, table, fields, _) = loaded;
 
             var body = new System.Text.StringBuilder();
@@ -290,7 +303,7 @@ $$"""
             if (form.Description.Length > 0) body.Append($"<p>{Html.Text(form.Description)}</p>");
 
             if (form.Kind == FormKinds.List && !table.IsProxy)
-                body.Append(await ListTableAsync(db, form, table, fields, q, page, ctx.RequestAborted));
+                body.Append(await ListTableAsync(db, loaded, q, page, ctx.RequestAborted));
 
             var origin = ctx.Request.Host.HasValue ? $"{ctx.Request.Scheme}://{ctx.Request.Host}" : "";
             ctx.Response.Headers.CacheControl = "no-store";
@@ -312,8 +325,9 @@ $$"""
 """, "text/html; charset=utf-8");
         }
 
-        static async Task<string> ListTableAsync(AppDbContext db, FormConfig form, TableDefinition table, List<FieldDefinition> fields, string? q, int? page, CancellationToken ct)
+        static async Task<string> ListTableAsync(AppDbContext db, PublishedForm loaded, string? q, int? page, CancellationToken ct)
         {
+            var (form, table, fields, _) = loaded;
             var config = QueryEngine.ParseConfig(form.ConfigJson);
             var columns = ListColumns(form, fields);
             var searchFields = QueryEngine.Resolve(fields, config["searchFields"]);
@@ -325,7 +339,7 @@ $$"""
             var configured = (int?)(config["pageSize"] as JsonValue)?.GetValue<double?>() ?? 25;
             var effective = configured > 0 ? configured : QueryEngine.MaxPageSize;
 
-            var result = await QueryEngine.ListAsync(db, table, searchFields, sortField, descending, q, page ?? 1, effective, filters, literal: true, ct: ct);
+            var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ct);
 
             var head = Html.Row([.. columns.Select(c => $"<th>{Html.Text(string.IsNullOrWhiteSpace(c.Label) ? c.Name : c.Label)}</th>")]);
             var rows = result.Records
@@ -341,7 +355,7 @@ $$"""
 
         static async Task<IResult> ListAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid, string? q, int? page, int? pageSize)
         {
-            if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (form, table, fields, _) = loaded;
             if (!loaded.Methods.List) return Results.NotFound();
 
@@ -396,7 +410,7 @@ $$"""
                 });
             }
 
-            var result = await QueryEngine.ListAsync(db, table, searchFields, sortField, descending, q, page ?? 1, effective, filters, literal: true, ct: ctx.RequestAborted);
+            var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ctx.RequestAborted);
             return Results.Ok(new
             {
                 columns = columnDtos,
@@ -451,6 +465,34 @@ $$"""
             settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
     }
 
+    private static async Task<IResult?> PrepareSubmissionAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
+        List<FieldDefinition> fields, JsonObject obj, AccessCaller caller)
+    {
+        if (table.ScopeField.Length > 0)
+        {
+            if (caller.Scope is null) return ApiProblems.Write(ctx, ApiProblem.Forbidden, "This form requires a customer scope.");
+            // A client value must never influence _REQ_ in a field rule before the engine stamps the scope.
+            obj.Remove(table.ScopeField);
+        }
+        if (await RecordAccess.WriteRefusalAsync(db, table, fields, caller, obj) is not null)
+            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot set one or more fields on this form.");
+        var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: caller.Scope, referenceCaller: caller);
+        if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
+        if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Create, caller, request: obj))
+            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot submit this form.");
+        await MultipartRecord.SaveFilesAsync(ctx, obj);
+        return null;
+    }
+
+    private static async Task<QueryEngine.ListPage> ReadPageAsync(AppDbContext db, TableDefinition table,
+        List<FieldDefinition> fields, AccessCaller caller, IReadOnlyList<FieldDefinition> search, FieldDefinition? sort,
+        bool descending, string? q, int page, int size, IReadOnlyList<QueryEngine.Filter> filters, CancellationToken ct)
+    {
+        var result = await QueryEngine.ListAsync(db, table, search, sort, descending, q, page, size, filters,
+            fields, caller, literal: true, ct: ct);
+        return result with { Records = await RecordAccess.RedactAsync(db, table, fields, caller, result.Records, ct) };
+    }
+
     private static IResult MethodRefused(HttpContext ctx, FormMethods methods)
     {
         if (!methods.Submit && !methods.Lookup) return Results.NotFound();
@@ -460,15 +502,15 @@ $$"""
 
     internal sealed record ReferenceRow(string Id, string Label);
 
-    internal static async Task<List<ReferenceRow>> ReferenceRowsAsync(AppDbContext db, string targetId, string q, CancellationToken ct = default)
+    internal static async Task<List<ReferenceRow>> ReferenceRowsAsync(AppDbContext db, string targetId, string q, CancellationToken ct = default, AccessCaller caller = default)
     {
         var target = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == targetId, ct);
-        var shown = target?.Fields.Where(FormPlan.Readable)
+        var shown = target?.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
             .OrderBy(f => f.Position).ThenBy(f => f.Id).ToList() ?? [];
         var label = shown.FirstOrDefault(f => f.IsIdentifier) ?? shown.FirstOrDefault();
         if (target is null || label is null) return [];
 
-        var page = await QueryEngine.ListAsync(db, target, [label], null, true, q, 1, 20, literal: true, ct: ct);
+        var page = await QueryEngine.ListAsync(db, target, [label], null, true, q, 1, 20, accessFields: target.Fields.ToList(), access: caller, literal: true, ct: ct);
         return page.Records.Select(r =>
         {
             var text = QueryEngine.Project(r, [label])[label.Name]?.ToString();
@@ -493,7 +535,7 @@ $$"""
         if (child is null || child.IsProxy) return (null, [], null);
         var fields = child.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
         var reference = fields.FirstOrDefault(f => f.Name == block.Reference);
-        if (reference is null || FieldValidation.NormalizeType(reference.DataType) != "reference"
+        if (reference is null || reference.Name == child.ScopeField || FieldValidation.NormalizeType(reference.DataType) != "reference"
             || FieldValidation.RefTableId(reference.OptionsJson) != table.Id)
             return (child, fields, null);
 
@@ -516,23 +558,34 @@ $$"""
         }
         if (errors.Count != 0) return errors;
         if (FormMethods.For(form).ProxyProblem(table) is { } problem) return [problem];
+        if (FormAccess.Problem(form, table, out var authenticated) is { } accessProblem) return [accessProblem];
+        if (authenticated && await db.SettingsAsync() is not { PublicAuthEnabled: true })
+            return ["Enable public authentication before publishing a signed-in form."];
         if (form.Kind == FormKinds.List) return errors;
         if (FormPlan.Read(form.LayoutJson) is not { } plan) return ["Check the layout and child table selections."];
         foreach (var child in plan.Children)
         {
-            var (_, _, block) = await ChildTableBlockAsync(db, table, child, ct);
-            if (block is null) return ["Check the child table, its reference to this table and the selected columns."];
+            if (table.IsProxy) return ["A proxy submission cannot create a local parent for child rows."];
+            var (target, _, block) = await ChildTableBlockAsync(db, table, child, ct);
+            if (target is null || block is null) return ["Check the child table, its reference to this table and the selected columns."];
+            if (!authenticated && target.ScopeField.Length > 0) return ["Customer-scoped child rows require an authenticated form."];
+            if (FormMethods.For(form).Lookup && !string.IsNullOrWhiteSpace(block.RefField.ReadRule))
+                return ["Child lookup cannot filter on a reference with a read rule."];
         }
         return errors;
     }
 
     private sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan)
     {
+        internal AccessCaller Caller { get; init; }
         internal FormMethods Methods { get; } = FormMethods.For(Form);
     }
 
-    private static async Task<PublishedForm?> LoadAsync(AppDbContext db, string fpid, CancellationToken ct)
+    private static async Task<PublishedForm?> LoadAsync(AppDbContext db, string fpid, HttpContext ctx)
     {
+        var ct = ctx.RequestAborted;
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Items[AdminAuth.ResolvedKey] = "";
         var form = await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid && f.IsPublished, ct);
         if (form is null || FormPlan.Read(form.LayoutJson) is not { } plan) return null;
         var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == form.TableId, ct);
@@ -540,7 +593,8 @@ $$"""
         var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
 
         var loaded = new PublishedForm(form, table, fields, plan);
-        if (loaded.Methods == default || loaded.Methods.ProxyProblem(table) is not null) return null;
+        if (loaded.Methods == default || loaded.Methods.ProxyProblem(table) is not null ||
+            FormAccess.Problem(form, table, out var authenticated) is not null) return null;
         if (loaded.Methods.Submit && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
         if (loaded.Methods.List)
         {
@@ -556,7 +610,8 @@ $$"""
                     && fields.Any(f => f.Name == name && FormPlan.Readable(f)));
             if (!Resolved("matchFields") || !Resolved("resultFields")) return null;
         }
-        return loaded;
+        if (await FormAccess.ResolveAsync(db, ctx, authenticated) is not { } caller) return null;
+        return loaded with { Caller = caller };
     }
 
     private static IReadOnlyList<FieldDefinition> LookupResultFields(FormConfig form, List<FieldDefinition> fields)

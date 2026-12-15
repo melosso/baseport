@@ -5,7 +5,7 @@ description: "Public pages and script-tag embeds over a table"
 
 # Forms and embeds
 
-A form is a public surface over a table. Forms are managed under **Forms**, separately from tables, and served from `/api/forms/{formId}`.
+A form gives its audience access to selected operations on a table. Forms are managed under **Forms**, separately from tables, and served from `/api/forms/{formId}`.
 
 The console generates an embed tag for each form:
 
@@ -57,11 +57,28 @@ A form has one of two kinds, fixed at creation:
 
 **Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
 
+## Who can use a form
+
+Set the audience in the editor API before publishing. For example, a form restricted to signed-in users has this setting in its document.
+
+```json
+{
+    "config": { "audience": "authenticated" }
+}
+```
+
+- `public` runs without a user, role or customer scope. This is the default when the setting is absent, including on existing forms. Even an operator visiting a public form acts as a visitor.
+- `authenticated` requires public authentication to be enabled and a current user session. Send the user access token as a Bearer token or use a same-origin session cookie. Anonymous accounts, disabled accounts, expired or revoked sessions, accounts requiring a password change and static API keys do not qualify. The script embed uses same-origin cookies and has no built-in sign-in flow.
+
+The audience applies to the whole form, including the hosted page, schema, references and child requests. Use separate forms for public intake and private lookup. A protected form returns 404 to an unauthenticated caller. Once you set an audience, include it in subsequent edits. Explicitly select `public` to reopen a protected form.
+
+Table and field rules still apply. The server filters rows before lookup and paging, hides restricted values, checks submitted references and enforces customer scope on writes. A scoped table requires an authenticated form. If a form stops working after an upgrade, check the audience, access rules and proxy method before republishing.
+
 ## Action methods
 
 Publishing a form leaves the records API and account token permissions unchanged. Under `/api/forms/{formId}`, submit uses `POST /form`, lookup uses `GET /form`, and list uses `GET /list`. A combined form accepts both methods on `/form`. Configured child routes follow the parent action. Reference search requires an editable input on a submission form.
 
-A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
+A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. PUT and PATCH proxy targets require an authenticated audience. The upstream service receives the configured proxy credential. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
 
 ## Child tables
 
@@ -72,7 +89,7 @@ A **Child table** block lists rows of another table whose reference field points
 | Submit | Rows entered in the block are saved after the record, each with the reference set to the new record  |
 | Lookup | The found record's existing rows are listed below it, ordered by the block's first column, read-only |
 
-Rows come from `/api/forms/{formId}/child/{tableId}?refId={recordId}`, which answers only for a record that exists in the form's table. Password fields are never returned.
+Rows come from `/api/forms/{formId}/child/{tableId}?refId={recordId}`, which requires the `childToken` from the successful parent submission or lookup in the `X-Form-Parent` header. The embed sends it automatically. It expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
 
 ## The hosted page
 

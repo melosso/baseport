@@ -12,6 +12,7 @@ using Xunit;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public sealed class FormDraftTests : IDisposable
 {
     private static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
@@ -38,10 +39,10 @@ public sealed class FormDraftTests : IDisposable
 
     public void Dispose() => _connection.Dispose();
 
-    private sealed record Response(int Status, JsonNode? Body, string Tag, string Allow);
+    private sealed record Response(int Status, JsonNode? Body, string Tag, string Allow, string? Actor);
     private sealed record BodyFeature(bool CanHaveBody) : IHttpRequestBodyDetectionFeature;
 
-    private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null)
+    private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null, string? token = null, string? cookie = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -54,6 +55,8 @@ public sealed class FormDraftTests : IDisposable
         if (id != null) ctx.Request.RouteValues[key] = id;
         if (method == "GET" && path.EndsWith("/form", StringComparison.Ordinal))
             ctx.Request.QueryString = new QueryString("?q=Example");
+        if (token != null) ctx.Request.Headers.Authorization = "Bearer " + token;
+        if (cookie != null) ctx.Request.Headers.Cookie = $"{AdminAuth.AuthCookie}={cookie}";
         if (tag != null) ctx.Request.Headers.IfMatch = tag;
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(body?.ToJsonString() ?? ""));
         if (body != null)
@@ -66,8 +69,10 @@ public sealed class FormDraftTests : IDisposable
         using var output = new MemoryStream();
         ctx.Response.Body = output;
         await route.RequestDelegate!(ctx);
-        return new Response(ctx.Response.StatusCode, output.Length == 0 ? null : JsonNode.Parse(output.ToArray()),
-            ctx.Response.Headers.ETag.ToString(), ctx.Response.Headers.Allow.ToString());
+        var response = output.Length == 0 ? null : path.StartsWith("/f/", StringComparison.Ordinal)
+            ? JsonValue.Create(Encoding.UTF8.GetString(output.ToArray())) : JsonNode.Parse(output.ToArray());
+        return new Response(ctx.Response.StatusCode, response, ctx.Response.Headers.ETag.ToString(),
+            ctx.Response.Headers.Allow.ToString(), ctx.Items[AdminAuth.ResolvedKey] as string);
     }
 
     private const string Admin = "/api/_admin/forms/{fpid}";
@@ -75,6 +80,202 @@ public sealed class FormDraftTests : IDisposable
 
     private async Task<Response> CreateAsync() =>
         await SendAsync("POST", "/api/_admin/forms/drafts", body: new JsonObject { ["tableId"] = _tableId, ["title"] = "Contact us" });
+
+    private static async Task<string> SessionAsync(AppDbContext db)
+    {
+        UserTokens.Initialize(null);
+        var settings = new AppSettings { PublicAuthEnabled = true };
+        db.AppSettings.Add(settings);
+        UserTokens.Configure(settings);
+        var user = new UserAccount { Id = Ids.NewShortId(12), Username = "jane", Role = AccountRoles.User, Scope = "north" };
+        db.UserAccounts.Add(user);
+        return (await UserTokens.IssueAsync(db, user, DateTime.UtcNow)).AuthToken;
+    }
+
+    private const string Submit = "/api/forms/{fpid}/form";
+    private const string List = "/api/forms/{fpid}/list";
+    private const string Hosted = "/f/{fpid}";
+
+    private async Task<string> PublishAsync(string kind = "form", string audience = "authenticated")
+    {
+        var created = await SendAsync("POST", "/api/_admin/forms/drafts", body: new JsonObject { ["tableId"] = _tableId, ["kind"] = kind });
+        var id = created.Body!["id"]!.GetValue<string>();
+        var draft = created.Body["document"]!;
+        if (kind == "form")
+        {
+            draft["actions"] = new JsonArray("submit", "lookup");
+            draft["config"] = LookupConfig();
+        }
+        draft["config"]!["audience"] = audience;
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
+        var published = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        Assert.True(published.Status == 200, published.Body?.ToString());
+        return id;
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"audience":null}""")]
+    [InlineData("""{"audience":"everyone"}""")]
+    [InlineData("""{"audience":"authenticated","audience":"public"}""")]
+    public async Task LegacyEditsCannotSilentlyRemoveAnAudience(string config)
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var id = await PublishAsync();
+        var result = await SendAsync("PATCH", Admin, id, new JsonObject
+        {
+            ["actions"] = new JsonArray("submit"), ["configJson"] = config
+        });
+        Assert.Equal(400, result.Status);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+        Assert.Equal(200, (await SendAsync("GET", Schema, id, token: token)).Status);
+    }
+
+    [Fact]
+    public async Task AReplacementDraftCannotDropAnAudienceByOmission()
+    {
+        await using var db = TestDb.Open(_connection);
+        await SessionAsync(db);
+        var id = await PublishAsync();
+        var draft = await SendAsync("GET", Admin + "/draft", id);
+        var document = draft.Body!["document"]!;
+        document["config"]!.AsObject().Remove("audience");
+        var saved = await SendAsync("PUT", Admin + "/draft", id, document, draft.Tag);
+        Assert.Equal(422, (await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag)).Status);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+    }
+
+    [Fact]
+    public async Task PublicProxyCannotBeChangedToAnUpdate()
+    {
+        await using var db = TestDb.Open(_connection);
+        var table = await db.Tables.SingleAsync(_ct);
+        table.IsProxy = true;
+        table.ProxyUrl = "https://example.test/submit";
+        table.ProxyMethod = "POST";
+        await db.SaveChangesAsync(_ct);
+        var created = await CreateAsync();
+        var id = created.Body!["id"]!.GetValue<string>();
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: created.Tag)).Status);
+        var result = await SendAsync("PATCH", "/api/_admin/tables/{publicId}", _tableId, new JsonObject { ["proxyMethod"] = "PATCH" });
+        Assert.Equal(400, result.Status);
+        Assert.Contains("authenticated", result.Body!["errors"]!.ToString());
+    }
+
+    [Fact]
+    public async Task ProtectedFormsRecheckTheSessionOnEveryRoute()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var id = await PublishAsync();
+        var list = await PublishAsync("list");
+        foreach (var path in new[] { Schema, Hosted, Submit })
+            Assert.Equal(404, (await SendAsync("GET", path, id)).Status);
+        Assert.Equal(404, (await SendAsync("POST", Submit, id)).Status);
+        Assert.Equal(404, (await SendAsync("GET", List, list)).Status);
+        Assert.Equal(404, (await SendAsync("GET", Hosted, list)).Status);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: "invalid", cookie: token)).Status);
+        Assert.Equal(200, (await SendAsync("GET", Schema, id, cookie: token)).Status);
+        var user = await db.UserAccounts.SingleAsync(_ct);
+        Assert.Equal(user.Id, (await SendAsync("GET", Schema, id, token: token)).Actor);
+        user.IsAnonymous = true;
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: token)).Status);
+        user.IsAnonymous = false;
+        user.IsDisabled = true;
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: token)).Status);
+        user.IsDisabled = false;
+        user.MustChangePassword = true;
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: token)).Status);
+        user.MustChangePassword = false;
+        var settings = await db.AppSettings.SingleAsync(_ct);
+        settings.PublicAuthEnabled = false;
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: token)).Status);
+        settings.PublicAuthEnabled = true;
+        await db.SaveChangesAsync(_ct);
+        await db.UserSessions.ExecuteDeleteAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id, token: token)).Status);
+        Assert.False(await db.Records.AnyAsync(_ct));
+    }
+
+    [Fact]
+    public async Task ProtectedWritesUseLiveRulesAndServerScope()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        table.ScopeField = "Internal";
+        table.CreateRule = "_USER_.role = 'user' AND _REQ_.Internal = _USER_.scope";
+        var field = table.Fields.Single(f => f.Name == "Subject");
+        field.WriteRule = "_REQ_.Subject <> 'blocked'";
+        await db.SaveChangesAsync(_ct);
+        var id = await PublishAsync();
+        var data = new JsonObject { ["Subject"] = "blocked", ["Internal"] = "south", ["role"] = "admin" };
+        Assert.Equal(403, (await SendAsync("POST", Submit, id, data, token: token)).Status);
+        data["Subject"] = "Example";
+        var ok = await SendAsync("POST", Submit, id, data, token: token);
+        Assert.Equal(200, ok.Status);
+        var user = await db.UserAccounts.SingleAsync(_ct);
+        Assert.Equal(user.Id, ok.Actor);
+        user.Role = AccountRoles.Admin;
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(403, (await SendAsync("POST", Submit, id, data, token: token)).Status);
+        var row = JsonNode.Parse((await db.Records.SingleAsync(_ct)).JsonData)!;
+        Assert.Equal("north", (string?)row["Internal"]);
+        Assert.Null(row["role"]);
+    }
+
+    [Fact]
+    public async Task ScopedLookupAndBothListRenderersFilterBeforePagingAndRedactFields()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        table.ScopeField = "Internal";
+        table.ReadRule = "_ROW_.Subject <> 'Refused'";
+        table.Fields.Add(new() { Id = Ids.NewShortId(12), Name = "Private", DataType = "text", ReadRule = "_USER_.role = 'admin'" });
+        var now = DateTime.UtcNow;
+        Record Row(string subject, string scope, int age) => new()
+        {
+            Id = Ids.NewShortId(12), TableId = table.Id, CreatedAt = now.AddMinutes(-age),
+            JsonData = new JsonObject { ["Subject"] = subject, ["Private"] = "secret", ["Internal"] = scope }.ToJsonString()
+        };
+        var allowed = Row("Example", "north", 2);
+        db.Records.AddRange(allowed, Row("Example", "south", 0), Row("Refused", "north", 1));
+        await db.SaveChangesAsync(_ct);
+        await RecordIndexes.SyncAsync(db, table);
+        var id = await PublishAsync();
+        var list = await PublishAsync("list");
+        var lookup = await SendAsync("GET", Submit, id, token: token);
+        Assert.Equal(allowed.Id, (string?)lookup.Body!["id"]);
+        var page = await SendAsync("GET", List, list, token: token);
+        Assert.Equal(1, (int?)page.Body!["total"]);
+        Assert.Equal(allowed.Id, (string?)page.Body!["rows"]![0]!["id"]);
+        Assert.DoesNotContain("secret", page.Body.ToString());
+        var html = (await SendAsync("GET", Hosted, list, token: token)).Body!.ToString();
+        Assert.Contains("Example", html);
+        Assert.DoesNotContain("secret", html);
+        Assert.DoesNotContain("Refused", html);
+    }
+
+    [Fact]
+    public async Task PublicFormNeverBorrowsCookieAuthorityOrAuditIdentity()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var table = await db.Tables.SingleAsync(_ct);
+        table.CreateRule = "_USER_.id IS NOT NULL";
+        await db.SaveChangesAsync(_ct);
+        var id = await PublishAsync(audience: "public");
+        var refused = await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Example" }, cookie: token);
+        Assert.Equal(403, refused.Status);
+        Assert.Equal("", refused.Actor);
+        Assert.False(await db.Records.AnyAsync(_ct));
+    }
 
     [Fact]
     public async Task PublishedSubmissionProtectsItsProxyUntilWithdrawn()
@@ -190,6 +391,7 @@ public sealed class FormDraftTests : IDisposable
         var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
         table.IsProxy = true;
         table.ProxyUrl = "https://example.test/write";
+        var token = verb is "PATCH" or "PUT" ? await SessionAsync(db) : null;
         table.ProxyMethod = verb;
         table.ProxyReadUrl = canRead ? "https://example.test/read" : "";
         await db.SaveChangesAsync(_ct);
@@ -201,12 +403,13 @@ public sealed class FormDraftTests : IDisposable
         {
             draft["actions"] = new JsonArray(actions.Split(',').Select(a => (JsonNode)a).ToArray());
             draft["config"] = LookupConfig();
+            if (token is not null) draft["config"]!["audience"] = "authenticated";
         }
         var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
         Assert.Equal(200, saved.Status);
         var result = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
         Assert.Equal(valid ? 200 : 422, result.Status);
-        Assert.Equal(valid ? 200 : 404, (await SendAsync("GET", Schema, id)).Status);
+        Assert.Equal(valid ? 200 : 404, (await SendAsync("GET", Schema, id, token: token)).Status);
     }
 
     [Fact]

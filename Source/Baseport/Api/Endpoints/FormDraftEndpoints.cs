@@ -109,7 +109,9 @@ public static class FormDraftEndpoints
 
     private static Task<IReadOnlyList<string>> CheckAsync(
         AppDbContext db, FormConfig form, TableDefinition table, FormDocument document, CancellationToken ct) =>
-        FormEndpoints.ValidateDefinitionAsync(db, document.Candidate(form), table, ct);
+        FormAccess.DropsAudience(form, document.Config.GetRawText())
+            ? Task.FromResult<IReadOnlyList<string>>([FormAccess.AudienceRequired])
+            : FormEndpoints.ValidateDefinitionAsync(db, document.Candidate(form), table, ct);
 
     private static IResult Editor(HttpContext ctx, FormConfig form, FormDocument document, IReadOnlyList<string> errors, int status = 200)
     {

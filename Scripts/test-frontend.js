@@ -1903,7 +1903,15 @@ test('EmbedRendersChildTable', () => {
     const embed = read('embed.js');
     assert.ok(embed.includes("row.t === 'child_table'"), 'embed.js does not render child_table blocks');
     assert.ok(embed.includes('function renderChildTable('), 'renderChildTable is missing');
-    assert.ok(embed.includes('function flushChildTables('), 'flushChildTables is missing');
+    assert.ok(
+        embed.includes('flushChildTables(res.recordId, res.childToken)'),
+        'child writes require the submit proof'
+    );
+    const flush = embed.slice(
+        embed.indexOf('async function flushChildTables('),
+        embed.indexOf('return errors;', embed.indexOf('async function flushChildTables('))
+    );
+    assert.ok(flush.includes("'X-Form-Parent': childToken"), 'child writes must send the proof in a header');
     assert.ok(
         embed.includes('pendingChildTables.push('),
         'renderChildTable does not stage its rows for the post-submit flush'
@@ -1917,7 +1925,7 @@ test('EmbedRendersChildTable', () => {
 test('LookupShowsChildRows', () => {
     const embed = read('embed.js');
     assert.ok(
-        /if \(!body\.proxy && body\.id\) renderChildRows\(table, body\.id, result\)/.test(embed),
+        /if \(!body\.proxy && body\.id\) renderChildRows\(table, body\.id, body\.childToken, result\)/.test(embed),
         'a found lookup no longer lists the rows of its child tables'
     );
     const rows = embed.slice(embed.indexOf('function renderChildRows('), embed.indexOf('function renderRecordTable('));
@@ -1925,6 +1933,7 @@ test('LookupShowsChildRows', () => {
         /\/child\/\$\{encodeURIComponent\(child\.id\)\}\?refId=\$\{encodeURIComponent\(headerId\)\}/.test(rows),
         'the read view does not ask the per-form child route for the found record'
     );
+    assert.ok(rows.includes("'X-Form-Parent': childToken"), 'lookup must send the proof in a header');
     assert.ok(!rows.includes('innerHTML'), 'child row values must be written as text, never as markup');
     assert.ok(rows.includes('cellText(c, row[c.name])'), 'child cells skip the shared value formatting');
 });

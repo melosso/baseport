@@ -469,7 +469,7 @@
                         }
                         result.innerHTML = '';
                         result.appendChild(renderRecordTable(table.fields, body.data));
-                        if (!body.proxy && body.id) renderChildRows(table, body.id, result);
+                        if (!body.proxy && body.id) renderChildRows(table, body.id, body.childToken, result);
                     })
                     .catch(() => {
                         btn.removeAttribute('aria-busy');
@@ -498,11 +498,12 @@
             return displayValue(raw);
         }
 
-        function renderChildRows(table, headerId, parent) {
+        function renderChildRows(table, headerId, childToken, parent) {
             ((table && table.childTables) || []).forEach((child) => {
                 if (!child.columns.length) return;
                 fetch(
-                    `${apiBase}/api/forms/${formId}/child/${encodeURIComponent(child.id)}?refId=${encodeURIComponent(headerId)}`
+                    `${apiBase}/api/forms/${formId}/child/${encodeURIComponent(child.id)}?refId=${encodeURIComponent(headerId)}`,
+                    { headers: { 'X-Form-Parent': childToken } }
                 )
                     .then((r) => (r.ok ? r.json() : Promise.reject(r)))
                     .then((body) => parent.appendChild(childRowsTable(child, body.rows || [])))
@@ -839,7 +840,7 @@
                         if (submitBtn) submitBtn.removeAttribute('aria-busy');
                         if (ok) {
                             const afterChildRows = pendingChildTables.length
-                                ? flushChildTables(res.recordId)
+                                ? flushChildTables(res.recordId, res.childToken)
                                 : Promise.resolve([]);
                             afterChildRows.then((lineErrors) => {
                                 if (cfg.onSuccessRedirect) {
@@ -1093,7 +1094,7 @@
             return wrap;
         }
 
-        async function flushChildTables(headerId) {
+        async function flushChildTables(headerId, childToken) {
             const errors = [];
             for (const entry of pendingChildTables) {
                 for (const row of entry.rows()) {
@@ -1102,7 +1103,8 @@
                         {
                             method: 'POST',
                             headers: {
-                                'Content-Type': 'application/json'
+                                'Content-Type': 'application/json',
+                                'X-Form-Parent': childToken
                             },
                             body: JSON.stringify(row)
                         }

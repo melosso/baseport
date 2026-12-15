@@ -94,10 +94,10 @@ public static class TableEndpoints
             if (table.IsProxy && (patch.ContainsKey("proxyReadUrl") || patch.ContainsKey("proxyMethod") || patch.ContainsKey("proxyUrl")))
             {
                 var published = await db.FormConfigs.AsNoTracking().Where(f => f.TableId == table.Id && f.IsPublished)
-                    .Select(f => new FormConfig { Kind = f.Kind, Actions = f.Actions, IsReadOnly = f.IsReadOnly, Title = f.Title })
+                    .Select(f => new FormConfig { Kind = f.Kind, Actions = f.Actions, IsReadOnly = f.IsReadOnly, Title = f.Title, ConfigJson = f.ConfigJson })
                     .ToListAsync(ctx.RequestAborted);
                 foreach (var form in published)
-                    if (FormMethods.For(form).ProxyProblem(table) is { } problem)
+                    if ((FormMethods.For(form).ProxyProblem(table) ?? FormAccess.Problem(form, table, out _)) is { } problem)
                         errs.Add($"Published form '{form.Title}' depends on this endpoint. {problem} Change or unpublish the form first.");
             }
 

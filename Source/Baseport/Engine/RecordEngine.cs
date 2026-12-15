@@ -36,7 +36,7 @@ public static class RecordEngine
         catch (JsonException) { return null; }
     }
 
-    public static async Task<ValidationOutcome> PrepareAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields, JsonObject obj, string? excludeRecordId = null, JsonObject? stored = null, string? scope = null)
+    public static async Task<ValidationOutcome> PrepareAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields, JsonObject obj, string? excludeRecordId = null, JsonObject? stored = null, string? scope = null, AccessCaller? referenceCaller = null)
     {
 
         foreach (var kv in obj.ToList())
@@ -56,8 +56,15 @@ public static class RecordEngine
             {
                 var tpid = FieldValidation.RefTableId(rf.OptionsJson);
                 if (tpid == null) return false;
-                var target = db.Tables.FirstOrDefault(t2 => t2.Id == tpid);
-                return target != null && db.Records.Any(r => r.TableId == target.Id && r.Id == pid);
+                var tables = referenceCaller.HasValue ? db.Tables.Include(t => t.Fields).AsQueryable() : db.Tables;
+                var target = tables.FirstOrDefault(t => t.Id == tpid);
+                if (target is null) return false;
+                if (referenceCaller is not { } caller)
+                    return db.Records.Any(r => r.TableId == target.Id && r.Id == pid);
+                var args = new List<object> { target.Id, pid };
+                var where = RecordAccess.ListClause(target, target.Fields.ToList(), "r", caller, args) ?? "1";
+                var sql = $$"""SELECT 1 AS "Value" FROM "_records" r WHERE r."TableId" = {0} AND r."Id" = {1} AND ({{where}})""";
+                return db.Database.SqlQueryRaw<int>(sql, args.ToArray()).Any();
             });
             if (fieldErrors.Count > 0)
             {

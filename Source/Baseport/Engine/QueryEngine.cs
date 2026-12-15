@@ -67,19 +67,23 @@ public static class QueryEngine
 
     private sealed record CursorDto(string C, string I);
 
-    public static async Task<Record?> LookupAsync(AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> matchFields, string term)
+    public static async Task<Record?> LookupAsync(AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> matchFields, string term,
+        IReadOnlyList<FieldDefinition>? accessFields = null, AccessCaller access = default, CancellationToken ct = default)
     {
         if (matchFields.Count == 0 || string.IsNullOrWhiteSpace(term)) return null;
 
+        var args = new List<object> { table.Id, EscapeLike(term.Trim()) };
+        var restriction = accessFields is not null && RecordAccess.ListClause(table, accessFields, "r", access, args) is { } clause
+            ? $" AND ({clause})" : "";
         var conditions = string.Join(" OR ", matchFields.Select(f => $"{Column(f)} LIKE {{1}} ESCAPE '\\'"));
         var sql = $$"""
             SELECT r."Id", r."TableId", r."JsonData", r."CreatedAt", r."UpdatedAt"
             FROM "_records" r
-            WHERE r."TableId" = {0} AND ({{conditions}})
+            WHERE r."TableId" = {0} AND ({{conditions}}){{restriction}}
             ORDER BY r."CreatedAt" DESC
             LIMIT 1
             """;
-        var rows = await db.Records.FromSqlRaw(sql, table.Id, EscapeLike(term.Trim())).AsNoTracking().ToListAsync();
+        var rows = await db.Records.FromSqlRaw(sql, args.ToArray()).AsNoTracking().ToListAsync(ct);
         return rows.FirstOrDefault();
     }
 

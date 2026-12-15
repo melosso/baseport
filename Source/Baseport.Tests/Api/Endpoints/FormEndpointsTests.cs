@@ -1,6 +1,7 @@
 using Xunit;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Baseport;
@@ -13,6 +14,7 @@ public class FormEndpointsTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly AppDbContext _db;
+    private readonly IDataProtectionProvider _protection = new EphemeralDataProtectionProvider();
 
     public FormEndpointsTests()
     {
@@ -128,17 +130,19 @@ public class FormEndpointsTests : IDisposable
     private static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
 
     private async Task<(int Status, JsonNode? Body)> RequestAsync(FormConfig form, string route,
-        HttpContent? content = null, string? fieldName = null, string? childId = null, string? parentId = null)
+        HttpContent? content = null, string? fieldName = null, string? childId = null, string? parentId = null, string? proof = null, string? q = null)
     {
         var method = content is null ? "GET" : "POST";
         var endpoint = Routes.Single(e => e.RoutePattern.RawText == "/api/forms/{fpid}/" + route
             && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(_db).AddHttpClient().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(_db).AddSingleton(_protection).AddHttpClient().BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
         ctx.Request.Method = method;
         ctx.Request.RouteValues["fpid"] = form.Id;
         if (fieldName != null) ctx.Request.RouteValues["fieldName"] = fieldName;
         if (childId != null) ctx.Request.RouteValues["childTable"] = childId;
+        if (proof != null) ctx.Request.Headers["X-Form-Parent"] = proof;
+        if (q != null) ctx.Request.QueryString = new QueryString("?q=" + q);
         if (parentId != null) ctx.Request.QueryString = new QueryString("?refId=" + parentId);
         if (content != null)
         {
@@ -257,18 +261,38 @@ public class FormEndpointsTests : IDisposable
         var (header, lines) = SeedHeaderAndLines();
         lines.Fields.Add(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Price", DataType = "number", DefaultValue = "12" });
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}""");
-        var parent = new Record { Id = Ids.NewShortId(12), TableId = header.Id, JsonData = "{}" };
-        _db.Records.Add(parent);
+        form.Actions = "submit,lookup";
+        form.ConfigJson = """{"matchFields":["Reference"],"resultFields":["Reference"]}""";
+        var other = new Record { Id = Ids.NewShortId(12), TableId = header.Id, JsonData = """{"Reference":"Test"}""" };
+        _db.Records.Add(other);
         _db.FormConfigs.Add(form);
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
+        using var parentBody = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+        var created = await RequestAsync(form, "form", parentBody);
+        Assert.Equal(200, created.Status);
+        var parent = created.Body!["recordId"]!.GetValue<string>();
+        var proof = created.Body["childToken"]!.GetValue<string>();
+        const string path = "child/{childTable}";
         using var body = new StringContent("""{"Sku":"BLUE","Price":1,"OrderId":"other"}""", System.Text.Encoding.UTF8, "application/json");
-        var response = await RequestAsync(form, "child/{childTable}", body, childId: lines.Id, parentId: parent.Id);
+        Assert.Equal(404, (await RequestAsync(form, path, body, childId: lines.Id, parentId: parent)).Status);
+        Assert.Equal(404, (await RequestAsync(form, path, body, childId: lines.Id, parentId: parent, proof: "bad")).Status);
+        Assert.Equal(404, (await RequestAsync(form, path, body, childId: lines.Id, parentId: other.Id, proof: proof)).Status);
+        Assert.Equal(404, (await RequestAsync(form, path, childId: lines.Id, parentId: parent, proof: proof)).Status);
+        var lookup = await RequestAsync(form, "form", q: "Test");
+        var read = lookup.Body!["childToken"]!.GetValue<string>();
+        Assert.Equal(200, (await RequestAsync(form, path, childId: lines.Id, parentId: other.Id, proof: read)).Status);
+        Assert.Equal(404, (await RequestAsync(form, path, body, childId: lines.Id, parentId: other.Id, proof: read)).Status);
+        var response = await RequestAsync(form, path, body, childId: lines.Id, parentId: parent, proof: proof);
         Assert.Equal(200, response.Status);
         var saved = JsonNode.Parse((await _db.Records.SingleAsync(r => r.TableId == lines.Id, TestContext.Current.CancellationToken)).JsonData)!;
-        Assert.Equal(parent.Id, (string?)saved["OrderId"]);
+        Assert.Equal(parent, (string?)saved["OrderId"]);
         Assert.Equal("BLUE", (string?)saved["Sku"]);
         Assert.Equal(12, (int?)saved["Price"]);
+
+        form.PublishedRevision = Ids.NewShortId(12);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(404, (await RequestAsync(form, path, childId: lines.Id, parentId: other.Id, proof: read)).Status);
     }
 
     [Fact]
@@ -353,6 +377,28 @@ public class FormEndpointsTests : IDisposable
         var customers = SeedCustomer();
 
         Assert.Empty(await FormEndpoints.ReferenceRowsAsync(_db, customers.Id, q, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ReferenceSearchAndSubmittedIdsRespectTargetReadRules()
+    {
+        var customers = SeedCustomer();
+        customers.ReadRule = "_USER_.id IS NOT NULL";
+        var orders = Seed("Orders", new FieldDefinition
+        {
+            Id = Ids.NewShortId(12), Name = "Customer", DataType = "reference",
+            OptionsJson = $$"""{"tableId":"{{customers.Id}}"}"""
+        });
+        var form = Form(orders.Id, """{"rows":[{"t":"row","cols":[{"items":["Customer"]}]}]}""");
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var existing = await _db.Records.SingleAsync(TestContext.Current.CancellationToken);
+
+        var results = await RequestAsync(form, "reference/{fieldName}", fieldName: "Customer", q: "AC-1");
+        Assert.Empty(results.Body!["rows"]!.AsArray());
+        using var body = new StringContent($$"""{"Customer":"{{existing.Id}}"}""", System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(400, (await RequestAsync(form, "form", body)).Status);
+        Assert.False(await _db.Records.AnyAsync(r => r.TableId == orders.Id, TestContext.Current.CancellationToken));
     }
 
     [Fact]
