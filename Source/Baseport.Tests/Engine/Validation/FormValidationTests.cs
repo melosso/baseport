@@ -212,11 +212,36 @@ public class FormValidationTests
     public void ShowIfValidated()
     {
         var form = Form(FormKinds.Form, "{}", title: "Conditional");
-        form.LayoutJson = @"{""rows"":[{""t"":""row"",""showIf"":""data.Customer === 'VIP'"",""cols"":[{""t"":""col"",""w"":12,""items"":[""Customer""]}]}]}";
+        form.LayoutJson = """
+            {"rows":[{"t":"row","cols":[{"items":["Customer"]}]},
+                     {"t":"row","showIf":"data.Customer === 'VIP'","cols":[{"items":["OrderNo"]}]}]}
+            """;
         Assert.Empty(FieldValidation.ValidateForm(form, Fields));
 
         form.LayoutJson = @"{""rows"":[{""t"":""row"",""showIf"":""data.Ghost =="",""cols"":[{""t"":""col"",""w"":12,""items"":[""Customer""]}]}]}";
         Assert.Contains(FieldValidation.ValidateForm(form, Fields), e => e.Contains("show-if"));
+    }
+
+    [Fact]
+    public void RejectsCyclicVisibility()
+    {
+        var form = Form(FormKinds.Form, "{}");
+        form.LayoutJson = """
+            {"rows":[{"t":"row","showIf":"data.OrderNo","cols":[{"items":["Customer"]}]},
+                     {"t":"row","showIf":"data.Customer","cols":[{"items":["OrderNo"]}]}]}
+            """;
+        Assert.Contains(FieldValidation.ValidateForm(form, Fields), error => error.Contains("depend on itself"));
+    }
+
+    [Fact]
+    public void RequiredFieldNeedsAnInputOrDefault()
+    {
+        var form = Form(FormKinds.Form, "{}");
+        form.LayoutJson = """{"rows":[{"t":"row","cols":[{"items":["Customer"]}]}]}""";
+        var field = new FieldDefinition { Name = "Status", DataType = "text", IsRequired = true };
+        Assert.Contains(FieldValidation.ValidateForm(form, [.. Fields, field]), error => error.Contains("Status"));
+        field.DefaultValue = "pending";
+        Assert.Empty(FieldValidation.ValidateForm(form, [.. Fields, field]));
     }
 
     [Fact]

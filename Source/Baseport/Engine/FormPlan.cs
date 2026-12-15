@@ -1,0 +1,143 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Baseport;
+
+// Layout membership is independent of the table's editable fields and the lookup's result columns.
+internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, IReadOnlyList<FormPlan.Child> Children)
+{
+    internal sealed record Child(string TableId, string Reference, IReadOnlyList<string> Columns);
+
+    internal static FormPlan? Read(string json)
+    {
+        JsonElement layout;
+        try { layout = JsonSerializer.Deserialize<JsonElement>(json); }
+        catch (JsonException) { return null; }
+
+        var rows = layout.ValueKind == JsonValueKind.Object && layout.TryGetProperty("rows", out var items) ? items : layout;
+        if (rows.ValueKind != JsonValueKind.Array) return null;
+        var bindings = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var children = new List<Child>();
+
+        foreach (var row in rows.EnumerateArray())
+        {
+            // Older embeds stored a two-dimensional array of field names.
+            if (layout.ValueKind == JsonValueKind.Array && row.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var name in Names(row).Where(n => n != "spacer"))
+                    bindings.TryAdd(name, null);
+                continue;
+            }
+
+            var condition = Text(row, "showIf");
+            switch (Text(row, "t"))
+            {
+                case "group" or "row":
+                    AddColumns(row, condition);
+                    break;
+                case "container":
+                    foreach (var nested in ArrayOf(row, "rows"))
+                        if (Text(nested, "t") == "row")
+                            AddColumns(nested, Both(condition, Text(nested, "showIf")));
+                    break;
+                case "line_items" when Text(row, "field") is { } field:
+                    bindings.TryAdd(field, condition);
+                    break;
+                case "child_table" when Text(row, "table") is { } table:
+                    if (children.Any(c => c.TableId == table)) return null;
+                    var columns = Property(row, "columns");
+                    var names = Names(columns).ToArray();
+                    if (columns.ValueKind != JsonValueKind.Undefined &&
+                        (columns.ValueKind != JsonValueKind.Array || columns.GetArrayLength() != names.Length)) return null;
+                    children.Add(new Child(table, Text(row, "refField") ?? "", names));
+                    break;
+            }
+        }
+        return new FormPlan(bindings.AsReadOnly(), children.AsReadOnly());
+
+        void AddColumns(JsonElement row, string? condition)
+        {
+            foreach (var col in ArrayOf(row, "cols"))
+                foreach (var name in Names(Property(col, "items")))
+                    bindings.TryAdd(name, condition);
+        }
+    }
+
+    private static JsonElement Property(JsonElement obj, string name) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var value) ? value : default;
+
+    private static string? Text(JsonElement obj, string name) =>
+        Property(obj, name) is { ValueKind: JsonValueKind.String } value && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString() : null;
+
+    private static IEnumerable<JsonElement> ArrayOf(JsonElement obj, string name) =>
+        Property(obj, name) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray() : [];
+
+    private static IEnumerable<string> Names(JsonElement array) =>
+        array.ValueKind == JsonValueKind.Array
+            ? array.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).Where(s => s.Length > 0)
+            : [];
+
+    private static string? Both(string? parent, string? child) =>
+        parent is null ? child : child is null ? parent : $"({parent}) && ({child})";
+
+    internal Child? ChildFor(string tableId) => Children.FirstOrDefault(c => c.TableId == tableId);
+
+    internal bool Empty => Bindings.Count == 0 && Children.Count == 0;
+
+    // Evaluate dependencies first, regardless of visual order. A value from an inactive
+    // input must never make a second input writable.
+    internal IReadOnlyList<string>? ConditionOrder()
+    {
+        var names = Bindings.Keys.ToArray();
+        var pending = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (name, expression) in Bindings)
+        {
+            if (expression is null) continue;
+            var result = JsExpr.Validate(expression, names);
+            if (!result.Valid) return null;
+            pending.Add(name, result.ReferencedFields);
+        }
+
+        var order = new List<string>();
+        while (pending.Count > 0)
+        {
+            var ready = pending.Where(p => !p.Value.Any(pending.ContainsKey)).Select(p => p.Key).ToArray();
+            if (ready.Length == 0) return null;
+            foreach (var name in ready) pending.Remove(name);
+            order.AddRange(ready);
+        }
+        return order;
+    }
+
+    internal bool ApplyConditions(JsonObject values, List<FieldDefinition> inputs)
+    {
+        var order = ConditionOrder();
+        if (order is null) return false;
+        if (order.Count == 0) return true;
+        RecordEngine.ApplyDefaults(inputs, values);
+        try
+        {
+            foreach (var name in order)
+                if (!JsExpr.EvaluateBool(Bindings[name]!, key => values[key]))
+                    values.Remove(name);
+        }
+        catch (FormatException) { return false; }
+        return true;
+    }
+
+    internal bool Renders(FieldDefinition field) =>
+        Bindings.ContainsKey(field.Name) && !field.IsHidden && FieldValidation.NormalizeType(field.DataType) != "derived";
+
+    internal static bool Editable(FieldDefinition field) =>
+        !field.IsHidden && !field.IsReadOnly && !FieldTypes.Of(field).Computed;
+
+    internal static bool Readable(FieldDefinition field) => !field.IsHidden && !FieldTypes.Of(field).Secret;
+
+    internal static void KeepInputs(JsonObject values, IReadOnlyList<FieldDefinition> inputs)
+    {
+        var allowed = inputs.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in values.Select(p => p.Key).Where(n => !allowed.Contains(n)).ToArray())
+            values.Remove(name);
+    }
+}

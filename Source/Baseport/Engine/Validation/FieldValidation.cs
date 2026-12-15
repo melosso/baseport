@@ -765,7 +765,7 @@ public static class FieldValidation
         else if (form.Title.Length > 128) errs.Add("Form title is too long (max 128 characters).");
         if (form.Description.Length > 512) errs.Add("Form description is too long (max 512 characters).");
 
-        var names = fields.Select(f => f.Name).ToList();
+        var names = fields.Where(FormPlan.Readable).Select(f => f.Name).ToList();
 
         JsonElement config;
         try
@@ -797,8 +797,25 @@ public static class FieldValidation
         {
             errs.AddRange(ValidateLayout(form, fields));
 
-            if (LayoutFieldCount(form.LayoutJson) == 0)
+            var plan = FormPlan.Read(form.LayoutJson);
+            if (plan is null)
+                errs.Add("Check the layout and use each child table only once.");
+            else if (plan.Empty)
                 errs.Add("A submit form needs at least one field in its layout.");
+            else if (plan.ConditionOrder() is null)
+                errs.Add("A show-if condition must use fields in this layout and cannot depend on itself, even indirectly.");
+            else
+            {
+                foreach (var field in fields)
+                {
+                    if (plan.Bindings.ContainsKey(field.Name) && !plan.Renders(field))
+                        errs.Add($"'{DisplayName(field)}' cannot be displayed on this form.");
+                    if (!field.IsRequired || field.IsHidden || FieldTypes.Of(field).Computed ||
+                        !string.IsNullOrWhiteSpace(field.DefaultValue) || NormalizeType(field.DataType) == "slug") continue;
+                    if (!plan.Bindings.TryGetValue(field.Name, out var condition) || condition != null || field.IsReadOnly)
+                        errs.Add($"Required field '{DisplayName(field)}' needs an unconditional input or a table default.");
+                }
+            }
 
             if (config.TryGetProperty("onSuccessRedirect", out var osr) && osr.ValueKind == JsonValueKind.String)
             {
@@ -830,7 +847,7 @@ public static class FieldValidation
                 if (f is null) { errs.Add($"Lookup references unknown field '{n}'."); continue; }
 
                 if (f.IsHidden) errs.Add($"'{DisplayName(f)}' is hidden and cannot be a lookup identifier.");
-                else if (NormalizeType(f.DataType) is "multiselect" or "file")
+                else if (FieldTypes.Of(f).Secret || NormalizeType(f.DataType) is "multiselect" or "file")
                     errs.Add($"'{DisplayName(f)}' is not a usable lookup identifier.");
             }
             errs.AddRange(UnknownNames(config, "resultFields", names, "Lookup result"));
@@ -894,43 +911,6 @@ public static class FieldValidation
                 }
         }
         return errs;
-    }
-
-    private static int LayoutFieldCount(string layoutJson)
-    {
-        JsonElement layout;
-        try { layout = JsonSerializer.Deserialize<JsonElement>(string.IsNullOrWhiteSpace(layoutJson) ? "[]" : layoutJson); }
-        catch (JsonException) { return 0; }
-
-        JsonElement rows;
-        if (layout.ValueKind == JsonValueKind.Object && layout.TryGetProperty("rows", out var rw)) rows = rw;
-        else rows = layout;
-        if (rows.ValueKind != JsonValueKind.Array) return 0;
-
-        return CountRowFields(rows);
-    }
-
-    private static int CountRowFields(JsonElement rows)
-    {
-        var count = 0;
-        foreach (var row in rows.EnumerateArray())
-        {
-            if (row.ValueKind != JsonValueKind.Object) continue;
-            var t = row.TryGetProperty("t", out var tp) ? tp.GetString() : null;
-
-            if (t is "line_items" or "child_table") { count++; continue; }
-            if (t == "container")
-            {
-                if (row.TryGetProperty("rows", out var nested) && nested.ValueKind == JsonValueKind.Array)
-                    count += CountRowFields(nested);
-                continue;
-            }
-            if (!row.TryGetProperty("cols", out var cols) || cols.ValueKind != JsonValueKind.Array) continue;
-            foreach (var col in cols.EnumerateArray())
-                if (col.ValueKind == JsonValueKind.Object && col.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-                    count += items.EnumerateArray().Count(i => i.ValueKind == JsonValueKind.String);
-        }
-        return count;
     }
 
     private static List<string> StringArray(JsonElement config, string property)

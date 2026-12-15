@@ -157,7 +157,7 @@ public static class ApiDtos
                 f.Expression,
                 f.OptionsJson,
                 f.Pattern,
-                f.DefaultValue,
+                DefaultValue = FieldTypes.Of(f).Secret ? "" : f.DefaultValue,
                 f.Currency,
                 f.Min,
                 f.Max,

@@ -104,7 +104,7 @@ public static class RecordEngine
         return new ValidationOutcome(errors, invalid);
     }
 
-    private static void ApplyDefaults(List<FieldDefinition> fields, JsonObject obj)
+    internal static void ApplyDefaults(List<FieldDefinition> fields, JsonObject obj)
     {
         foreach (var f in fields)
         {

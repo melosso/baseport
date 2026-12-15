@@ -1,4 +1,8 @@
 using Xunit;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Baseport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +65,7 @@ public class FormEndpointsTests : IDisposable
         var (header, lines) = SeedHeaderAndLines();
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}""");
 
-        var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(_db, form, header, lines.Id);
+        var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(_db, header, FormPlan.Read(form.LayoutJson)!.ChildFor(lines.Id), TestContext.Current.CancellationToken);
 
         Assert.NotNull(child);
         Assert.NotNull(block);
@@ -76,7 +80,7 @@ public class FormEndpointsTests : IDisposable
         var (header, lines) = SeedHeaderAndLines();
         var form = Form(header.Id, "{\"rows\":[]}");
 
-        var (_, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, form, header, lines.Id);
+        var (_, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, header, FormPlan.Read(form.LayoutJson)!.ChildFor(lines.Id), TestContext.Current.CancellationToken);
 
         Assert.Null(block);
     }
@@ -88,7 +92,7 @@ public class FormEndpointsTests : IDisposable
 
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"Sku"}]}""");
 
-        var (_, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, form, header, lines.Id);
+        var (_, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, header, FormPlan.Read(form.LayoutJson)!.ChildFor(lines.Id), TestContext.Current.CancellationToken);
 
         Assert.Null(block);
     }
@@ -100,7 +104,7 @@ public class FormEndpointsTests : IDisposable
 
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId"}]}""");
 
-        var (_, childFields, block) = await FormEndpoints.ChildTableBlockAsync(_db, form, header, lines.Id);
+        var (_, childFields, block) = await FormEndpoints.ChildTableBlockAsync(_db, header, FormPlan.Read(form.LayoutJson)!.ChildFor(lines.Id), TestContext.Current.CancellationToken);
         var visible = FormEndpoints.VisibleChildColumns(childFields, block!);
 
         Assert.DoesNotContain(visible, f => f.Name == "OrderId");
@@ -110,15 +114,161 @@ public class FormEndpointsTests : IDisposable
     [Fact]
     public void ChildTableIdsFindsEveryTable()
     {
-        var layout = """{"rows":[{"t":"child_table","table":"tbl_a"},{"t":"row"},{"t":"child_table","table":"tbl_b"},{"t":"child_table","table":"tbl_a"}]}""";
-        Assert.Equal(new[] { "tbl_a", "tbl_b" }, FormEndpoints.ChildTableIdsInLayout(layout));
+        var layout = """{"rows":[{"t":"child_table","table":"tbl_a"},{"t":"row"},{"t":"child_table","table":"tbl_b"}]}""";
+        Assert.Equal(new[] { "tbl_a", "tbl_b" }, FormPlan.Read(layout)!.Children.Select(c => c.TableId));
     }
 
     [Fact]
     public void ChildTableIdsEmptyForBadLayout()
     {
-        Assert.Empty(FormEndpoints.ChildTableIdsInLayout("[]"));
-        Assert.Empty(FormEndpoints.ChildTableIdsInLayout("not json"));
+        Assert.Empty(FormPlan.Read("[]")!.Children);
+        Assert.Null(FormPlan.Read("not json"));
+    }
+
+    private static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
+
+    private async Task<(int Status, JsonNode? Body)> RequestAsync(FormConfig form, string route,
+        HttpContent? content = null, string? fieldName = null, string? childId = null, string? parentId = null)
+    {
+        var method = content is null ? "GET" : "POST";
+        var endpoint = Routes.Single(e => e.RoutePattern.RawText == "/api/forms/{fpid}/" + route
+            && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(_db).AddHttpClient().BuildServiceProvider();
+        var ctx = new DefaultHttpContext { RequestServices = services };
+        ctx.Request.Method = method;
+        ctx.Request.RouteValues["fpid"] = form.Id;
+        if (fieldName != null) ctx.Request.RouteValues["fieldName"] = fieldName;
+        if (childId != null) ctx.Request.RouteValues["childTable"] = childId;
+        if (parentId != null) ctx.Request.QueryString = new QueryString("?refId=" + parentId);
+        if (content != null)
+        {
+            ctx.Request.ContentType = content.Headers.ContentType!.ToString();
+            ctx.Request.Body = await content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
+            ctx.Request.ContentLength = ctx.Request.Body.Length;
+        }
+        using var output = new MemoryStream();
+        ctx.Response.Body = output;
+        await endpoint.RequestDelegate!(ctx);
+        return (ctx.Response.StatusCode, output.Length == 0 ? null : JsonNode.Parse(output.ToArray()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SubmitAcceptsOnlyLayoutInputsEvenWhenLookupReturnsOtherFields(bool multipart)
+    {
+        var table = Seed("Cases",
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Subject", DataType = "text" },
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Status", DataType = "text", DefaultValue = "pending" },
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Internal", DataType = "text" });
+        var form = Form(table.Id, """{"rows":[{"t":"container","rows":[{"t":"row","cols":[{"items":["Subject"]}]}]}]}""");
+        form.Actions = "submit,lookup";
+        form.ConfigJson = """{"matchFields":["Subject"],"resultFields":["Status"]}""";
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        using HttpContent body = multipart
+            ? new MultipartFormDataContent
+            {
+                { new StringContent("Broken"), "Subject" },
+                { new StringContent("approved"), "Status" },
+                { new StringContent("private"), "Internal" }
+            }
+            : new StringContent("""{"Subject":"Broken","Status":"approved","Internal":"private"}""", System.Text.Encoding.UTF8, "application/json");
+        var response = await RequestAsync(form, "form", body);
+        Assert.Equal(200, response.Status);
+        var saved = JsonNode.Parse((await _db.Records.SingleAsync(TestContext.Current.CancellationToken)).JsonData)!;
+        Assert.Equal("Broken", (string?)saved["Subject"]);
+        Assert.Equal("pending", (string?)saved["Status"]);
+        Assert.Null(saved["Internal"]);
+
+        var schema = await RequestAsync(form, "schema");
+        var fields = schema.Body!["table"]!["fields"]!.AsArray().Select(f => (string?)f!["name"]).Order();
+        Assert.Equal(["Status", "Subject"], fields);
+    }
+
+    [Theory]
+    [InlineData("US", "external", false)]
+    [InlineData("NL", "internal", false)]
+    [InlineData("NL", "external", true)]
+    public async Task SubmitRespectsBothContainerAndRowConditions(string country, string kind, bool active)
+    {
+        var table = Seed("Addresses",
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Country", DataType = "text" },
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Kind", DataType = "text" },
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Address", DataType = "text" });
+        var form = Form(table.Id, """
+            {"rows":[
+                {"t":"container","showIf":"data.Country === 'NL'","rows":[
+                    {"t":"row","showIf":"data.Kind === 'external'","cols":[{"items":["Address"]}]}]},
+                {"t":"group","cols":[{"items":["Kind","Country"]}]}
+            ]}
+            """);
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        using var body = new StringContent($$"""{"Country":"{{country}}","Kind":"{{kind}}","Address":"Canal"}""",
+            System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(200, (await RequestAsync(form, "form", body)).Status);
+        var saved = JsonNode.Parse((await _db.Records.SingleAsync(TestContext.Current.CancellationToken)).JsonData)!;
+        Assert.Equal(active ? "Canal" : null, (string?)saved["Address"]);
+    }
+
+    [Theory]
+    [InlineData("lookup", """{"matchFields":["Subject"],"resultFields":["Deleted"]}""")]
+    [InlineData("list", """{"columns":["Deleted"]}""")]
+    [InlineData("list", """{"columns":["Subject"],"filters":[{"field":"Deleted","value":"Public"}]}""")]
+    public async Task UnresolvedSelectionDoesNotExpandToEveryColumn(string action, string config)
+    {
+        var table = Seed("Cases", new FieldDefinition { Id = Ids.NewShortId(12), Name = "Subject", DataType = "text" });
+        var form = Form(table.Id, "[]");
+        if (action == "list") form.Kind = FormKinds.List;
+        else form.Actions = action;
+        form.ConfigJson = config;
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(404, (await RequestAsync(form, "schema")).Status);
+    }
+
+    [Theory]
+    [InlineData("""[["Subject","spacer"]]""")]
+    [InlineData("""[{"t":"row","cols":[{"items":["Subject"]}]}]""")]
+    [InlineData("""{"rows":[{"t":"line_items","field":"Subject"}]}""")]
+    public void ReadsLegacyAndStructuredBindings(string layout) =>
+        Assert.Equal(["Subject"], FormPlan.Read(layout)!.Bindings.Keys);
+
+    [Fact]
+    public async Task ReferenceSearchRequiresAnEditableBinding()
+    {
+        var table = Seed("Orders",
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Subject", DataType = "text" },
+            new FieldDefinition { Id = Ids.NewShortId(12), Name = "Customer", DataType = "reference" });
+        var form = Form(table.Id, """{"rows":[{"t":"group","cols":[{"items":["Subject"]}]}]}""");
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(404, (await RequestAsync(form, "reference/{fieldName}", fieldName: "Customer")).Status);
+    }
+
+    [Fact]
+    public async Task ChildWriteUsesOnlyBlockColumnsAndServerParent()
+    {
+        var (header, lines) = SeedHeaderAndLines();
+        lines.Fields.Add(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Price", DataType = "number", DefaultValue = "12" });
+        var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}""");
+        var parent = new Record { Id = Ids.NewShortId(12), TableId = header.Id, JsonData = "{}" };
+        _db.Records.Add(parent);
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        using var body = new StringContent("""{"Sku":"BLUE","Price":1,"OrderId":"other"}""", System.Text.Encoding.UTF8, "application/json");
+        var response = await RequestAsync(form, "child/{childTable}", body, childId: lines.Id, parentId: parent.Id);
+        Assert.Equal(200, response.Status);
+        var saved = JsonNode.Parse((await _db.Records.SingleAsync(r => r.TableId == lines.Id, TestContext.Current.CancellationToken)).JsonData)!;
+        Assert.Equal(parent.Id, (string?)saved["OrderId"]);
+        Assert.Equal("BLUE", (string?)saved["Sku"]);
+        Assert.Equal(12, (int?)saved["Price"]);
     }
 
     [Fact]
@@ -137,7 +287,7 @@ public class FormEndpointsTests : IDisposable
             ["Ref"] = "chosen"
         };
 
-        FormEndpoints.DropUnrendered(obj, table.Fields.ToList());
+        FormPlan.KeepInputs(obj, table.Fields.Where(FormPlan.Editable).ToList());
         var outcome = await RecordEngine.PrepareAsync(_db, table, table.Fields.ToList(), obj);
 
         Assert.False(outcome.HasErrors);
@@ -170,7 +320,7 @@ public class FormEndpointsTests : IDisposable
         _db.SaveChanges();
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{proxyLines.Id}}","refField":"OrderId"}]}""");
 
-        var (child, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, form, header, proxyLines.Id);
+        var (child, _, block) = await FormEndpoints.ChildTableBlockAsync(_db, header, FormPlan.Read(form.LayoutJson)!.ChildFor(proxyLines.Id), TestContext.Current.CancellationToken);
 
         Assert.Null(child);
         Assert.Null(block);
@@ -202,7 +352,7 @@ public class FormEndpointsTests : IDisposable
     {
         var customers = SeedCustomer();
 
-        Assert.Empty(await FormEndpoints.ReferenceRowsAsync(_db, customers.Id, q));
+        Assert.Empty(await FormEndpoints.ReferenceRowsAsync(_db, customers.Id, q, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -210,7 +360,7 @@ public class FormEndpointsTests : IDisposable
     {
         var customers = SeedCustomer();
 
-        var row = Assert.Single(await FormEndpoints.ReferenceRowsAsync(_db, customers.Id, "AC-1"));
+        var row = Assert.Single(await FormEndpoints.ReferenceRowsAsync(_db, customers.Id, "AC-1", TestContext.Current.CancellationToken));
 
         Assert.Equal("AC-1", row.Label);
     }
