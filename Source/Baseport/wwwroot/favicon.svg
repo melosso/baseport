@@ -1,8 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none">
-  <rect width="20" height="20" fill="#00754C" rx="5.5"/>
-  <g stroke="#FDFDFD" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 4v12"/>
-    <path d="M7 4h4.5a3 3 0 0 1 0 6H7"/>
-    <path d="M7 10h5a3 3 0 0 1 0 6H7"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <title>Baseport</title>
+  <path fill="#00754C" d="M7 8a5 5 0 0 1 5-5h23a17 17 0 0 1 12 29A15 15 0 0 1 41 61H12a5 5 0 0 1-5-5Z"/>
+  <path fill="#2AD7A1" d="M7 8a5 5 0 0 1 5-5h23a17 17 0 0 1 15 25L7 40Z"/>
+  <path fill="#00543D" d="M7 48V32l29-13a10 10 0 0 1 14 9Z"/>
 </svg>
