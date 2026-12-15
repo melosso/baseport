@@ -9,6 +9,10 @@ public sealed record BaseportTokens(string AuthToken, string? RefreshToken, long
 
 public sealed record BaseportUser(string Sub, string? Email, string? Username, string Role);
 
+public sealed record FormReceipt(string ReceiptId, string RecordId, string PublishedRevision);
+
+public sealed record FormUpload(string Field, string FileName, ReadOnlyMemory<byte> Content);
+
 public sealed record RecordOperation
 {
     private RecordOperation(string op, string apiName, string? recordId, object? value)
@@ -234,6 +238,32 @@ public sealed class BaseportClient : IBaseportClient
             .ToList();
     }
 
+    public async Task<FormReceipt> SubmitFormAsync(string formId, string publishedRevision, object parent,
+        IReadOnlyDictionary<string, IReadOnlyList<object>> children, Guid idempotencyKey, Guid? publicSession = null,
+        IReadOnlyList<FormUpload>? files = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(formId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(publishedRevision);
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(children);
+        // Keep the exact field names configured on the table, including their casing.
+        using var document = new StringContent(JsonSerializer.Serialize(new { publishedRevision, parent, children }),
+            System.Text.Encoding.UTF8, "application/json");
+        using var multipart = files is { Count: > 0 } ? new MultipartFormDataContent() : null;
+        if (multipart is not null && files is not null)
+        {
+            multipart.Add(document, "document");
+            foreach (var file in files)
+                multipart.Add(new ReadOnlyMemoryContent(file.Content), file.Field, file.FileName);
+        }
+
+        using var response = await SendAsync(HttpMethod.Post, $"api/forms/{Uri.EscapeDataString(formId)}/submissions",
+            (HttpContent?)multipart ?? document, cancellationToken, authenticate: publicSession is null && Tokens is not null,
+            idempotencyKey: idempotencyKey, publicSession: publicSession);
+        return await response.Content.ReadFromJsonAsync<FormReceipt>(Json, cancellationToken)
+            ?? throw new JsonException("The form did not return a receipt.");
+    }
+
     internal async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
@@ -243,7 +273,9 @@ public sealed class BaseportClient : IBaseportClient
         bool throwOnError = true,
         IEnumerable<KeyValuePair<string, string?>>? query = null,
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead,
-        string? ifMatch = null)
+        string? ifMatch = null,
+        Guid? idempotencyKey = null,
+        Guid? publicSession = null)
     {
         if (authenticate && Tokens is not null && NearExpiry(Tokens)) await RefreshAsync(cancellationToken: cancellationToken);
 
@@ -251,6 +283,8 @@ public sealed class BaseportClient : IBaseportClient
         {
             Content = content
         };
+        if (idempotencyKey is { } key) request.Headers.Add("Idempotency-Key", key.ToString("D"));
+        if (publicSession is { } session) request.Headers.Add("X-Form-Session", session.ToString("D"));
         if (!string.IsNullOrWhiteSpace(ifMatch)) request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
         if (authenticate && Bearer() is { } bearer)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);

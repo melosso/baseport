@@ -149,7 +149,8 @@
                 border-color: #4a4a4a;
                 box-shadow: 0 0 0 2px rgb(0 0 0 / .08);
             }
-            .baserow-embed .baserow-invalid { border-color: #d63d3d; }
+            .baserow-embed .baserow-invalid, .baserow-embed input.baserow-invalid { border-color: #bb3030; }
+            .baserow-embed form[aria-busy] button { cursor: progress; opacity: .7; }
             .baserow-embed .baserow-ms.baserow-invalid { border: 1px solid #d63d3d; border-radius: .375rem; padding: .375rem .5rem; }
             .baserow-embed textarea { min-height: 4rem; resize: vertical; }
             .baserow-embed input[type='checkbox'] { width: auto; margin: 0 .375rem 0 0; accent-color: #1a1a1a; }
@@ -798,78 +799,114 @@
             }
 
             formEl.addEventListener('input', (e) => {
-                if (e.target && e.target.classList) e.target.classList.remove('baserow-invalid');
+                if (e.target && e.target.classList) {
+                    e.target.classList.remove('baserow-invalid');
+                    e.target.removeAttribute('aria-invalid');
+                }
                 triggerReactiveUpdate();
             });
             triggerReactiveUpdate();
 
-            formEl.onsubmit = (e) => {
+            let pending = false;
+            let session;
+            let key;
+            formEl.onsubmit = async (e) => {
                 e.preventDefault();
+                if (pending) return;
                 const result = validate();
                 if (result.errors.length) {
                     markInvalid(result.invalid);
                     toast(result.errors, 'error');
                     return;
                 }
-                const submitBtn = formEl.querySelector('button[type="submit"]');
-                if (submitBtn) submitBtn.setAttribute('aria-busy', 'true');
                 const data = extractFormData();
+                const linked = table.childTables?.length > 0;
+                const controls = formEl.querySelectorAll(
+                    'button:enabled, input:enabled, select:enabled, textarea:enabled'
+                );
+                let invalidInput;
+                pending = true;
+                controls.forEach((control) => (control.disabled = true));
+                formEl.setAttribute('aria-busy', 'true');
+                try {
+                    const headers = {};
+                    const files = Object.entries(data).filter(([, value]) => value instanceof File);
+                    let body;
+                    if (linked) {
+                        if (pendingChildTables.length !== table.childTables.length) {
+                            toast('Some rows could not load. Reload the form before submitting.', 'error');
+                            return;
+                        }
+                        session ??= randomUuid();
+                        key ??= randomUuid();
+                        headers['Idempotency-Key'] = key;
+                        headers['X-Form-Session'] = session;
+                        const parent = { ...data };
+                        files.forEach(([name]) => delete parent[name]);
+                        const children = Object.fromEntries(
+                            pendingChildTables.map((entry) => [entry.id, entry.rows()])
+                        );
+                        const json = JSON.stringify({
+                            publishedRevision: formConfig.publishedRevision,
+                            parent,
+                            children
+                        });
+                        if (files.length) {
+                            body = new FormData();
+                            body.append('document', json);
+                            files.forEach(([name, file]) => body.append(name, file));
+                        } else body = json;
+                    } else {
+                        if (formConfig.publishedRevision) headers['X-Form-Revision'] = formConfig.publishedRevision;
+                        body = files.length ? toFormData(data) : JSON.stringify(data);
+                    }
+                    if (typeof body === 'string') headers['Content-Type'] = 'application/json';
 
-                const hasFile = Object.values(data).some((v) => typeof File !== 'undefined' && v instanceof File);
-                const fetchOptions = hasFile
-                    ? {
-                          method: 'POST',
-                          body: toFormData(data)
-                      }
-                    : {
-                          method: 'POST',
-                          headers: {
-                              'Content-Type': 'application/json'
-                          },
-                          body: JSON.stringify(data)
-                      };
-
-                fetch(`${apiBase}/api/forms/${formId}/form`, fetchOptions)
-                    .then((r) =>
-                        r.json().then((res) => ({
-                            ok: r.ok,
-                            res
-                        }))
-                    )
-                    .then(({ ok, res }) => {
-                        if (submitBtn) submitBtn.removeAttribute('aria-busy');
-                        if (ok) {
-                            const afterChildRows = pendingChildTables.length
-                                ? flushChildTables(res.recordId, res.childToken)
-                                : Promise.resolve([]);
-                            afterChildRows.then((lineErrors) => {
-                                if (cfg.onSuccessRedirect) {
-                                    const url = safeEval(cfg.onSuccessRedirect, data);
-                                    if (typeof url === 'string' && url && !isUnsafeUrl(url)) {
-                                        window.location.href = url;
-                                        return;
-                                    }
-                                }
-                                if (lineErrors.length) toast(['Saved, but some rows failed:', ...lineErrors], 'error');
-                                else toast('Thanks, your submission was received.', 'success');
-                                formEl.reset();
-                                pendingChildTables.forEach((entry) => entry.reset());
-                                triggerReactiveUpdate();
-                            });
+                    const route = linked ? 'submissions' : 'form';
+                    const response = await fetch(`${apiBase}/api/forms/${formId}/${route}`, {
+                        method: 'POST',
+                        headers,
+                        body
+                    });
+                    const res = await response.json();
+                    const ok = response.ok && res.success && (!linked || res.receiptId);
+                    if (ok) {
+                        key = undefined;
+                        if (cfg.onSuccessRedirect) {
+                            const url = safeEval(cfg.onSuccessRedirect, data);
+                            if (typeof url === 'string' && url && !isUnsafeUrl(url)) {
+                                window.location.href = url;
+                                return;
+                            }
+                        }
+                        toast('Thanks, your submission was received.', 'success');
+                        formEl.reset();
+                        pendingChildTables.forEach((entry) => entry.reset());
+                        triggerReactiveUpdate();
+                    } else {
+                        const block = pendingChildTables.find((entry) => entry.id === res.componentId);
+                        const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
+                        if (block) {
+                            invalidInput = block.markInvalid(res.rowIndex, res.invalid || []);
+                            toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
                         } else {
                             markInvalid(res.invalid || []);
-                            toast(
-                                res && res.errors && res.errors.length
-                                    ? res.errors
-                                    : ['Submit failed. Please try again.'],
-                                'error'
-                            );
+                            toast(message, 'error');
                         }
-                    })
-                    .catch(() => {
-                        if (submitBtn) submitBtn.removeAttribute('aria-busy');
-                        toast('Submit failed. Please try again.', 'error');
-                    });
+                    }
+                } catch {
+                    toast(
+                        linked
+                            ? 'Submission could not be confirmed. Retry with the same answers.'
+                            : 'Submit failed. Check whether it was received before retrying.',
+                        'error'
+                    );
+                } finally {
+                    pending = false;
+                    controls.forEach((control) => (control.disabled = false));
+                    formEl.removeAttribute('aria-busy');
+                    invalidInput?.focus();
+                }
             };
 
             parent.appendChild(formEl);
@@ -1032,7 +1069,8 @@
 
             let rows = [];
 
-            function cellInput(r, c) {
+            function cellInput(r, c, index) {
+                const label = `${childDef.name}, row ${index + 1}, ${c.label || c.name}`;
                 const type = lineItemInputType(c.dataType);
                 const onInput = (e) => {
                     r[c.name] =
@@ -1045,8 +1083,8 @@
                               : e.target.value;
                 };
                 return type === 'checkbox'
-                    ? html`<input type="checkbox" checked=${!!r[c.name]} onInput=${onInput} />`
-                    : html`<input type=${type} value=${r[c.name] == null ? '' : r[c.name]} onInput=${onInput} />`;
+                    ? html`<input aria-label=${label} type="checkbox" checked=${!!r[c.name]} onInput=${onInput} />`
+                    : html`<input aria-label=${label} type=${type} value=${r[c.name] == null ? '' : r[c.name]} onInput=${onInput} />`;
             }
 
             function setRows(next) {
@@ -1068,9 +1106,9 @@
                             ${rows.map(
                                 (r, i) => html`
                                 <tr key=${i}>
-                                    ${childDef.columns.map((c) => html`<td>${cellInput(r, c)}</td>`)}
+                                    ${childDef.columns.map((c) => html`<td>${cellInput(r, c, i)}</td>`)}
                                     <td><button type="button" class="baserow-btn-custom"
-                                        onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
+                                        aria-label=${`Remove row ${i + 1}`} onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
                                 </tr>
                             `
                             )}
@@ -1087,35 +1125,34 @@
 
             paint();
             pendingChildTables.push({
-                table: childDef.id,
-                rows: () => rows.filter((r) => Object.keys(r).length > 0),
+                id: childDef.componentId,
+                name: childDef.name,
+                rows: () => (wrap.hidden ? [] : rows),
+                markInvalid: (index, invalid) => {
+                    const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('input');
+                    let first;
+                    inputs?.forEach((input, i) => {
+                        if (!invalid.includes(childDef.columns[i].name)) return;
+                        input.classList.add('baserow-invalid');
+                        input.setAttribute('aria-invalid', 'true');
+                        first ??= input;
+                    });
+                    return first;
+                },
                 reset: () => setRows([])
             });
             return wrap;
         }
 
-        async function flushChildTables(headerId, childToken) {
-            const errors = [];
-            for (const entry of pendingChildTables) {
-                for (const row of entry.rows()) {
-                    const res = await fetch(
-                        `${apiBase}/api/forms/${formId}/child/${entry.table}?refId=${encodeURIComponent(headerId)}`,
-                        {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-Form-Parent': childToken
-                            },
-                            body: JSON.stringify(row)
-                        }
-                    );
-                    if (!res.ok) {
-                        const body = await res.json().catch(() => ({}));
-                        errors.push(...(body.errors && body.errors.length ? body.errors : ['A row failed to save.']));
-                    }
-                }
-            }
-            return errors;
+        function randomUuid() {
+            if (crypto.randomUUID) return crypto.randomUUID();
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 15) | 64;
+            bytes[8] = (bytes[8] & 63) | 128;
+            return Array.from(
+                bytes,
+                (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')
+            ).join('');
         }
 
         function renderLayoutRow(row, table) {

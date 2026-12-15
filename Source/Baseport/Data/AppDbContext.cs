@@ -21,6 +21,9 @@ public sealed class AppDbContext : DbContext
 
     public DbSet<TableDefinition> Tables => Set<TableDefinition>();
     public DbSet<FieldDefinition> Fields => Set<FieldDefinition>();
+    internal DbSet<FormRelease> FormReleases => Set<FormRelease>();
+    internal DbSet<SubmissionReceipt> SubmissionReceipts => Set<SubmissionReceipt>();
+    internal DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormConfig> FormConfigs => Set<FormConfig>();
     public DbSet<ActionDef> Actions => Set<ActionDef>();
     public DbSet<PendingActionRun> PendingActionRuns => Set<PendingActionRun>();
@@ -47,6 +50,12 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<TableDefinition>().ToTable("_tables");
         modelBuilder.Entity<FieldDefinition>().ToTable("_fields");
         modelBuilder.Entity<Record>().ToTable("_records");
+        modelBuilder.Entity<SubmissionReceipt>().ToTable("_form_receipts").HasIndex(r => r.KeyHash).IsUnique();
+        modelBuilder.Entity<SubmissionReceipt>().HasIndex(r => new { r.FormId, r.PublishedRevision });
+        modelBuilder.Entity<FormRelease>().ToTable("_form_releases").HasIndex(r => new { r.FormId, r.Version }).IsUnique();
+        modelBuilder.Entity<FormRelease>().HasIndex(r => new { r.FormId, r.PublishedRevision }).IsUnique();
+        modelBuilder.Entity<FormAttachment>().ToTable("_form_attachments")
+            .HasOne<Record>().WithMany().HasForeignKey(a => a.RecordId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<FormConfig>().ToTable("_forms");
         modelBuilder.Entity<FormConfig>().Property(f => f.EditRevision).IsConcurrencyToken();
         modelBuilder.Entity<ActionDef>().ToTable("_actions");
@@ -84,6 +93,9 @@ public sealed class AppDbContext : DbContext
 
         modelBuilder.Entity<PendingActionRun>()
             .HasIndex(r => new { r.Status, r.NextAttemptAt });
+        modelBuilder.Entity<PendingActionRun>().Property(r => r.Status).IsConcurrencyToken();
+        modelBuilder.Entity<PendingActionRun>().Property(r => r.NextStep).IsConcurrencyToken();
+        modelBuilder.Entity<PendingActionRun>().Property(r => r.RequestHash).IsConcurrencyToken();
 
         modelBuilder.Entity<Record>()
             .Property(r => r.UpdatedAt)
@@ -102,6 +114,9 @@ public sealed class AppDbContext : DbContext
                      modelBuilder.Entity<TableDefinition>().Metadata,
                      modelBuilder.Entity<FieldDefinition>().Metadata,
                      modelBuilder.Entity<FormConfig>().Metadata,
+                     modelBuilder.Entity<FormRelease>().Metadata,
+                     modelBuilder.Entity<SubmissionReceipt>().Metadata,
+                     modelBuilder.Entity<FormAttachment>().Metadata,
                      modelBuilder.Entity<ActionDef>().Metadata,
                      modelBuilder.Entity<PendingActionRun>().Metadata,
                      modelBuilder.Entity<Record>().Metadata,

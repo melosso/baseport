@@ -184,7 +184,10 @@ test('PagesRunNoInlineScriptOrHandler', () => {
 });
 
 test('CreatedTableIsOpenedByRoute', () => {
-    const hits = ADMIN_SCRIPTS.filter((f) => f !== 'js/core.js' && /\bselectTable\(/.test(readSource('wwwroot', f).replace(/function selectTable\(/, '')));
+    const hits = ADMIN_SCRIPTS.filter(
+        (f) =>
+            f !== 'js/core.js' && /\bselectTable\(/.test(readSource('wwwroot', f).replace(/function selectTable\(/, ''))
+    );
     assert.deepStrictEqual(hits, [], 'open a table with navigate(), or /tables keeps its stale list');
 });
 
@@ -1211,6 +1214,7 @@ test('ConsoleChromeLayout', () => {
     const shell = read('admin/_shell.html');
     const footer = read('admin/_footer.html');
     const sidebar = read('js/sidebar.js');
+    assert.match(shell, /<div class='main-content'>\s*$/, 'the shell closes before the server appends the views');
     assert.ok(/id='appShell'[\s\S]*class='sidebar'/.test(shell), 'the shell lost the merged sidebar');
     assert.ok(shell.includes("class='topbar'"), 'the shell has no topbar');
     assert.ok(!shell.includes("class='rail'"), 'the icon rail survived the merge');
@@ -1274,6 +1278,23 @@ test('FormEditorHasDelete', () => {
     );
     const tables = read('admin/views/tables.html');
     assert.ok(!/btn-ghost/.test(tables), 'the endpoint Configure button still uses the ghost variant');
+});
+
+test('OverviewSortControlsMatchTables', () => {
+    for (const [area, script, columns] of [
+        ['forms', 'forms.js', ['title', 'kind', 'table', 'status']],
+        ['actions', 'js/actions.js', ['name', 'table', 'trigger', 'status']]
+    ]) {
+        const view = read(`admin/views/${area}.html`);
+        const header = view.split(`id='${area}Head'`)[1].split('</tr>')[0];
+        assert.deepStrictEqual(
+            [...header.matchAll(/data-sort='(\w+)'/g)].map((m) => m[1]),
+            columns
+        );
+        const source = read(script);
+        assert.ok(source.includes(`initSortableHeaders('${area}Head', '${area}', '${columns[0]}'`));
+        assert.ok(source.includes(`ui.fragment('${area}Rows', \`/api/_admin/fragments/${area}?`));
+    }
 });
 
 test('FormsRowHasOpen', () => {
@@ -1624,8 +1645,10 @@ test('PaletteBlocksClickToAdd', () => {
 test('RedirectOnlyAfterSuccess', () => {
     const embed = read('embed.js');
     const submitHandler = embed.slice(embed.indexOf('formEl.onsubmit'), embed.indexOf('parent.appendChild(formEl)'));
-    const successBranch = submitHandler.slice(submitHandler.indexOf('if (ok) {'), submitHandler.indexOf('} else {'));
-    const failureBranch = submitHandler.slice(submitHandler.indexOf('} else {'));
+    const success = submitHandler.indexOf('if (ok) {');
+    const failure = submitHandler.indexOf('} else {', success);
+    const successBranch = submitHandler.slice(success, failure);
+    const failureBranch = submitHandler.slice(failure);
     assert.ok(successBranch.includes('cfg.onSuccessRedirect'), 'a successful submit never checks onSuccessRedirect');
     assert.ok(!failureBranch.includes('onSuccessRedirect'), 'a failed submit can still redirect');
 });
@@ -1908,23 +1931,57 @@ test('EmbedRendersChildTable', () => {
     const embed = read('embed.js');
     assert.ok(embed.includes("row.t === 'child_table'"), 'embed.js does not render child_table blocks');
     assert.ok(embed.includes('function renderChildTable('), 'renderChildTable is missing');
-    assert.ok(
-        embed.includes('flushChildTables(res.recordId, res.childToken)'),
-        'child writes require the submit proof'
-    );
-    const flush = embed.slice(
-        embed.indexOf('async function flushChildTables('),
-        embed.indexOf('return errors;', embed.indexOf('async function flushChildTables('))
-    );
-    assert.ok(flush.includes("'X-Form-Parent': childToken"), 'child writes must send the proof in a header');
-    assert.ok(
-        embed.includes('pendingChildTables.push('),
-        'renderChildTable does not stage its rows for the post-submit flush'
-    );
-    assert.ok(
-        /api\/forms\/\$\{formId\}\/child\/\$\{entry\.table\}\?refId=/.test(embed),
-        'flushChildTables does not post to the per-form child-table route with the new header id'
-    );
+    assert.ok(!embed.includes('flushChildTables'), 'a submission can still save the parent before the rows');
+    assert.ok(embed.includes('block.markInvalid(res.rowIndex'));
+});
+
+test('LinkedSubmissionRetriesAfterLostResponse', async () => {
+    const src = read('embed.js');
+    const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
+    let resets = 0;
+    const calls = [];
+    const control = { disabled: false };
+    const formEl = {
+        querySelectorAll: () => [control],
+        setAttribute() {},
+        removeAttribute() {},
+        reset: () => resets++
+    };
+    const fetch = async (url, options) => {
+        calls.push({ url, ...options });
+        assert.ok(control.disabled);
+        if (calls.length === 1) throw new Error('lost response');
+        return { ok: true, json: async () => ({ success: true, receiptId: 'receipt' }) };
+    };
+    const submit = new Function(
+        'formEl',
+        'fetch',
+        'File',
+        `const apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
+        formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
+        pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
+        validate = () => ({errors:[]}), extractFormData = () => ({Reference:'X'}),
+        toast = () => {}, triggerReactiveUpdate = () => {};
+        ${handler}
+        return () => formEl.onsubmit({preventDefault(){}});`
+    )(formEl, fetch, class {});
+    await Promise.all([submit(), submit()]);
+    assert.equal(calls.length, 1);
+    assert.equal(resets, 0);
+    assert.equal(control.disabled, false);
+    await submit();
+    assert.equal(resets, 1);
+    assert.deepStrictEqual(calls[0], calls[1]);
+    assert.ok(calls[0].headers['Idempotency-Key']);
+    assert.ok(calls[0].headers['X-Form-Session']);
+    assert.equal(calls[0].url, '/api/forms/orders/submissions');
+    assert.deepStrictEqual(JSON.parse(calls[0].body), {
+        publishedRevision: 'revision',
+        parent: { Reference: 'X' },
+        children: { lines: [{ Sku: 'A' }] }
+    });
+    await submit();
+    assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
 });
 
 test('LookupShowsChildRows', () => {

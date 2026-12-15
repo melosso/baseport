@@ -29,12 +29,21 @@ internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List)
 // Layout membership is independent of the table's editable fields and the lookup's result columns.
 internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, IReadOnlyList<FormPlan.Child> Children)
 {
-    internal sealed record Child(string TableId, string Reference, IReadOnlyList<string> Columns);
+    internal sealed record Child(string TableId, string Reference, IReadOnlyList<string> Columns, string? Id, string? Condition)
+    {
+        // Old snapshots have no component IDs. Give the current embed a stable address without changing those snapshots.
+        internal string ComponentId { get; } = Id ?? LegacyId(TableId);
+
+        internal static string LegacyId(string tableId) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(tableId)))[..12];
+    }
+
+    internal bool RequiresSubmission => Children.Any(c => c.Id is not null);
 
     internal static FormPlan? Read(string json)
     {
         JsonElement layout;
-        try { layout = JsonSerializer.Deserialize<JsonElement>(json); }
+        try { layout = JsonElement.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
         catch (JsonException) { return null; }
 
         var rows = layout.ValueKind == JsonValueKind.Object && layout.TryGetProperty("rows", out var items) ? items : layout;
@@ -72,7 +81,12 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                     var names = Names(columns).ToArray();
                     if (columns.ValueKind != JsonValueKind.Undefined &&
                         (columns.ValueKind != JsonValueKind.Array || columns.GetArrayLength() != names.Length)) return null;
-                    children.Add(new Child(table, Text(row, "refField") ?? "", names));
+                    var id = Text(row, "id");
+                    if (Property(row, "id").ValueKind != JsonValueKind.Undefined &&
+                        (id is not { Length: 12 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))) return null;
+                    var child = new Child(table, Text(row, "refField") ?? "", names, id, condition);
+                    if (children.Any(c => c.ComponentId == child.ComponentId)) return null;
+                    children.Add(child);
                     break;
             }
         }

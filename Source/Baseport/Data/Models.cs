@@ -154,6 +154,48 @@ public static class AccountRoles
     }
 }
 
+// Retained independently of the editable form so receipts keep their publication history.
+internal sealed class FormRelease
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string FormId { get; init; }
+    public required string TableId { get; init; }
+    public required string Kind { get; init; }
+    public required int Version { get; init; }
+    public required string PublishedRevision { get; init; }
+    public string? AuthorId { get; init; }
+    public string? PublisherId { get; init; }
+    public DateTime? PublishedAt { get; init; }
+    public required string Summary { get; init; }
+    public required string DocumentJson { get; init; }
+}
+
+internal sealed class SubmissionReceipt
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string FormId { get; set; }
+    public required string PublishedRevision { get; set; }
+    public required string RecordId { get; set; }
+    public required string KeyHash { get; set; }
+    public required string Digest { get; set; }
+    public required string RowIdsJson { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+internal sealed class FormAttachment
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string RecordId { get; set; }
+    public required string FieldId { get; set; }
+    public required string FormId { get; set; }
+    public string? OwnerId { get; set; }
+    public required string Name { get; set; }
+    public required byte[] Content { get; set; }
+
+    internal string Path => PathFor(FormId, Id);
+    internal static string PathFor(string formId, string id) => $"/api/forms/{formId}/attachments/{id}";
+}
+
 public sealed class FormConfig
 {
     public string Id { get; set; } = "";
@@ -166,6 +208,7 @@ public sealed class FormConfig
     public string LayoutJson { get; set; } = "[]";
     public string ConfigJson { get; set; } = "{}";
     public string? DraftJson { get; set; }
+    public string? DraftAuthorId { get; set; }
     public string EditRevision { get; set; } = Ids.NewShortId(12);
     public string PublishedRevision { get; set; } = Ids.NewShortId(12);
     public bool IsPublished { get; set; } = true;
@@ -210,6 +253,9 @@ public sealed class PendingActionRun
     public string RecordId { get; set; } = "";
     public string TriggerKind { get; set; } = ActionTriggers.OnCreate;
     public string Status { get; set; } = ActionRunStatus.Pending;
+    public int NextStep { get; set; }
+    public string? StepsHash { get; set; }
+    public string? RequestHash { get; set; }
     public int Attempts { get; set; } = 0;
     public DateTime NextAttemptAt { get; set; }
     public string LastError { get; set; } = "";
@@ -220,6 +266,7 @@ public sealed class PendingActionRun
 public static class ActionRunStatus
 {
     public const string Pending = "pending";
+    public const string Uncertain = "uncertain";
     public const string Done = "done";
 
     public const string Failed = "failed";

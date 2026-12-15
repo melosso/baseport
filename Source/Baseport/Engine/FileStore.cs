@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Collections.Frozen;
 
 namespace Baseport;
@@ -19,7 +20,17 @@ public static class FileStore
 
     private static long _usedBytes;
 
-    public static long UsedBytes => Interlocked.Read(ref _usedBytes);
+    private static long _privateBytes;
+
+    public static long UsedBytes => Interlocked.Read(ref _usedBytes) + Interlocked.Read(ref _privateBytes);
+
+    internal static async Task CountPrivateAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var bytes = await db.FormAttachments.SumAsync(a => (long)a.Content.Length, ct);
+        Interlocked.Exchange(ref _privateBytes, bytes);
+    }
+
+    internal static void AddedPrivate(long bytes) => Interlocked.Add(ref _privateBytes, bytes);
 
     public static void Initialize(string connectionString)
     {
@@ -56,7 +67,10 @@ public static class FileStore
 
     public static string? Problem(IFormFile file, string bucket = "") => Check(file, bucket)?.Message;
 
-    public static Rejection? Check(IFormFile file, string bucket = "", long maxBytes = MaxBytes)
+    public static Rejection? Check(IFormFile file, string bucket = "", long maxBytes = MaxBytes) =>
+        CheckFile(file, bucket, maxBytes) ?? CapacityProblem(file.Length);
+
+    internal static Rejection? CheckFile(IFormFile file, string bucket = "", long maxBytes = MaxBytes)
     {
         if (file.Length == 0) return new(Refusal.Empty, "The uploaded file is empty.");
         var limit = Math.Min(maxBytes, MaxBytes);
@@ -67,8 +81,13 @@ public static class FileStore
         var ext = Path.GetExtension(file.FileName);
         if (string.IsNullOrEmpty(ext) || !AllowedExtensions.Contains(ext)) return new(Refusal.Type, $"Files of type '{ext}' are not allowed.");
 
-        if (UsedBytes + file.Length > CapBytes) return new(Refusal.Full, "This instance's upload storage is full.");
-        return BackupStore.FreeBytes(Directory) is { } free && free - file.Length < MinFreeBytes
+        return null;
+    }
+
+    internal static Rejection? CapacityProblem(long bytes)
+    {
+        if (UsedBytes + bytes > CapBytes) return new(Refusal.Full, "This instance's upload storage is full.");
+        return BackupStore.FreeBytes(Directory) is { } free && free - bytes < MinFreeBytes
             ? new(Refusal.Full, "The server is low on disk space, so uploads are paused.")
             : null;
     }

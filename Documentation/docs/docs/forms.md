@@ -48,6 +48,12 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 Public submissions accept editable fields in the published layout. The server discards values for inactive inputs and applies table defaults. A lookup result field alone does not grant write access.
 
+### Release history
+
+Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed complete submissions. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.
+
+To recover a previous version, fetch the current editor ETag and send it in `If-Match` on `POST /{id}/releases/{releaseId}/restore`. If a draft exists, review it first. Add `?replaceDraft=true` to confirm replacement. Check the returned diagnostics against the current schema. Visitors keep seeing the live version until you publish. Publishing creates another release at the same link.
+
 ## Kinds
 
 A form has one of two kinds, fixed at creation:
@@ -86,10 +92,40 @@ A **Child table** block lists rows of another table whose reference field points
 
 | Action | Behavior                                                                                             |
 | ------ | ---------------------------------------------------------------------------------------------------- |
-| Submit | Rows entered in the block are saved after the record, each with the reference set to the new record  |
+| Submit | The embed saves the parent, child rows and attachments together in one local transaction             |
 | Lookup | The found record's existing rows are listed below it, ordered by the block's first column, read-only |
 
-Rows come from `/api/forms/{formId}/child/{tableId}?refId={recordId}`, which requires the `childToken` from the successful parent submission or lookup in the `X-Form-Parent` header. The embed sends it automatically. It expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
+Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}`. Send the lookup response's `childToken` in the `X-Form-Parent` header. The embed sends it automatically. The proof expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
+
+## Complete submissions
+
+For a local form, read `GET /api/forms/{formId}/schema` and use `form.publishedRevision` and each `table.childTables[].componentId`. Send one `POST /api/forms/{formId}/submissions`. Use the exact field names from the schema. Omit parent references. The server assigns them.
+
+```json
+{
+    "publishedRevision": "R6Y4J9yMRj8D",
+    "parent": { "Reference": "A" },
+    "children": { "orderLines01": [{ "Sku": "X" }, { "Sku": "Y" }] }
+}
+```
+
+Generate a fresh UUID v4 for the `Idempotency-Key` header per submission. Public forms also require a separate random UUID v4 in `X-Form-Session` for the lifetime of the visitor's form. Authenticated forms use the signed-in account and customer scope. Keep these values and the original payload for retries. The embed keeps them while the page remains open.
+
+Send JSON or multipart with one text part named `document` containing the same JSON. Attach each parent file in a part named after its field. Omit that field from the JSON. The document limit is 4 MiB, the combined file limit is 25 MiB, and the maximum is 127 child rows across all blocks. The instance upload quota also applies.
+
+- A successful response contains `success`, `receiptId`, `recordId` and `publishedRevision`. If the response is lost, resend the same request. The server checks authorization again and returns the original receipt. The receipt grants no record access. Receipts and retry key hashes are retained with release history, even after form deletion. Deleting a form closes its submission route.
+- A child validation failure returns 422 with `componentId`, zero-based `rowIndex`, `invalid` and `errors`. Correct the inputs and resubmit. Failed submissions leave no records, files or pending actions.
+- A changed request using a committed key returns 409. A stale published revision also returns 409. Reload the schema and review answers before starting a new submission.
+
+The database stores attachments privately until their record is deleted. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
+
+The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form`. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
+
+### Workflow delivery
+
+The worker resumes at the first unfinished step. Each local record update commits with its checkpoint. If an action definition changes while a run is queued, review the run before retrying.
+
+For HTTP writes, enable **Receiver supports retries with Idempotency-Key** only when the receiving service guarantees deduplication. The step setting is `"supportsIdempotency": true`. Baseport sends a stable key for that run and step, even after restart. A changed request body stops the retry. Without this contract an interrupted or unsuccessful HTTP write stays `uncertain`. Check the receiver before taking further action. Repeating the order submission returns its receipt and does not enqueue a second run.
 
 ## The hosted page
 

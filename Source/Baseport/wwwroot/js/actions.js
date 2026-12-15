@@ -1,17 +1,15 @@
 let actionsAll = [];
+let actionFragments = false;
 let actionEditingId = null;
 let actionSteps = []; // [{ type: 'runExpression', expr }] | [{ type: 'updateRecord', setJson: { Field: expr, ... } }]
 let actionTableFieldsList = [];
 
 async function loadActions() {
-    actionsAll = await fetch('/api/_admin/actions').then((r) => r.json());
-    renderActionsList();
+    const actions = await ui.send('/api/_admin/actions', { failure: 'Could not load actions.' });
+    if (!actions) return;
+    actionsAll = actions;
+    await renderActionsList();
     refreshSidebar('actions');
-}
-
-function actionTableName(tableId) {
-    const t = currentTables.find((x) => x.id === tableId);
-    return t ? t.name : tableId;
 }
 
 const TRIGGER_LABELS = {
@@ -20,23 +18,52 @@ const TRIGGER_LABELS = {
     onDelete: 'On delete'
 };
 
-function renderActionsList() {
+async function renderActionsList(page = 1, pageSize = 25) {
+    const sort = sortState('actions', 'name');
+    initSortableHeaders('actionsHead', 'actions', 'name', () => renderActionsList(1, pageSize));
+    const query = new URLSearchParams({ sort: sort.key, order: sort.dir, page, pageSize });
+    const meta = actionFragments
+        ? await ui.fragment('actionsRows', `/api/_admin/fragments/actions?${query}`)
+        : renderBootstrapActions(sort, page, pageSize);
+    if (!meta) return;
+    document.getElementById('actionsEmpty').classList.toggle('hidden', meta.total > 0);
+    makePager(document.getElementById('actionsPager'), {
+        page: meta.page,
+        total: meta.total,
+        perPage: meta.pageSize,
+        onPage: (p) => renderActionsList(p, pageSize),
+        onPerPage: (n) => renderActionsList(1, n)
+    });
+}
+
+// Static assets can refresh before a running server has the fragment route.
+function renderBootstrapActions(sort, page, pageSize) {
+    const tables = new Map(currentTables.map((t) => [t.id, t.name]));
+    const actions = actionsAll.map((a) => ({
+        id: a.id,
+        name: a.name || 'Untitled action',
+        table: tables.get(a.tableId) || '-',
+        trigger: TRIGGER_LABELS[a.triggerKind] || a.triggerKind,
+        status: a.isEnabled ? 'Enabled' : 'Disabled'
+    }));
+    actions.sort((a, b) => String(a[sort.key]).localeCompare(String(b[sort.key])));
+    if (sort.dir === 'desc') actions.reverse();
     const rows = document.getElementById('actionsRows');
-    rows.innerHTML = actionsAll
-        .map((a) => {
-            const status = a.isEnabled
-                ? '<span class="badge badge-ok">Enabled</span>'
-                : '<span class="badge">Disabled</span>';
-            return `<tr class="row-link" data-click="navigate" data-args="${escapeHtml(JSON.stringify([`/actions/${a.id}`]))}">
-                <td>${escapeHtml(a.name || 'Untitled action')}</td>
-                <td>${escapeHtml(actionTableName(a.tableId))}</td>
-                <td>${TRIGGER_LABELS[a.triggerKind] || a.triggerKind}</td>
-                <td>${status}</td>
-                <td><button class="btn btn-outline btn-sm btn-danger" data-click="deleteAction" data-args="${escapeHtml(JSON.stringify([a.id]))}">Delete</button></td>
-            </tr>`;
-        })
-        .join('');
-    document.getElementById('actionsEmpty').classList.toggle('hidden', actionsAll.length > 0);
+    rows.replaceChildren();
+    for (const action of actions.slice((page - 1) * pageSize, page * pageSize)) {
+        const row = rows.insertRow();
+        row.className = 'row-link';
+        row.dataset.click = 'navigate';
+        row.dataset.args = JSON.stringify([`/actions/${action.id}`]);
+        row.insertCell().append(ui.el('strong', null, { textContent: action.name }));
+        row.insertCell().textContent = action.table;
+        row.insertCell().textContent = action.trigger;
+        row.insertCell().append(ui.el('span', 'badge', { textContent: action.status }));
+        const buttons = ui.el('div', 'field-row-actions');
+        buttons.append(ui.button('Open', null, { variant: 'btn-ghost', size: 'btn-sm' }));
+        row.insertCell().append(buttons);
+    }
+    return { page, pageSize, total: actions.length };
 }
 
 function deleteAction(id) {
@@ -144,16 +171,16 @@ function onActionTableChange() {
 }
 
 async function loadActionRuns(id) {
-    const runs = await fetch(`/api/_admin/actions/${id}/runs`)
-        .then((r) => r.json())
-        .catch(() => []);
+    const runs = await ui.send(`/api/_admin/actions/${id}/runs`, { failure: 'Could not load recent runs.' });
+    if (!runs) return;
     const rows = document.getElementById('actionRunsRows');
     rows.innerHTML = runs
         .map((r) => {
-            const badgeClass = r.status === 'done' ? 'badge-ok' : r.status === 'failed' ? 'badge-danger' : '';
+            const badgeClass =
+                r.status === 'done' ? 'badge-ok' : ['failed', 'uncertain'].includes(r.status) ? 'badge-danger' : '';
             return `<tr>
                 <td>${escapeHtml(r.recordId)}</td>
-                <td>${TRIGGER_LABELS[r.triggerKind] || r.triggerKind}</td>
+                <td>${escapeHtml(TRIGGER_LABELS[r.triggerKind] || r.triggerKind)}</td>
                 <td><span class="badge ${badgeClass}">${escapeHtml(r.status)}</span></td>
                 <td>${r.attempts}</td>
                 <td>${r.status === 'pending' ? new Date(r.nextAttemptAt).toLocaleString() : '-'}</td>
@@ -304,6 +331,15 @@ function actionHttpRequestEditor(step) {
     };
     methodLab.appendChild(methodSel);
     wrap.appendChild(methodLab);
+
+    const retry = ui.switchRow('Receiver supports retries with Idempotency-Key', {
+        checked: step.supportsIdempotency === true,
+        disabled: !actionFragments
+    });
+    retry.ctrl.onchange = () => {
+        step.supportsIdempotency = retry.ctrl.checked;
+    };
+    wrap.appendChild(retry);
 
     wrap.appendChild(actionKeyValueList('Headers', step.headers, '+ Add header', 'Header name', 'Value', false));
     wrap.appendChild(actionKeyValueList('Body', step.bodyTemplate, '+ Add field', 'Field name', "'received'", true));

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 
 namespace Baseport;
 
@@ -28,8 +29,9 @@ public static class FormEndpoints
             return Results.Ok(forms.Select(f => ApiDtos.FormDto(f, tables.GetValueOrDefault(f.TableId))));
         });
 
-        app.MapPost("/api/_admin/forms", async (AppDbContext db, JsonObject body, CancellationToken ct) =>
+        app.MapPost("/api/_admin/forms", async (AppDbContext db, HttpContext ctx, JsonObject body, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var tablePid = Str(body, "tableId");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == tablePid, ct);
             if (table == null) return Results.BadRequest(new { errors = new[] { "Select a table for this form." } });
@@ -53,8 +55,12 @@ public static class FormEndpoints
             var errors = await ValidateDefinitionAsync(db, form, table, ct);
             if (errors.Count > 0) return Results.BadRequest(new { errors });
 
+            if (form.Kind == FormKinds.Form)
+                form.LayoutJson = FormDocument.WithChildIds(JsonElement.Parse(form.LayoutJson)).GetRawText();
             db.FormConfigs.Add(form);
-            await db.SaveChangesAsync(ct);
+            form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
+            if (await FormDraftEndpoints.SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
+            await tx.CommitAsync(ct);
             return Results.Ok(ApiDtos.FormDto(form, table));
         });
 
@@ -68,6 +74,7 @@ public static class FormEndpoints
 
         app.MapPatch("/api/_admin/forms/{fpid}", async (AppDbContext db, HttpContext ctx, string fpid, JsonObject patch, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var form = await db.FormConfigs.FirstOrDefaultAsync(f => f.Id == fpid, ct);
             if (form == null) return Results.NotFound();
             if (form.DraftJson is not null)
@@ -98,7 +105,11 @@ public static class FormEndpoints
             var errors = await ValidateDefinitionAsync(db, form, table, ct);
             if (errors.Count > 0) return Results.BadRequest(new { errors });
 
+            if (form.Kind == FormKinds.Form)
+                form.LayoutJson = FormDocument.WithChildIds(JsonElement.Parse(form.LayoutJson)).GetRawText();
+            form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
             if (await FormDraftEndpoints.SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
+            await tx.CommitAsync(ct);
             return Results.Ok(ApiDtos.FormDto(form, table));
         });
 
@@ -158,38 +169,46 @@ $$"""
             return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted, loaded.Caller) });
         }).RequireRateLimiting(RateLimit.Schema);
 
+        app.MapPost("/api/forms/{fpid}/submissions", CompleteAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
+        app.MapGet("/api/forms/{fpid}/attachments/{attachmentId}", AttachmentAsync).RequireRateLimiting(RateLimit.Lookup);
+        app.MapGet("/api/_admin/attachments/{attachmentId}", DownloadAsync);
+
         app.MapPost("/api/forms/{fpid}/form", SubmitAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
 
         static async Task<IResult> SubmitAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid)
         {
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
-            var (_, table, fields, plan) = loaded;
+            if (StaleRevision(ctx, loaded.Form) is { } stale) return stale;
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
+            if (loaded.Plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
 
-            var inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f)).ToList();
+            var inputs = loaded.Fields.Where(f => loaded.Plan.Renders(f) && FormPlan.Editable(f)).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, inputs);
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
+
+            var ct = ctx.RequestAborted;
+            if (loaded.Caller.Id is not null) db.ChangeTracker.Clear();
+            await using var tx = loaded.Table.IsProxy ? null : await db.Database.BeginTransactionAsync(ct);
+            if (await LoadAsync(db, fpid, ctx) is not { } current || current.Caller != loaded.Caller) return Results.NotFound();
+            if (current.Form.PublishedRevision != loaded.Form.PublishedRevision || current.Table.IsProxy != loaded.Table.IsProxy)
+                return RevisionConflict(ctx);
+            var (_, table, fields, plan) = current;
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
 
-            if (await PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
+            if (await FormSubmission.PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
 
             if (table.IsProxy)
                 return await ForwardAsync(http, table, obj);
 
-            var record = new Record
-            {
-                TableId = table.Id,
-                Id = Ids.NewShortId(12),
-                JsonData = obj.ToJsonString(),
-                CreatedAt = DateTime.UtcNow
-            };
-            db.Records.Add(record);
-            await db.SaveChangesAsync(ctx.RequestAborted);
+            var id = Ids.NewShortId(12);
+            await FormSubmission.SaveRecordAsync(db, table, id, obj, ct);
+            await tx!.CommitAsync(ct);
             return Results.Ok(new
             {
-                success = true, recordId = record.Id,
-                childToken = FormAccess.ChildToken(ctx, loaded.Form, plan, loaded.Caller, record.Id)
+                success = true,
+                recordId = id,
+                childToken = FormAccess.ChildToken(ctx, loaded.Form, plan, loaded.Caller, id)
             });
         }
 
@@ -224,6 +243,7 @@ $$"""
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
+            if (plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
             if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();
@@ -239,13 +259,17 @@ $$"""
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
             FormPlan.KeepInputs(obj, inputs);
             obj[block.RefField.Name] = refId;
+            await using var tx = await db.Database.BeginTransactionAsync(ctx.RequestAborted);
+            if (StaleRevision(ctx, loaded.Form) is { } stale) return stale;
+            if (!await db.FormConfigs.AnyAsync(f => f.Id == fpid && f.IsPublished &&
+                f.PublishedRevision == loaded.Form.PublishedRevision, ctx.RequestAborted)) return RevisionConflict(ctx);
 
-            if (await PrepareSubmissionAsync(db, ctx, child, childFields, obj, loaded.Caller) is { } refusal) return refusal;
+            if (await FormSubmission.PrepareSubmissionAsync(db, ctx, child, childFields, obj, loaded.Caller) is { } refusal) return refusal;
 
-            var record = new Record { TableId = child.Id, Id = Ids.NewShortId(12), JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow };
-            db.Records.Add(record);
-            await db.SaveChangesAsync(ctx.RequestAborted);
-            return Results.Ok(new { success = true, recordId = record.Id });
+            var id = Ids.NewShortId(12);
+            await FormSubmission.SaveRecordAsync(db, child, id, obj, ctx.RequestAborted);
+            await tx.CommitAsync(ctx.RequestAborted);
+            return Results.Ok(new { success = true, recordId = id });
         }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
 
         app.MapGet("/api/forms/{fpid}/form", LookupAsync).RequireRateLimiting(RateLimit.Lookup);
@@ -453,6 +477,7 @@ $$"""
             var visibleChild = VisibleChildColumns(childFields, block);
             childTables.Add(new
             {
+                childBlock.ComponentId,
                 child.Id,
                 child.Name,
                 RefField = block.RefField.Name,
@@ -465,23 +490,64 @@ $$"""
             settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
     }
 
-    private static async Task<IResult?> PrepareSubmissionAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
-        List<FieldDefinition> fields, JsonObject obj, AccessCaller caller)
+    private static IResult RevisionConflict(HttpContext ctx) =>
+        ApiProblems.Write(ctx, ApiProblem.Conflict, "This form changed. Reload it and review your answers.");
+
+    private static IResult? StaleRevision(HttpContext ctx, FormConfig form) =>
+        ctx.Request.Headers.TryGetValue("X-Form-Revision", out var revision) && revision.ToString() != form.PublishedRevision
+            ? RevisionConflict(ctx) : null;
+
+    private static async Task<IResult> CompleteAsync(AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct)
     {
-        if (table.ScopeField.Length > 0)
+        if (await LoadAsync(db, fpid, ctx) is not { } initial || initial.Table.IsProxy) return Results.NotFound();
+        if (!initial.Methods.Submit) return MethodRefused(ctx, initial.Methods);
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, initial.Caller, fpid, ct);
+        if (request is null) return error!;
+
+        // SQLite's immediate transaction serializes the receipt check and the insert across connections.
+        db.ChangeTracker.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
         {
-            if (caller.Scope is null) return ApiProblems.Write(ctx, ApiProblem.Forbidden, "This form requires a customer scope.");
-            // A client value must never influence _REQ_ in a field rule before the engine stamps the scope.
-            obj.Remove(table.ScopeField);
+            if (await LoadAsync(db, fpid, ctx) is not { } current || current.Table.IsProxy || !current.Methods.Submit ||
+                current.Caller != initial.Caller) return Results.NotFound();
+            if (current.Form.PublishedRevision != request.Revision)
+                return RevisionConflict(ctx);
+            var result = await FormSubmission.SaveAsync(db, ctx, current, request, ct);
+            if (result.Error is not null) return result.Error;
+            ct.ThrowIfCancellationRequested();
+            await tx.CommitAsync(ct);
+            FileStore.AddedPrivate(result.AddedBytes);
+            var receipt = result.Receipt!;
+            return Results.Ok(new { success = true, receiptId = receipt.Id, receipt.RecordId, receipt.PublishedRevision });
         }
-        if (await RecordAccess.WriteRefusalAsync(db, table, fields, caller, obj) is not null)
-            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot set one or more fields on this form.");
-        var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: caller.Scope, referenceCaller: caller);
-        if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
-        if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Create, caller, request: obj))
-            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot submit this form.");
-        await MultipartRecord.SaveFilesAsync(ctx, obj);
-        return null;
+        finally
+        {
+            // Explicit rollback also discards realtime events held by RecordChangeInterceptor.
+            if (db.Database.CurrentTransaction is not null) await tx.RollbackAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task<IResult> AttachmentAsync(AppDbContext db, HttpContext ctx, string fpid, string attachmentId, CancellationToken ct)
+    {
+        if (await LoadAsync(db, fpid, ctx) is not { } form || form.Caller.Id is null || form.Table.IsProxy) return Results.NotFound();
+        var file = await db.FormAttachments.AsNoTracking().Where(a => a.Id == attachmentId && a.FormId == fpid && a.OwnerId == form.Caller.Id)
+            .Select(a => new { a.RecordId, a.FieldId }).SingleOrDefaultAsync(ct);
+        if (file is null || form.Fields.FirstOrDefault(f => f.Id == file.FieldId && form.Plan.Renders(f) &&
+            FormPlan.Readable(f) && FieldValidation.NormalizeType(f.DataType) == "file") is not { } field) return Results.NotFound();
+        var record = await db.Records.AsNoTracking().SingleOrDefaultAsync(r => r.Id == file.RecordId && r.TableId == form.Table.Id, ct);
+        if (record is null || !await RecordAccess.AllowsAsync(db, form.Table, form.Fields, Permission.Read, form.Caller, record.Id))
+            return Results.NotFound();
+        var visible = await RecordAccess.RedactRowAsync(db, form.Table, form.Fields, form.Caller, JsonNode.Parse(record.JsonData)!.AsObject());
+        if (visible[field.Name]?.ToString() != FormAttachment.PathFor(fpid, attachmentId)) return Results.NotFound();
+        return await DownloadAsync(db, ctx, attachmentId, ct);
+    }
+
+    private static async Task<IResult> DownloadAsync(AppDbContext db, HttpContext ctx, string attachmentId, CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var file = await db.FormAttachments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attachmentId, ct);
+        return file is null ? Results.NotFound() : Results.File(file.Content, "application/octet-stream", file.Name);
     }
 
     private static async Task<QueryEngine.ListPage> ReadPageAsync(AppDbContext db, TableDefinition table,
@@ -531,7 +597,7 @@ $$"""
         AppDbContext db, TableDefinition table, FormPlan.Child? block, CancellationToken ct = default)
     {
         if (block is null) return (null, [], null);
-        var child = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == block.TableId, ct);
+        var child = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == block.TableId, ct);
         if (child is null || child.IsProxy) return (null, [], null);
         var fields = child.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
         var reference = fields.FirstOrDefault(f => f.Name == block.Reference);
@@ -565,6 +631,8 @@ $$"""
         if (FormPlan.Read(form.LayoutJson) is not { } plan) return ["Check the layout and child table selections."];
         foreach (var child in plan.Children)
         {
+            if (child.Condition is { } condition && !JsExpr.Validate(condition, plan.Bindings.Keys.ToArray()).Valid)
+                return ["Use only fields from this form in the child table condition."];
             if (table.IsProxy) return ["A proxy submission cannot create a local parent for child rows."];
             var (target, _, block) = await ChildTableBlockAsync(db, table, child, ct);
             if (target is null || block is null) return ["Check the child table, its reference to this table and the selected columns."];
@@ -575,7 +643,7 @@ $$"""
         return errors;
     }
 
-    private sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan)
+    internal sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan)
     {
         internal AccessCaller Caller { get; init; }
         internal FormMethods Methods { get; } = FormMethods.For(Form);

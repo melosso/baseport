@@ -1,0 +1,155 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+
+namespace Baseport;
+
+internal static class FormSubmission
+{
+    internal sealed record Result(SubmissionReceipt? Receipt, IResult? Error, long AddedBytes = 0);
+
+    internal static async Task SaveRecordAsync(AppDbContext db, TableDefinition table, string id, JsonObject obj, CancellationToken ct)
+    {
+        db.Records.Add(new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync(ct);
+    }
+
+    internal static async Task<IResult?> PrepareSubmissionAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
+        List<FieldDefinition> fields, JsonObject obj, AccessCaller caller, string? replayId = null,
+        IReadOnlyList<FieldDefinition>? inputs = null, string? componentId = null, int? rowIndex = null)
+    {
+        if (table.ScopeField.Length > 0)
+        {
+            if (caller.Scope is null) return ApiProblems.Write(ctx, ApiProblem.Forbidden, "This form requires a customer scope.");
+            // A client value must never influence _REQ_ in a field rule before the engine stamps the scope.
+            obj.Remove(table.ScopeField);
+        }
+        if (await RecordAccess.WriteRefusalAsync(db, table, fields, caller, obj) is not null)
+            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot set one or more fields on this form.");
+        var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, excludeRecordId: replayId, scope: caller.Scope, referenceCaller: caller);
+        if (outcome.HasErrors)
+        {
+            if (inputs is null) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
+            if (outcome.InvalidFields.Any(name => !inputs.Any(f => f.Name == name)))
+                return ApiProblems.Write(ctx, ApiProblem.Unprocessable, "A server-controlled field is invalid. Contact the form owner.");
+            return ApiProblems.Write(ctx, ApiProblem.Unprocessable, outcome.Errors[0], outcome.Errors, outcome.InvalidFields,
+                componentId is null ? null : new Dictionary<string, object?> { ["componentId"] = componentId, ["rowIndex"] = rowIndex });
+        }
+        if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Create, caller, request: obj))
+            return ApiProblems.Write(ctx, ApiProblem.Forbidden, "You cannot submit this form.");
+        if (inputs is null) await MultipartRecord.SaveFilesAsync(ctx, obj);
+        return null;
+    }
+
+    internal static async Task<Result> SaveAsync(AppDbContext db, HttpContext ctx, FormEndpoints.PublishedForm published,
+        SubmissionRequest request, CancellationToken ct)
+    {
+        var (form, table, fields, plan) = published;
+        var caller = published.Caller;
+        Result Fail(ApiProblem problem, string message) => new(null, ApiProblems.Write(ctx, problem, message));
+        var previous = await db.SubmissionReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.KeyHash == request.KeyHash, ct);
+        if (previous is not null && previous.Digest != request.Digest)
+            return Fail(ApiProblem.Conflict, "This key already belongs to a different submission.");
+        if (request.Children.Any(p => !plan.Children.Any(c => c.ComponentId == p.Key)))
+            return Fail(ApiProblem.BadRequest, "Unknown child component.");
+
+        var parent = request.Parent;
+        var inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f) && f.Name != table.ScopeField).ToList();
+        FormPlan.KeepInputs(parent, inputs);
+        var fileFields = inputs.Where(f => FieldValidation.NormalizeType(f.DataType) == "file").ToArray();
+        if (fileFields.Any(f => parent[f.Name] is not null)) return Fail(ApiProblem.BadRequest, "Upload files as separate parts.");
+        var parentId = previous?.RecordId ?? Ids.NewShortId(12);
+        var attachments = new List<FormAttachment>();
+        foreach (var upload in request.Files)
+        {
+            var field = fileFields.FirstOrDefault(f => f.Name == upload.Field);
+            if (field is null) return Fail(ApiProblem.BadRequest, "Unknown file input.");
+            var file = new FormAttachment
+            {
+                RecordId = parentId,
+                FormId = form.Id,
+                FieldId = field.Id,
+                OwnerId = caller.Id,
+                Name = upload.Name,
+                Content = upload.Content
+            };
+            if (previous is not null)
+            {
+                var id = await db.FormAttachments.Where(a => a.RecordId == parentId && a.FieldId == field.Id)
+                    .Select(a => a.Id).SingleOrDefaultAsync(ct);
+                if (id is not null) file.Id = id;
+            }
+            parent[field.Name] = file.Path;
+            attachments.Add(file);
+        }
+
+        if (!plan.ApplyConditions(parent, inputs)) return new(null, Results.NotFound());
+        attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.FieldId).Name]?.ToString() != a.Path);
+        var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
+        if (bytes > 0)
+        {
+            await FileStore.CountPrivateAsync(db, ct);
+            if (FileStore.CapacityProblem(bytes) is { } problem) return Fail(ApiProblem.InsufficientStorage, problem.Message);
+        }
+
+        // A replay follows the same permission and reference checks, excluding its own rows from uniqueness checks.
+        if (await PrepareSubmissionAsync(db, ctx, table, fields, parent, caller, previous?.RecordId, inputs) is { } refusal)
+            return new(null, refusal);
+        if (previous is null)
+        {
+            db.FormAttachments.AddRange(attachments);
+            await SaveRecordAsync(db, table, parentId, parent, ct);
+        }
+
+        var rowIds = previous is null ? new List<string>() : JsonSerializer.Deserialize<List<string>>(previous.RowIdsJson)!;
+        var position = 0;
+        foreach (var component in plan.Children)
+        {
+            var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(db, table, component, ct);
+            if (child is null || block is null) return new(null, Results.NotFound());
+            if (request.Children[component.ComponentId] is not JsonArray rows || rows.Count == 0) continue;
+            if (component.Condition is { } condition)
+            {
+                if (!JsExpr.Validate(condition, plan.Bindings.Keys.ToArray()).Valid) return new(null, Results.NotFound());
+                try
+                {
+                    if (!JsExpr.EvaluateBool(condition, key => parent[key]))
+                        return Fail(ApiProblem.BadRequest, "This child component is inactive.");
+                }
+                catch (FormatException) { return new(null, Results.NotFound()); }
+            }
+            var columns = FormEndpoints.VisibleChildColumns(childFields, block)
+                .Where(f => FormPlan.Editable(f) && f.Name != child.ScopeField).ToList();
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var values = rows[index]!.AsObject();
+                if (values.ContainsKey(block.RefField.Name)) return Fail(ApiProblem.BadRequest, "The server sets the parent reference.");
+                FormPlan.KeepInputs(values, columns);
+                if (columns.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && values[f.Name] is not null))
+                    return Fail(ApiProblem.BadRequest, "Attach files to the parent form.");
+                values[block.RefField.Name] = parentId;
+                var replayId = previous is null ? null : rowIds[position++];
+                if (await PrepareSubmissionAsync(db, ctx, child, childFields, values, caller,
+                    replayId, columns, component.ComponentId, index) is { } error) return new(null, error);
+                if (previous is not null) continue;
+                var id = Ids.NewShortId(12);
+                await SaveRecordAsync(db, child, id, values, ct);
+                rowIds.Add(id);
+            }
+        }
+
+        if (previous is not null) return new(previous, null);
+        var receipt = new SubmissionReceipt
+        {
+            FormId = form.Id,
+            PublishedRevision = request.Revision,
+            RecordId = parentId,
+            KeyHash = request.KeyHash,
+            Digest = request.Digest,
+            RowIdsJson = JsonSerializer.Serialize(rowIds)
+        };
+        db.SubmissionReceipts.Add(receipt);
+        await db.SaveChangesAsync(ct);
+        return new(receipt, null, bytes);
+    }
+}

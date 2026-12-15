@@ -289,7 +289,7 @@ public class ActionEngineIntegrationTests : IDisposable
             TableId = table.Id,
             Name = "Notify",
             TriggerKind = ActionTriggers.OnCreate,
-            StepsJson = """[{"type":"httpRequest","url":"https://example.com/hook","bodyTemplate":{"units":"Qty * 2"}}]"""
+            StepsJson = """[{"type":"httpRequest","url":"https://93.184.216.34/hook","bodyTemplate":{"units":"Qty * 2"}}]"""
         };
         _db.Actions.Add(action);
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -308,8 +308,63 @@ public class ActionEngineIntegrationTests : IDisposable
         Assert.Equal(ActionRunStatus.Done, run.Status);
         var sent = Assert.Single(http.Requests);
         Assert.Equal(HttpMethod.Post, sent.Method);
-        Assert.Equal("https://example.com/hook", sent.RequestUri!.ToString());
+        Assert.Equal("https://93.184.216.34/hook", sent.RequestUri!.ToString());
         Assert.Equal("""{"units":6}""", http.Bodies[0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LostResponseResumesOnlyWithAnUpstreamContract(bool supportsIdempotency)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number" });
+        var action = new ActionDef
+        {
+            Id = Ids.NewShortId(12),
+            TableId = table.Id,
+            Name = "Confirm",
+            StepsJson = $$$"""
+                [{"type":"updateRecord","setJson":{"Qty":"Qty + 1"}},
+                 {"type":"httpRequest","url":"https://93.184.216.34/first"},
+                 {"type":"httpRequest","url":"https://93.184.216.34/second","supportsIdempotency":{{{(supportsIdempotency ? "true" : "false")}}}}]
+                """
+        };
+        _db.Actions.Add(action);
+        await _db.SaveChangesAsync(ct);
+        ActionDefCache.Reload([action]);
+        _db.Records.Add(new Record { Id = Ids.NewShortId(12), TableId = table.Id, JsonData = """{"Qty":1}""" });
+        await _db.SaveChangesAsync(ct);
+        var run = await _db.PendingActionRuns.SingleAsync(ct);
+        var keys = new List<string>();
+        var deliveries = 0;
+        using var http = new HttpStub(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/second")
+            {
+                var key = request.Headers.TryGetValues("Idempotency-Key", out var values) ? values.Single() : "";
+                if (key == "" || !keys.Contains(key)) deliveries++;
+                keys.Add(key);
+                if (keys.Count == 1) throw new HttpRequestException("Response lost after delivery");
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        });
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ActionRunner.RunAsync(_db, run, http, _log, ct));
+            Assert.Empty(http.Requests);
+            await tx.RollbackAsync(ct);
+        }
+        await ActionRunner.RunAsync(_db, run, http, _log, ct);
+        await using var reopened = TestDb.Open(_connection);
+        var pending = await reopened.PendingActionRuns.SingleAsync(ct);
+        Assert.Equal(supportsIdempotency ? "pending" : "uncertain", pending.Status);
+        await ActionRunner.RunAsync(reopened, pending, http, _log, ct);
+        Assert.Equal(supportsIdempotency ? "done" : "uncertain", pending.Status);
+        Assert.Equal(supportsIdempotency ? 2 : 1, keys.Count);
+        Assert.Equal(1, deliveries);
+        Assert.Single(http.Requests, r => r.RequestUri!.AbsolutePath == "/first");
+        Assert.Equal(2, (int?)JsonNode.Parse((await reopened.Records.SingleAsync(ct)).JsonData)!["Qty"]);
     }
 
     [Fact]
@@ -322,7 +377,7 @@ public class ActionEngineIntegrationTests : IDisposable
             TableId = table.Id,
             Name = "Notify",
             TriggerKind = ActionTriggers.OnCreate,
-            StepsJson = """[{"type":"httpRequest","url":"https://example.com/hook"}]"""
+            StepsJson = """[{"type":"httpRequest","url":"https://93.184.216.34/hook","supportsIdempotency":true}]"""
         };
         _db.Actions.Add(action);
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);

@@ -107,20 +107,9 @@ public sealed class JobScheduler : BackgroundService
             .Take(ActionRunBatchSize)
             .ToListAsync(ct);
 
+        // A failed checkpoint must discard the scope, including any uncommitted record changes.
         foreach (var run in due)
-        {
-            try { await ActionRunner.RunAsync(db, run, http, _log, ct); }
-            catch (Exception ex)
-            {
-
-                run.LastError = ex.Message;
-                run.Attempts++;
-                run.Status = run.Attempts >= ActionRunner.MaxAttempts ? ActionRunStatus.Failed : ActionRunStatus.Pending;
-                run.UpdatedAt = now;
-                _log.Error(ex, "Action run {RunId} errored outside its own handling", run.Id);
-            }
-            await db.SaveChangesAsync(ct);
-        }
+            await ActionRunner.RunAsync(db, run, http, _log, ct);
     }
 
     private async Task RunScheduledQueriesAsync(IServiceScope scope, AppDbContext db, DateTime now, CancellationToken ct)

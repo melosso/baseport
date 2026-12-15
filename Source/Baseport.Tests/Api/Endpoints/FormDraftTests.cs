@@ -27,7 +27,8 @@ public sealed class FormDraftTests : IDisposable
         db.Database.EnsureCreated();
         db.Tables.Add(new TableDefinition
         {
-            Id = _tableId, Name = "Contacts",
+            Id = _tableId,
+            Name = "Contacts",
             Fields =
             [
                 new() { Id = Ids.NewShortId(12), Name = "Subject", DataType = "text" },
@@ -42,7 +43,8 @@ public sealed class FormDraftTests : IDisposable
     private sealed record Response(int Status, JsonNode? Body, string Tag, string Allow, string? Actor);
     private sealed record BodyFeature(bool CanHaveBody) : IHttpRequestBodyDetectionFeature;
 
-    private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null, string? token = null, string? cookie = null)
+    private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null, string? token = null, string? cookie = null,
+        string? release = null, string? query = null, string? revision = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -53,6 +55,14 @@ public sealed class FormDraftTests : IDisposable
         var key = path.Contains("{publicId}", StringComparison.Ordinal) ? "publicId" : "fpid";
         ctx.Request.Path = path.Replace("{" + key + "}", id);
         if (id != null) ctx.Request.RouteValues[key] = id;
+        if (release != null) ctx.Request.RouteValues["releaseId"] = release;
+        if (query != null) ctx.Request.QueryString = new QueryString(query);
+        if (revision != null) ctx.Request.Headers["X-Form-Revision"] = revision;
+        if (path.EndsWith("/submissions", StringComparison.Ordinal))
+        {
+            ctx.Request.Headers["Idempotency-Key"] = Guid.NewGuid().ToString();
+            ctx.Request.Headers["X-Form-Session"] = Guid.NewGuid().ToString();
+        }
         if (method == "GET" && path.EndsWith("/form", StringComparison.Ordinal))
             ctx.Request.QueryString = new QueryString("?q=Example");
         if (token != null) ctx.Request.Headers.Authorization = "Bearer " + token;
@@ -125,7 +135,8 @@ public sealed class FormDraftTests : IDisposable
         var id = await PublishAsync();
         var result = await SendAsync("PATCH", Admin, id, new JsonObject
         {
-            ["actions"] = new JsonArray("submit"), ["configJson"] = config
+            ["actions"] = new JsonArray("submit"),
+            ["configJson"] = config
         });
         Assert.Equal(400, result.Status);
         Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
@@ -241,7 +252,9 @@ public sealed class FormDraftTests : IDisposable
         var now = DateTime.UtcNow;
         Record Row(string subject, string scope, int age) => new()
         {
-            Id = Ids.NewShortId(12), TableId = table.Id, CreatedAt = now.AddMinutes(-age),
+            Id = Ids.NewShortId(12),
+            TableId = table.Id,
+            CreatedAt = now.AddMinutes(-age),
             JsonData = new JsonObject { ["Subject"] = subject, ["Private"] = "secret", ["Internal"] = scope }.ToJsonString()
         };
         var allowed = Row("Example", "north", 2);
@@ -307,7 +320,9 @@ public sealed class FormDraftTests : IDisposable
     {
         var result = await SendAsync("POST", "/api/_admin/forms", body: new JsonObject
         {
-            ["tableId"] = _tableId, ["actions"] = new JsonArray("update"), ["title"] = "Edit",
+            ["tableId"] = _tableId,
+            ["actions"] = new JsonArray("update"),
+            ["title"] = "Edit",
             ["layoutJson"] = """{"rows":[{"cols":[{"items":["Subject"]}]}]}"""
         });
         Assert.Equal(400, result.Status);
@@ -336,7 +351,8 @@ public sealed class FormDraftTests : IDisposable
 
     private static JsonObject LookupConfig() => new()
     {
-        ["matchFields"] = new JsonArray("Subject"), ["resultFields"] = new JsonArray("Subject")
+        ["matchFields"] = new JsonArray("Subject"),
+        ["resultFields"] = new JsonArray("Subject")
     };
 
     [Theory]
@@ -501,11 +517,77 @@ public sealed class FormDraftTests : IDisposable
     }
 
     [Fact]
+    public async Task RestoreCreatesOnlyADraftAndRepublishingAppendsHistory()
+    {
+        const string history = Admin + "/releases";
+        const string detail = history + "/{releaseId}";
+        const string restore = detail + "/restore";
+        var created = await CreateAsync();
+        var id = created.Body!["id"]!.GetValue<string>();
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var revision = (string)first.Body!["publishedRevision"]!;
+        var list = await SendAsync("GET", history, id);
+        var original = Assert.Single(list.Body!["rows"]!.AsArray());
+        var release = (string)original!["id"]!;
+        Assert.Equal(1, (int?)original["version"]);
+        Assert.Equal(revision, (string?)original["publishedRevision"]);
+        Assert.Equal(0, (int?)original["submissionCount"]);
+        var submission = new JsonObject
+        {
+            ["publishedRevision"] = revision,
+            ["parent"] = new JsonObject { ["Subject"] = "Example" },
+            ["children"] = new JsonObject()
+        };
+        Assert.Equal(200, (await SendAsync("POST", "/api/forms/{fpid}/submissions", id, submission)).Status);
+        var draft = first.Body["document"]!;
+        draft["title"] = "Second";
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, first.Tag);
+        var second = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        var stale = await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "old" }, revision: revision);
+        Assert.Equal(409, stale.Status);
+        Assert.Equal(200, (await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "current" },
+            revision: (string?)second.Body!["publishedRevision"])).Status);
+        var page = await SendAsync("GET", history, id, query: "?page=2&pageSize=1");
+        Assert.Equal(2, (int?)page.Body!["total"]);
+        Assert.Equal(release, (string?)Assert.Single(page.Body["rows"]!.AsArray())!["id"]);
+        Assert.Equal(400, (await SendAsync("POST", restore, id, release: release)).Status);
+        Assert.Equal(412, (await SendAsync("POST", restore, id, tag: first.Tag, release: release)).Status);
+        var edit = await SendAsync("PUT", Admin + "/draft", id, draft, second.Tag);
+        Assert.Equal(409, (await SendAsync("POST", restore, id, tag: edit.Tag, release: release)).Status);
+        var restored = await SendAsync("POST", restore, id, tag: edit.Tag, release: release, query: "?replaceDraft=true");
+        Assert.Equal(200, restored.Status);
+        Assert.Equal("Contact us", (string?)restored.Body!["document"]!["title"]);
+        Assert.Equal("Second", (string?)(await SendAsync("GET", Schema, id)).Body!["form"]!["title"]);
+        await using var db = TestDb.Open(_connection);
+        Assert.Equal(2, await db.Records.CountAsync(_ct));
+        Assert.Equal(2, await db.AuditLogs.CountAsync(_ct));
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER reject_publish BEFORE INSERT ON _audit_log
+            BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+            """, _ct);
+        await Assert.ThrowsAsync<DbUpdateException>(() => SendAsync("POST", Admin + "/publish", id, tag: restored.Tag));
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_publish", _ct);
+        Assert.Equal(2, (int?)(await SendAsync("GET", history, id)).Body!["total"]);
+        Assert.Equal("Second", (string?)(await SendAsync("GET", Schema, id)).Body!["form"]!["title"]);
+        var third = await SendAsync("POST", Admin + "/publish", id, tag: restored.Tag);
+        Assert.Equal(200, third.Status);
+        Assert.NotEqual(revision, (string?)third.Body!["publishedRevision"]);
+        Assert.Equal("Contact us", (string?)(await SendAsync("GET", Schema, id)).Body!["form"]!["title"]);
+        Assert.Equal(3, (int?)(await SendAsync("GET", history, id)).Body!["total"]);
+        var snapshot = await SendAsync("GET", detail, id, release: release);
+        Assert.Equal("Contact us", (string?)snapshot.Body!["document"]!["title"]);
+        Assert.Equal(revision, (string?)snapshot.Body["publishedRevision"]);
+        Assert.Equal(1, (int?)snapshot.Body["submissionCount"]);
+        Assert.Equal(404, (await SendAsync("GET", detail, Ids.NewShortId(12), release: release)).Status);
+    }
+
+    [Fact]
     public async Task LegacyFormCanOpenAsDraftWithoutChangingItsPublicUrl()
     {
         var created = await SendAsync("POST", "/api/_admin/forms", body: new JsonObject
         {
-            ["tableId"] = _tableId, ["title"] = "Original",
+            ["tableId"] = _tableId,
+            ["title"] = "Original",
             ["layoutJson"] = """{"rows":[{"t":"row","cols":[{"items":["Subject"]}]}]}"""
         });
         var id = created.Body!["id"]!.GetValue<string>();
@@ -536,14 +618,31 @@ public sealed class FormDraftTests : IDisposable
             INSERT INTO _forms (Id,TableId,Kind,Actions,Title,Description,LayoutJson,ConfigJson,IsReadOnly,IsPublished,CreatedAt,UpdatedAt)
             VALUES ({id},{_tableId},'form','submit','Contact','',{layout},{new JsonObject().ToJsonString()},0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
             """, _ct);
+        await migrator.MigrateAsync("20261215201224_FormSubmissions", _ct);
+        await db.Database.ExecuteSqlAsync($"""
+            UPDATE _forms SET DraftJson = {new JsonObject { ["title"] = "Private draft" }.ToJsonString()} WHERE Id = {id};
+            INSERT INTO _form_receipts (Id,FormId,PublishedRevision,RecordId,KeyHash,Digest,RowIdsJson,CreatedAt)
+            VALUES ({Ids.NewShortId(12)},{id},{id},{Ids.NewShortId(12)},'key','digest','[]',CURRENT_TIMESTAMP)
+            """, _ct);
         await db.Database.MigrateAsync(_ct);
         var form = await db.FormConfigs.SingleAsync(_ct);
         Assert.Equal(id, form.Id);
         Assert.True(form.IsPublished);
-        Assert.Null(form.DraftJson);
+        Assert.Contains("Private draft", form.DraftJson);
+        var release = Assert.Single(db.FormReleases);
+        Assert.Equal(id, release.FormId);
+        Assert.Equal(form.PublishedRevision, release.PublishedRevision);
+        Assert.Null(release.AuthorId);
+        Assert.Null(release.PublisherId);
+        Assert.Null(release.PublishedAt);
+        Assert.Equal("Contact", (string?)JsonNode.Parse(release.DocumentJson)!["title"]);
         Assert.Equal(layout, form.LayoutJson);
         Assert.NotEmpty(form.EditRevision);
         Assert.NotEmpty(form.PublishedRevision);
+        db.FormConfigs.Remove(form);
+        await db.SaveChangesAsync(_ct);
+        Assert.Single(db.FormReleases);
+        Assert.Equal(release.PublishedRevision, Assert.Single(db.SubmissionReceipts).PublishedRevision);
     }
 
     [Fact]
@@ -551,8 +650,11 @@ public sealed class FormDraftTests : IDisposable
     {
         var document = new JsonObject
         {
-            ["version"] = 1, ["title"] = "Custom", ["description"] = "",
-            ["actions"] = new JsonArray("submit"), ["layout"] = new JsonObject { ["rows"] = new JsonArray() },
+            ["version"] = 1,
+            ["title"] = "Custom",
+            ["description"] = "",
+            ["actions"] = new JsonArray("submit"),
+            ["layout"] = new JsonObject { ["rows"] = new JsonArray() },
             ["config"] = new JsonObject()
         };
         var body = new JsonObject { ["tableId"] = _tableId, ["document"] = document };

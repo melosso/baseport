@@ -95,6 +95,49 @@ public static class FragmentEndpoints
             return Results.Text(html.ToString(), Fragment);
         });
 
+        app.MapGet("/api/_admin/fragments/actions", async (AppDbContext db, HttpContext ctx, string? sort,
+            string? order, int? page, int? pageSize, CancellationToken ct) =>
+        {
+            var query = from action in db.Actions
+                        join table in db.Tables on action.TableId equals table.Id
+                        select new { action.Id, action.Name, TableName = table.Name, action.TriggerKind, action.IsEnabled };
+            var total = await query.CountAsync(ct);
+            var size = Math.Clamp(pageSize ?? 25, 1, 100);
+            var pages = Math.Max(1, (int)Math.Ceiling((double)total / size));
+            var current = Math.Clamp(page ?? 1, 1, pages);
+            var ordered = sort switch
+            {
+                "trigger" => query.OrderBy(a => a.TriggerKind),
+                "table" => query.OrderBy(a => EF.Functions.Collate(a.TableName, "NOCASE")),
+                "status" => query.OrderBy(a => a.IsEnabled),
+                _ => query.OrderBy(a => EF.Functions.Collate(a.Name, "NOCASE"))
+            };
+            query = ordered.ThenBy(a => a.Id);
+            if (string.Equals(order, "desc", StringComparison.OrdinalIgnoreCase)) query = query.Reverse();
+            var actions = await query.Skip((current - 1) * size).Take(size).ToListAsync(ct);
+            var html = new StringBuilder();
+            foreach (var action in actions)
+            {
+                var path = $"/actions/{action.Id}";
+                var trigger = action.TriggerKind switch
+                {
+                    ActionTriggers.OnCreate => "On create",
+                    ActionTriggers.OnUpdate => "On update",
+                    ActionTriggers.OnDelete => "On delete",
+                    _ => action.TriggerKind
+                };
+                html.Append($"<tr class=\"row-link\"{Html.Click("navigate", path)}>")
+                    .Append(Html.RawCell($"<strong>{Html.Text(action.Name.Length == 0 ? "Untitled action" : action.Name)}</strong>"))
+                    .Append(Html.Cell(action.TableName))
+                    .Append(Html.Cell(trigger))
+                    .Append(Html.RawCell(action.IsEnabled ? Html.Badge("Enabled") : Html.Badge("Disabled", "badge-required")))
+                    .Append(Html.RawCell($"<div class=\"field-row-actions\">{Html.Button("Open", "navigate", path)}</div>"))
+                    .Append("</tr>");
+            }
+            Paging(ctx, current, size, total, pages);
+            return Results.Text(html.ToString(), Fragment);
+        });
+
         app.MapGet("/api/_admin/fragments/forms", async (AppDbContext db, HttpContext ctx, string? kind, string? sort, string? order) =>
         {
             var tables = await db.Tables.ToDictionaryAsync(t => t.Id);

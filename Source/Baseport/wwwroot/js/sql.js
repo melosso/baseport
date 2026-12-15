@@ -63,7 +63,12 @@ function sqlHintTables() {
     return Object.fromEntries(
         currentTables.map((t) => [
             t.name,
-            ['id', 'created_at', 'updated_at', ...(t.fields || []).filter((f) => f.dataType !== 'password').map((f) => f.name)]
+            [
+                'id',
+                'created_at',
+                'updated_at',
+                ...(t.fields || []).filter((f) => f.dataType !== 'password').map((f) => f.name)
+            ]
         ])
     );
 }

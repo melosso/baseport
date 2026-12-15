@@ -116,6 +116,7 @@ public static class Jobs
 
     private static async Task<string> FileDeletionsAsync(AppDbContext db, Serilog.ILogger log, CancellationToken ct)
     {
+        await FileStore.CountPrivateAsync(db, ct);
         var partials = FileStore.DeleteStalePartials(DateTime.UtcNow);
         var stored = FileStore.SweepCandidates(DateTime.UtcNow);
         if (stored.Count == 0) return partials == 0 ? "No uploads old enough to check." : $"Removed {partials} unfinished upload(s).";

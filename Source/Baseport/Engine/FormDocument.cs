@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Baseport;
 
@@ -22,17 +23,39 @@ internal sealed record FormDocument(
 
         var rows = fields.Where(FormPlan.Editable).Select(f => new
         {
-            id = Ids.NewShortId(12), t = "row",
+            id = Ids.NewShortId(12),
+            t = "row",
             cols = new[] { new { t = "col", w = 12, items = new[] { f.Name } } }
         });
         return new(1, title, "", [FormActions.Submit], false,
             JsonSerializer.SerializeToElement(new { rows }), JsonSerializer.SerializeToElement(new { }));
     }
 
-    internal static FormDocument Current(FormConfig form) => form.DraftJson is { } draft
+    internal static FormDocument Current(FormConfig form) => (form.DraftJson is { } draft
         ? JsonSerializer.Deserialize<FormDocument>(draft, JsonSerializerOptions.Web)!
-        : new(1, form.Title, form.Description, form.Kind == FormKinds.List ? [] : FormActions.Parse(form.Actions),
-            form.IsReadOnly, JsonSerializer.Deserialize<JsonElement>(form.LayoutJson), JsonSerializer.Deserialize<JsonElement>(form.ConfigJson));
+        : new FormDocument(1, form.Title, form.Description, form.Kind == FormKinds.List ? [] : FormActions.Parse(form.Actions),
+            form.IsReadOnly, JsonSerializer.Deserialize<JsonElement>(form.LayoutJson), JsonSerializer.Deserialize<JsonElement>(form.ConfigJson))).WithChildIds();
+
+    internal FormDocument WithChildIds() => this with { Layout = WithChildIds(Layout) };
+
+    internal static JsonElement WithChildIds(JsonElement layout)
+    {
+        JsonNode? copy;
+        try { copy = JsonNode.Parse(layout.GetRawText(), documentOptions: new() { AllowDuplicateProperties = false }); }
+        catch (JsonException) { return layout; }
+        var rows = copy as JsonArray ?? (copy as JsonObject)?["rows"] as JsonArray;
+        if (rows is null) return layout;
+
+        var changed = false;
+        foreach (var row in rows.OfType<JsonObject>())
+        {
+            if (row["t"]?.ToString() != "child_table" || row.ContainsKey("id")) continue;
+            row["id"] = row["table"] is JsonValue value && value.TryGetValue<string>(out var table)
+                ? FormPlan.Child.LegacyId(table) : Ids.NewShortId(12);
+            changed = true;
+        }
+        return changed ? JsonSerializer.SerializeToElement(copy) : layout;
+    }
 
     internal bool IsWellFormed(string kind) =>
         Version == 1 && Title is not null && Description is not null && Actions is not null &&

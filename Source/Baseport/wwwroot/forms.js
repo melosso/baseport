@@ -28,8 +28,8 @@ async function loadForms() {
 
 async function renderFormsList() {
     const filter = document.getElementById('formsFilterKind').value;
-    const sort = sortState('forms', 'created');
-    initSortableHeaders('formsHead', 'forms', 'created', () => renderFormsList());
+    const sort = sortState('forms', 'title');
+    initSortableHeaders('formsHead', 'forms', 'title', () => renderFormsList());
     const params = new URLSearchParams({
         sort: sort.key,
         order: sort.dir

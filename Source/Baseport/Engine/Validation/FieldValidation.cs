@@ -207,6 +207,7 @@ public static class FieldValidation
                 break;
             case "file":
                 var fs = Str(v);
+                if (Regex.IsMatch(fs, @"\A/api/forms/[a-zA-Z0-9_-]{12}/attachments/[a-zA-Z0-9_-]{12}\z")) break;
                 if (!Uri.TryCreate(fs, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https"))
                     errs.Add($"{f.Name} must be a valid http(s) URL.");
                 break;
@@ -558,6 +559,8 @@ public static class FieldValidation
                 if (!ProxyMethods.Contains(method.ToUpperInvariant()))
                     errs.Add($"Step {i + 1}: method must be one of {string.Join(", ", ProxyMethods)}.");
 
+                if (step.TryGetProperty("supportsIdempotency", out var support) && support.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    errs.Add($"Step {i + 1}: supportsIdempotency must be a boolean.");
                 if (step.TryGetProperty("headers", out var headers) && headers.ValueKind != JsonValueKind.Object)
                     errs.Add($"Step {i + 1}: headers must be a JSON object.");
 

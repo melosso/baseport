@@ -27,6 +27,23 @@ var ids = await client.ExecuteAsync(
 ], transaction: true);
 ```
 
+### Submit a local form with child rows
+
+Get the revision and component IDs from the form schema. Keep the same key, session and payload when retrying after a lost response. For authenticated forms, sign in and omit `publicSession`.
+
+```csharp
+var key = Guid.NewGuid();
+var session = Guid.NewGuid();
+var receipt = await client.SubmitFormAsync("Kf3nQ8xR2vLm", "R6Y4J9yMRj8D",
+    new { Reference = "A" },
+    new Dictionary<string, IReadOnlyList<object>>
+    {
+        ["orderLines01"] = [new { Sku = "X" }, new { Sku = "Y" }]
+    },
+    key, publicSession: session,
+    files: [new FormUpload("Document", "order.txt", "Example"u8.ToArray())]);
+```
+
 ### With dependency injection
 
 ```csharp

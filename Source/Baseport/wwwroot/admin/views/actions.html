@@ -13,25 +13,26 @@
         <div class="table-wrap">
             <table class="table">
                 <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Table</th>
-                        <th>Trigger</th>
-                        <th>Status</th>
+                    <tr id="actionsHead">
+                        <th data-sort="name">Name</th>
+                        <th data-sort="table">Table</th>
+                        <th data-sort="trigger">Trigger</th>
+                        <th data-sort="status">Status</th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody id="actionsRows"></tbody>
             </table>
         </div>
-        <p id="actionsEmpty" class="muted empty-hint">No actions yet. Create one to get started.</p>
+        <div class="table-pager" id="actionsPager"></div>
+        <p id="actionsEmpty" class="muted empty-hint hidden">No actions yet. Create one to get started.</p>
     </div>
 
     <div class="hidden" id="actionEditor">
         <div class="page-header">
             <div>
                 <h1 id="actionEditorTitle">New action</h1>
-                <p class="page-sub">Steps run in order. A failed step stops the rest and retries later.</p>
+                <p class="page-sub">Steps run in order. Check recent runs for failures and unconfirmed deliveries.</p>
             </div>
             <div class="page-actions">
                 <button class="btn btn-outline btn-danger hidden" id="actionDeleteBtn" data-click="deleteCurrentAction">

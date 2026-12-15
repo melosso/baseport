@@ -65,6 +65,7 @@ public static class ActionEngine
                     RecordId = e.RecordId,
                     TriggerKind = trigger,
                     Status = ActionRunStatus.Pending,
+                    StepsHash = ActionRunner.Hash(def.StepsJson),
                     NextAttemptAt = DateTime.UtcNow,
                     CreatedAt = DateTime.UtcNow,
                     UpdatedAt = DateTime.UtcNow

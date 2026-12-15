@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(RecordEvents))]
 public class FormEndpointsTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -130,17 +131,27 @@ public class FormEndpointsTests : IDisposable
     private static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
 
     private async Task<(int Status, JsonNode? Body)> RequestAsync(FormConfig form, string route,
-        HttpContent? content = null, string? fieldName = null, string? childId = null, string? parentId = null, string? proof = null, string? q = null)
+        HttpContent? content = null, string? fieldName = null, string? childId = null, string? parentId = null, string? proof = null, string? q = null,
+        string? key = null, AppDbContext? database = null, CancellationToken? cancellation = null,
+        string? token = null, string? attachment = null)
     {
         var method = content is null ? "GET" : "POST";
         var endpoint = Routes.Single(e => e.RoutePattern.RawText == "/api/forms/{fpid}/" + route
             && e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(_db).AddSingleton(_protection).AddHttpClient().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(database ?? _db).AddSingleton(_protection).AddHttpClient().BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services };
+        ctx.RequestAborted = cancellation ?? TestContext.Current.CancellationToken;
         ctx.Request.Method = method;
+        if (token != null) ctx.Request.Headers.Authorization = "Bearer " + token;
+        if (attachment != null) ctx.Request.RouteValues["attachmentId"] = attachment;
         ctx.Request.RouteValues["fpid"] = form.Id;
         if (fieldName != null) ctx.Request.RouteValues["fieldName"] = fieldName;
         if (childId != null) ctx.Request.RouteValues["childTable"] = childId;
+        if (key != null)
+        {
+            ctx.Request.Headers["Idempotency-Key"] = key;
+            ctx.Request.Headers["X-Form-Session"] = _session;
+        }
         if (proof != null) ctx.Request.Headers["X-Form-Parent"] = proof;
         if (q != null) ctx.Request.QueryString = new QueryString("?q=" + q);
         if (parentId != null) ctx.Request.QueryString = new QueryString("?refId=" + parentId);
@@ -153,7 +164,336 @@ public class FormEndpointsTests : IDisposable
         using var output = new MemoryStream();
         ctx.Response.Body = output;
         await endpoint.RequestDelegate!(ctx);
+        if (ctx.Response.ContentType == "application/octet-stream")
+            return (ctx.Response.StatusCode, JsonValue.Create(System.Text.Encoding.UTF8.GetString(output.ToArray())));
         return (ctx.Response.StatusCode, output.Length == 0 ? null : JsonNode.Parse(output.ToArray()));
+    }
+
+    private readonly string _session = Guid.NewGuid().ToString();
+
+    [Fact]
+    public async Task CompleteSubmissionRollsBackInvalidSecondLineAndRetriesOnce()
+    {
+        var (header, lines) = SeedHeaderAndLines();
+        lines.Fields.Single(f => f.Name == "Sku").IsRequired = true;
+        header.Fields.Add(new() { Id = Ids.NewShortId(12), Name = "Document", DataType = "file", IsRequired = true });
+        var form = Form(header.Id, $$"""
+            {"rows":[{"t":"row","cols":[{"items":["Reference","Document"]}]},
+                     {"t":"child_table","id":"orderLines01","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}
+            """);
+        _db.FormConfigs.Add(form);
+        _db.Actions.Add(new() { Id = Ids.NewShortId(12), TableId = header.Id, Name = "Confirm" });
+        _db.SaveChanges();
+        var ct = TestContext.Current.CancellationToken;
+        await ActionDefCache.ReloadFromDbAsync(_db, ct);
+        var events = RecordEvents.TrySubscribe()!;
+        var key = Guid.NewGuid().ToString();
+        async Task<(int Status, JsonNode? Body)> Submit(string sku, string file = "invoice", string name = "invoice.txt")
+        {
+            using var body = new MultipartFormDataContent
+            {
+                { new StringContent($$"""
+                    {"publishedRevision":"{{form.PublishedRevision}}","parent":{"Reference":"A"},
+                     "children":{"orderLines01":[{"Sku":"X"},{"Sku":"{{sku}}"}] } }
+                    """), "document" },
+                { new StringContent(file), "Document", name }
+            };
+            return await RequestAsync(form, "submissions", body, key: key);
+        }
+        try
+        {
+            using var upload = new MultipartFormDataContent
+            {
+                { new StringContent($$$"""{"publishedRevision":"{{{form.PublishedRevision}}}","parent":{"Reference":"A"},"children":{}}"""), "document" },
+                { new ByteArrayContent(new byte[128 * 1024]), "Document", "interrupted.txt" }
+            };
+            var bytes = await upload.ReadAsByteArrayAsync(ct);
+            using var interrupted = new ByteArrayContent(bytes, 0, bytes.Length - 4096);
+            interrupted.Headers.ContentType = upload.Headers.ContentType;
+            Assert.Equal(400, (await RequestAsync(form, "submissions", interrupted, key: key)).Status);
+
+            var bad = await Submit("");
+            Assert.Equal(422, bad.Status);
+            Assert.Equal("orderLines01", (string?)bad.Body!["componentId"]);
+            Assert.Equal(1, (int?)bad.Body["rowIndex"]);
+            Assert.Equal("Sku", (string?)bad.Body["invalid"]![0]);
+            Assert.Null(bad.Body["redirect"]);
+            Assert.Equal(400, (await Submit("Y", name: "invoice.exe")).Status);
+            var quota = FileStore.CapBytes;
+            try
+            {
+                FileStore.CapBytes = 0;
+                Assert.Equal(507, (await Submit("Y")).Status);
+            }
+            finally { FileStore.CapBytes = quota; }
+            await _db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER reject_receipt BEFORE INSERT ON _form_receipts
+                BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END;
+                """, ct);
+            await Assert.ThrowsAsync<DbUpdateException>(() => Submit("Y"));
+            await _db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_receipt", ct);
+            // Force SQLite itself to reject COMMIT after all inserts have succeeded.
+            await _db.Database.ExecuteSqlRawAsync("""
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE commit_check (RecordId TEXT REFERENCES _records(Id) DEFERRABLE INITIALLY DEFERRED);
+                CREATE TRIGGER reject_commit AFTER INSERT ON _form_receipts
+                BEGIN INSERT INTO commit_check VALUES ('missing'); END;
+                """, ct);
+            var rejected = await Assert.ThrowsAsync<SqliteException>(() => Submit("Y"));
+            Assert.Equal(787, rejected.SqliteExtendedErrorCode);
+            await _db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_commit", ct);
+            Assert.Empty(_db.Records);
+            Assert.Empty(_db.PendingActionRuns);
+            Assert.Empty(_db.SubmissionReceipts);
+            Assert.Empty(_db.FormAttachments);
+            Assert.False(events.Reader.TryRead(out _));
+
+            var saved = await Submit("Y");
+            Assert.Equal(200, saved.Status);
+            Assert.Equal(Assert.Single(_db.SubmissionReceipts).Id, (string?)saved.Body!["receiptId"]);
+            var attachment = Assert.Single(_db.FormAttachments);
+            Assert.Equal("invoice", System.Text.Encoding.UTF8.GetString(attachment.Content));
+            Assert.Equal(404, (await RequestAsync(form, "attachments/{attachmentId}", attachment: attachment.Id)).Status);
+            Assert.True(JsonNode.DeepEquals(saved.Body, (await Submit("Y")).Body));
+            Assert.Equal(409, (await Submit("Y", "changed")).Status);
+            Assert.Equal(409, (await Submit("Z")).Status);
+            var order = Assert.Single(_db.Records.Where(r => r.TableId == header.Id));
+            Assert.Equal(order.Id, (string?)saved.Body["recordId"]);
+            var children = await _db.Records.Where(r => r.TableId == lines.Id).ToListAsync(ct);
+            Assert.Equal(2, children.Count);
+            Assert.All(children, row => Assert.Equal(order.Id, (string?)JsonNode.Parse(row.JsonData)!["OrderId"]));
+            Assert.Single(_db.PendingActionRuns);
+            Assert.Equal(3, events.Reader.Count);
+        }
+        finally
+        {
+            RecordEvents.Unsubscribe(events);
+            ActionDefCache.Reload([]);
+            await _db.Records.ExecuteDeleteAsync(ct);
+            await FileStore.CountPrivateAsync(_db, ct);
+        }
+    }
+
+    [Fact]
+    public async Task SubmissionRequiresThePublishedContractAndServerOwnedLinks()
+    {
+        var (header, lines) = SeedHeaderAndLines();
+        var form = Form(header.Id, $$"""
+            {"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}
+            """);
+        var draft = FormDocument.Current(form);
+        draft.ApplyTo(form);
+        var component = Assert.Single(FormPlan.Read(form.LayoutJson)!.Children);
+        Assert.NotNull(component.Id);
+        Assert.Equal(component.Id, Assert.Single(FormPlan.Read(FormDocument.Current(form).Layout.GetRawText())!.Children).Id);
+        _db.FormConfigs.Add(form);
+        _db.SaveChanges();
+        var key = Guid.NewGuid().ToString();
+        var document = new JsonObject
+        {
+            ["publishedRevision"] = form.PublishedRevision,
+            ["parent"] = new JsonObject(),
+            ["children"] = new JsonObject { [component.Id] = new JsonArray(new JsonObject { ["Sku"] = "One" }) }
+        };
+        async Task<int> Post(string? retryKey, string path = "submissions")
+        {
+            using var body = new StringContent(document.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            return (await RequestAsync(form, path, body, childId: lines.Id, key: retryKey)).Status;
+        }
+
+        Assert.Equal(409, await Post(key, "form"));
+        Assert.Equal(409, await Post(key, "child/{childTable}"));
+        Assert.Equal(400, await Post(null));
+        Assert.Equal(400, await Post("weak"));
+        using var oversized = new StringContent(new string(' ', (int)BodyLimits.TransactionBytes + 1), System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(413, (await RequestAsync(form, "submissions", oversized, key: key)).Status);
+        document["publishedRevision"] = "old";
+        Assert.Equal(409, await Post(key));
+        document["publishedRevision"] = form.PublishedRevision;
+        var blocks = document["children"]!.AsObject();
+        blocks["unknown"] = new JsonArray();
+        Assert.Equal(400, await Post(key));
+        blocks.Remove("unknown");
+        var rows = blocks[component.Id]!.AsArray();
+        rows[0]!["OrderId"] = "another";
+        Assert.Equal(400, await Post(key));
+        rows[0]!.AsObject().Remove("OrderId");
+        while (rows.Count < RecordTransactions.MaxOperations) rows.Add(new JsonObject());
+        Assert.Equal(400, await Post(key));
+        Assert.Empty(_db.Records);
+        Assert.Empty(_db.SubmissionReceipts);
+        rows.Clear();
+        rows.Add(new JsonObject { ["Sku"] = "Two" });
+        Assert.Equal(200, await Post(key));
+        await _db.Tables.Where(t => t.Id == lines.Id).ExecuteUpdateAsync(set => set.SetProperty(t => t.CreateRule, "0"), TestContext.Current.CancellationToken);
+        Assert.Equal(403, await Post(key));
+        Assert.Single(_db.SubmissionReceipts);
+    }
+
+    [Fact]
+    public async Task ConcurrentSubmissionsAndRestartReturnOneReceiptAndOnePendingAction()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.GetTempFileName();
+        var connection = $"Data Source={path};Pooling=False";
+        var table = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Orders",
+            Fields =
+            [
+                new() { Id = Ids.NewShortId(12), Name = "Reference", DataType = "text", IsUnique = true },
+                new() { Id = Ids.NewShortId(12), Name = "Document", DataType = "file" }
+            ]
+        };
+        var lines = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "OrderLines",
+            Fields =
+            [
+                new() { Id = Ids.NewShortId(12), Name = "OrderId", DataType = "reference", OptionsJson = $$"""{"tableId":"{{table.Id}}"}""" },
+                new() { Id = Ids.NewShortId(12), Name = "Sku", DataType = "text", IsRequired = true }
+            ]
+        };
+        var form = Form(table.Id, $$"""
+            {"rows":[{"t":"row","cols":[{"items":["Reference","Document"]}]},
+                     {"t":"child_table","id":"orderLines01","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}
+            """);
+        var key = Guid.NewGuid().ToString();
+        async Task<JsonNode?> Send(bool reversed)
+        {
+            await using var db = TestDb.Open(connection);
+            const string children = """{"orderLines01":[{"Sku":"X"},{"Sku":"Y"}]}""";
+            var json = reversed
+                ? $$$"""{"children":{{{children}}},"publishedRevision":"{{{form.PublishedRevision}}}","parent":{"Reference":"A"}}"""
+                : $$$"""{"publishedRevision":"{{{form.PublishedRevision}}}","parent":{"Reference":"A"},"children":{{{children}}}}""";
+            using var content = new MultipartFormDataContent
+            {
+                { new StringContent(json), "document" },
+                { new StringContent("invoice"), "Document", "invoice.txt" }
+            };
+            var result = await RequestAsync(form, "submissions", content, key: key, database: db);
+            Assert.Equal(200, result.Status);
+            return result.Body;
+        }
+        try
+        {
+            await using (var seed = TestDb.Open(connection))
+            {
+                await seed.Database.MigrateAsync(ct);
+                seed.AddRange(table, lines, form, new ActionDef
+                {
+                    Id = Ids.NewShortId(12),
+                    TableId = table.Id,
+                    Name = "Confirm",
+                    StepsJson = """[{"type":"updateRecord","setJson":{"Reference":"'confirmed'"}}]"""
+                });
+                await seed.SaveChangesAsync(ct);
+                await RecordIndexes.SyncAsync(seed, table);
+                await RecordIndexes.SyncAsync(seed, lines);
+                await ActionDefCache.ReloadFromDbAsync(seed, ct);
+            }
+            var replies = await Task.WhenAll(Task.Run(() => Send(false), ct), Task.Run(() => Send(true), ct));
+            Assert.True(JsonNode.DeepEquals(replies[0], replies[1]));
+            var retries = await Task.WhenAll(Task.Run(() => Send(true), ct), Task.Run(() => Send(false), ct));
+            Assert.All(retries, response => Assert.True(JsonNode.DeepEquals(replies[0], response)));
+            await using var reopened = TestDb.Open(connection);
+            Assert.Single(reopened.SubmissionReceipts);
+            var run = Assert.Single(reopened.PendingActionRuns);
+            Assert.Single(reopened.FormAttachments);
+            Assert.Equal(2, await reopened.Records.CountAsync(r => r.TableId == lines.Id, ct));
+            Assert.Equal(Assert.Single(reopened.Records.Where(r => r.TableId == table.Id)).Id, run.RecordId);
+            await using var services = new ServiceCollection().AddHttpClient().BuildServiceProvider();
+            await ActionRunner.RunAsync(reopened, run, services.GetRequiredService<IHttpClientFactory>(), Serilog.Log.Logger, ct);
+            await reopened.SaveChangesAsync(ct);
+            Assert.Equal(ActionRunStatus.Done, run.Status);
+            var updated = await reopened.Records.AsNoTracking().SingleAsync(r => r.TableId == table.Id, ct);
+            Assert.Equal("confirmed", (string?)JsonNode.Parse(updated.JsonData)!["Reference"]);
+            Assert.True(JsonNode.DeepEquals(replies[0], await Send(true)));
+            Assert.Single(reopened.PendingActionRuns);
+        }
+        finally
+        {
+            ActionDefCache.Reload([]);
+            File.Delete(path);
+            await FileStore.CountPrivateAsync(_db, ct);
+        }
+    }
+
+    [Fact]
+    public async Task CancellationAfterParentSaveRollsBackBeforePublishingEvents()
+    {
+        var (header, _) = SeedHeaderAndLines();
+        var form = Form(header.Id, """{"rows":[{"t":"row","cols":[{"items":["Reference"]}]}]}""");
+        _db.FormConfigs.Add(form);
+        _db.SaveChanges();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _db.SavedChanges += (_, _) => cancel.Cancel();
+        var events = RecordEvents.TrySubscribe()!;
+        try
+        {
+            using var body = new StringContent($$$"""{"publishedRevision":"{{{form.PublishedRevision}}}","parent":{"Reference":"A"},"children":{}}""",
+                System.Text.Encoding.UTF8, "application/json");
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                RequestAsync(form, "submissions", body, key: Guid.NewGuid().ToString(), cancellation: cancel.Token));
+            Assert.Empty(_db.Records);
+            Assert.Empty(_db.SubmissionReceipts);
+            Assert.False(events.Reader.TryRead(out _));
+        }
+        finally { RecordEvents.Unsubscribe(events); }
+    }
+
+    [Fact]
+    public async Task PrivateAttachmentRequiresOwnerSessionRowAndFieldAccess()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        UserTokens.Initialize(null);
+        var settings = new AppSettings { PublicAuthEnabled = true };
+        UserTokens.Configure(settings);
+        var owner = new UserAccount { Id = Ids.NewShortId(12), Username = "owner", Role = AccountRoles.User };
+        var other = new UserAccount { Id = Ids.NewShortId(12), Username = "other", Role = AccountRoles.User };
+        _db.AddRange(settings, owner, other);
+        var token = (await UserTokens.IssueAsync(_db, owner, DateTime.UtcNow)).AuthToken;
+        var otherToken = (await UserTokens.IssueAsync(_db, other, DateTime.UtcNow)).AuthToken;
+        var table = Seed("Orders", new FieldDefinition { Id = Ids.NewShortId(12), Name = "Document", DataType = "file" });
+        var form = Form(table.Id, """{"rows":[{"t":"row","cols":[{"items":["Document"]}]}]}""");
+        form.ConfigJson = """{"audience":"authenticated"}""";
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(ct);
+        var key = Guid.NewGuid().ToString();
+        async Task<int> Submit()
+        {
+            using var body = new MultipartFormDataContent
+            {
+                { new StringContent($$$"""{"publishedRevision":"{{{form.PublishedRevision}}}","parent":{},"children":{}}"""), "document" },
+                { new StringContent("private"), "Document", "order.txt" }
+            };
+            return (await RequestAsync(form, "submissions", body, key: key, token: token)).Status;
+        }
+
+        Assert.Equal(200, await Submit());
+        var file = Assert.Single(_db.FormAttachments);
+        Assert.Equal(file.Path, (string?)JsonNode.Parse(Assert.Single(_db.Records).JsonData)!["Document"]);
+        Task<(int Status, JsonNode? Body)> Read(string? bearer) =>
+            RequestAsync(form, "attachments/{attachmentId}", token: bearer, attachment: file.Id);
+
+        Assert.Equal("private", (string?)(await Read(token)).Body);
+        Assert.Equal(404, (await Read(null)).Status);
+        Assert.Equal(404, (await Read(otherToken)).Status);
+        await _db.Fields.ExecuteUpdateAsync(set => set.SetProperty(f => f.ReadRule, "0"), ct);
+        Assert.Equal(404, (await Read(token)).Status);
+        await _db.Fields.ExecuteUpdateAsync(set => set.SetProperty(f => f.ReadRule, ""), ct);
+        await _db.Tables.ExecuteUpdateAsync(set => set.SetProperty(t => t.ReadRule, "0"), ct);
+        Assert.Equal(404, (await Read(token)).Status);
+        await _db.Tables.ExecuteUpdateAsync(set => set.SetProperty(t => t.ReadRule, ""), ct);
+        await UserTokens.RevokeAllAsync(_db, owner.Id);
+        Assert.Equal(404, (await Read(token)).Status);
+        Assert.Equal(404, await Submit());
+        Assert.Single(_db.SubmissionReceipts);
+        await _db.Records.ExecuteDeleteAsync(ct);
+        Assert.Empty(_db.FormAttachments);
+        await FileStore.CountPrivateAsync(_db, ct);
     }
 
     [Theory]
@@ -386,7 +726,9 @@ public class FormEndpointsTests : IDisposable
         customers.ReadRule = "_USER_.id IS NOT NULL";
         var orders = Seed("Orders", new FieldDefinition
         {
-            Id = Ids.NewShortId(12), Name = "Customer", DataType = "reference",
+            Id = Ids.NewShortId(12),
+            Name = "Customer",
+            DataType = "reference",
             OptionsJson = $$"""{"tableId":"{{customers.Id}}"}"""
         });
         var form = Form(orders.Id, """{"rows":[{"t":"row","cols":[{"items":["Customer"]}]}]}""");

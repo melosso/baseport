@@ -49,6 +49,32 @@ public class BaseportClientTests
     private static string TokenResponse(string authToken, string refreshToken, long expiresAt) =>
         $$"""{"auth_token":"{{authToken}}","refresh_token":"{{refreshToken}}","expires_at":{{expiresAt}}}""";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FormSubmissionPreservesFieldNamesAndRetryIdentity(bool multipart)
+    {
+        var (client, handler) = Build();
+        client.UseApiToken("service-token");
+        handler.Reply(HttpStatusCode.OK, """{"success":true,"recordId":"order","receiptId":"receipt","publishedRevision":"revision"}""");
+        var key = Guid.NewGuid();
+        var session = Guid.NewGuid();
+        var receipt = await client.SubmitFormAsync("orders", "revision", new { Reference = "A" },
+            new Dictionary<string, IReadOnlyList<object>> { ["lines"] = [new { Sku = "X" }] }, key, session,
+            multipart ? [new FormUpload("Document", "invoice.txt", "invoice"u8.ToArray())] : null, TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("/api/forms/orders/submissions", request.RequestUri!.AbsolutePath);
+        Assert.Null(request.Headers.Authorization);
+        Assert.Equal(key.ToString(), Assert.Single(request.Headers.GetValues("Idempotency-Key")));
+        Assert.Equal(session.ToString(), Assert.Single(request.Headers.GetValues("X-Form-Session")));
+        var body = Assert.Single(handler.Bodies);
+        Assert.Contains("""parent":{"Reference":"A"}""", body);
+        Assert.Contains("""children":{"lines":[{"Sku":"X"}]}""", body);
+        Assert.Equal(multipart, body.Contains("invoice.txt", StringComparison.Ordinal));
+        Assert.Equal("receipt", receipt.ReceiptId);
+    }
+
     [Fact]
     public async Task SignInAdoptsTokens()
     {

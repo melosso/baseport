@@ -1,92 +1,225 @@
-<!DOCTYPE html>
-<html lang='en'>
-<head>
-    <meta charset='UTF-8'>
-    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-    <meta name='color-scheme' content='light dark'>
-    <script src='/js/theme-init.js'></script>
-    <style>
-        * {
-            -webkit-user-select: none;
-            -moz-user-select: none;
-            -ms-user-select: none;
-            user-select: none;
-        }
-    </style>
-    <title>Baseport</title>
-    <link rel='apple-touch-icon' href='/favicon.png'>
-    <link rel='icon' type='image/svg+xml' href='/favicon.svg'>
-    <link rel='stylesheet' href='/ui.css'>
-    <link rel='stylesheet' href='/vendor/codemirror-bundle.css'>
-    <link rel='stylesheet' href='/app.css'>
-</head>
-<body>
-    <dialog id='navDrawer' aria-label='Navigation'>
-        <div class='sidebar-brand'>
-            <button type='button' class='topbar-btn' id='drawerSwitch' data-click='switchNavDrawer'></button>
-            <strong id='drawerTitle'></strong>
-            <button type='button' class='topbar-btn' data-click='closeNavDrawer' aria-label='Close navigation'>
-                <svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M6 18 18 6'/></svg>
-            </button>
-        </div>
-    </dialog>
-    <div class='shell' id='appShell' hidden>
-        <aside class='sidebar' id='sidebar'>
-            <div class='sidebar-brand'>
-                <img src='/favicon.svg' width='28' height='28' alt=''>
-                <span class='brand-name'>Baseport</span>
-            </div>
-
-            <nav class='side-nav' id='sectionNav' aria-label='Main'></nav>
-
-            <div class='sidebar-footer'>
-                <button type='button' class='account-trigger' data-click='toggleAccountMenu' data-args='["$event"]' title='Account' aria-label='Account menu' aria-controls='accountMenu' aria-expanded='false'>
-                    <span class='avatar' id='sidebarAvatar'>A</span>
-                    <span class='account-meta'>
-                        <span class='account-name' id='sidebarAccountName'></span>
-                        <span class='account-version'>v<!--__VERSION__--></span>
-                    </span>
-                    <svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m8 9 4-4 4 4m-8 6 4 4 4-4'/></svg>
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light dark" />
+        <script src="/js/theme-init.js"></script>
+        <style>
+            * {
+                -webkit-user-select: none;
+                -moz-user-select: none;
+                -ms-user-select: none;
+                user-select: none;
+            }
+        </style>
+        <title>Baseport</title>
+        <link rel="apple-touch-icon" href="/favicon.png" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="stylesheet" href="/ui.css" />
+        <link rel="stylesheet" href="/vendor/codemirror-bundle.css" />
+        <link rel="stylesheet" href="/app.css" />
+    </head>
+    <body>
+        <dialog id="navDrawer" aria-label="Navigation">
+            <div class="sidebar-brand">
+                <button type="button" class="topbar-btn" id="drawerSwitch" data-click="switchNavDrawer"></button>
+                <strong id="drawerTitle"></strong>
+                <button type="button" class="topbar-btn" data-click="closeNavDrawer" aria-label="Close navigation">
+                    <svg
+                        width="18"
+                        height="18"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M6 6l12 12M6 18 18 6" />
+                    </svg>
                 </button>
-                <div class='account-menu hidden' id='accountMenu' role='menu' aria-label='Account'>
-                    <div class='account-menu-head'>
-                        <strong id='accountMenuName'></strong>
-                        <span id='accountMenuEmail'></span>
-                    </div>
-                    <div class='account-menu-sep' role='separator'></div>
-                    <div class='account-menu-nest'>
-                        <button type='button' role='menuitem' id='appearanceTrigger' aria-haspopup='menu' aria-expanded='false' data-click='toggleAppearance' data-args='["$event"]'>
-                            Appearance
-                            <svg class='account-menu-chevron' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m9 18 6-6-6-6'/></svg>
-                        </button>
-                        <div class='account-submenu hidden' id='appearanceMenu' role='menu' aria-label='Appearance'>
-                            <button type='button' role='menuitemradio' data-appearance='light' data-click='chooseAppearance' data-args='["light", "$event"]'>Light</button>
-                            <button type='button' role='menuitemradio' data-appearance='dark' data-click='chooseAppearance' data-args='["dark", "$event"]'>Dark</button>
-                            <button type='button' role='menuitemradio' data-appearance='system' data-click='chooseAppearance' data-args='["system", "$event"]'>System</button>
+            </div>
+        </dialog>
+        <div class="shell" id="appShell" hidden>
+            <aside class="sidebar" id="sidebar">
+                <div class="sidebar-brand">
+                    <img src="/favicon.svg" width="28" height="28" alt="" />
+                    <span class="brand-name">Baseport</span>
+                </div>
+
+                <nav class="side-nav" id="sectionNav" aria-label="Main"></nav>
+
+                <div class="sidebar-footer">
+                    <button
+                        type="button"
+                        class="account-trigger"
+                        data-click="toggleAccountMenu"
+                        data-args='["$event"]'
+                        title="Account"
+                        aria-label="Account menu"
+                        aria-controls="accountMenu"
+                        aria-expanded="false"
+                    >
+                        <span class="avatar" id="sidebarAvatar">A</span>
+                        <span class="account-meta">
+                            <span class="account-name" id="sidebarAccountName"></span>
+                            <span class="account-version">v<!--__VERSION__--></span>
+                        </span>
+                        <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.75"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="m8 9 4-4 4 4m-8 6 4 4 4-4" />
+                        </svg>
+                    </button>
+                    <div class="account-menu hidden" id="accountMenu" role="menu" aria-label="Account">
+                        <div class="account-menu-head">
+                            <strong id="accountMenuName"></strong>
+                            <span id="accountMenuEmail"></span>
                         </div>
+                        <div class="account-menu-sep" role="separator"></div>
+                        <div class="account-menu-nest">
+                            <button
+                                type="button"
+                                role="menuitem"
+                                id="appearanceTrigger"
+                                aria-haspopup="menu"
+                                aria-expanded="false"
+                                data-click="toggleAppearance"
+                                data-args='["$event"]'
+                            >
+                                Appearance
+                                <svg
+                                    class="account-menu-chevron"
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    aria-hidden="true"
+                                >
+                                    <path d="m9 18 6-6-6-6" />
+                                </svg>
+                            </button>
+                            <div class="account-submenu hidden" id="appearanceMenu" role="menu" aria-label="Appearance">
+                                <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    data-appearance="light"
+                                    data-click="chooseAppearance"
+                                    data-args='["light", "$event"]'
+                                >
+                                    Light
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    data-appearance="dark"
+                                    data-click="chooseAppearance"
+                                    data-args='["dark", "$event"]'
+                                >
+                                    Dark
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    data-appearance="system"
+                                    data-click="chooseAppearance"
+                                    data-args='["system", "$event"]'
+                                >
+                                    System
+                                </button>
+                            </div>
+                        </div>
+                        <button type="button" role="menuitem" data-click="openTwoFactor">Two-factor</button>
+                        <div class="account-menu-sep" role="separator"></div>
+                        <button type="button" role="menuitem" data-click="signOut">Sign out</button>
                     </div>
-                    <button type='button' role='menuitem' data-click='openTwoFactor'>Two-factor</button>
-                    <div class='account-menu-sep' role='separator'></div>
-                    <button type='button' role='menuitem' data-click='signOut'>Sign out</button>
                 </div>
-            </div>
-        </aside>
+            </aside>
 
-        <div class='workspace'>
-            <header class='topbar'>
-                <button type='button' class='topbar-trigger' data-click='toggleSidebar' aria-controls='sidebar' aria-expanded='true' aria-label='Collapse sidebar'>
-                    <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><rect x='3' y='4' width='18' height='16' rx='2'/><path d='M9 4v16'/></svg>
-                </button>
-                <nav class='breadcrumb' id='breadcrumb' aria-label='Breadcrumb'></nav>
-                <div class='topbar-actions'>
-                    <button type='button' class='topbar-btn' data-click='openDocs' title='API reference' aria-label='API reference'>
-                        <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z'/><path d='M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z'/></svg>
+            <div class="workspace">
+                <header class="topbar">
+                    <button
+                        type="button"
+                        class="topbar-trigger"
+                        data-click="toggleSidebar"
+                        aria-controls="sidebar"
+                        aria-expanded="true"
+                        aria-label="Collapse sidebar"
+                    >
+                        <svg
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            viewBox="0 0 24 24"
+                            width="20"
+                            height="20"
+                        >
+                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                            <path d="M9 4v16" />
+                        </svg>
                     </button>
-                    <button type='button' class='topbar-btn' data-click='toggleTheme' title='Toggle theme' aria-label='Toggle theme'>
-                        <svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='20' height='20'><path d='M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7'/></svg>
-                    </button>
-                </div>
-            </header>
-            <main class='main'>
-                <nav class='subbar' id='subbar'></nav>
-                <div class='main-content'>
+                    <nav class="breadcrumb" id="breadcrumb" aria-label="Breadcrumb"></nav>
+                    <div class="topbar-actions">
+                        <button
+                            type="button"
+                            class="topbar-btn"
+                            data-click="openDocs"
+                            title="API reference"
+                            aria-label="API reference"
+                        >
+                            <svg
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                            >
+                                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                            </svg>
+                        </button>
+                        <button
+                            type="button"
+                            class="topbar-btn"
+                            data-click="toggleTheme"
+                            title="Toggle theme"
+                            aria-label="Toggle theme"
+                        >
+                            <svg
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                viewBox="0 0 24 24"
+                                width="20"
+                                height="20"
+                            >
+                                <path
+                                    d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7"
+                                />
+                            </svg>
+                        </button>
+                    </div>
+                </header>
+                <main class="main">
+                    <nav class="subbar" id="subbar"></nav>
+                    <div class="main-content">

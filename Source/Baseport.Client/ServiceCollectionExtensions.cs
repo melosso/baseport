@@ -34,7 +34,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddHttpClient(HttpClientName, http => http.BaseAddress = new Uri(options.BaseUrl));
 
-        services.AddSingleton<IBaseportClient>(provider =>
+        services.AddSingleton<BaseportClient>(provider =>
         {
             var http = provider.GetRequiredService<IHttpClientFactory>().CreateClient(HttpClientName);
             var client = new BaseportClient(options.BaseUrl, http);
@@ -42,6 +42,7 @@ public static class ServiceCollectionExtensions
             return client;
         });
 
+        services.AddSingleton<IBaseportClient>(provider => provider.GetRequiredService<BaseportClient>());
         return services;
     }
 }
