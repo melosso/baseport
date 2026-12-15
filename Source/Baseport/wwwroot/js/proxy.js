@@ -179,5 +179,5 @@ async function createProxy() {
     }
     closeSheet();
     await loadTables();
-    selectTable(data);
+    navigate(`/tables/${data.id}`);
 }

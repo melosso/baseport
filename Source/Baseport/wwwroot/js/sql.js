@@ -53,9 +53,19 @@ async function initSqlEditor() {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === ' ' || e.key === '.')
             cm.showHint({
-                completeSingle: false
+                completeSingle: false,
+                tables: sqlHintTables()
             });
     });
+}
+
+function sqlHintTables() {
+    return Object.fromEntries(
+        currentTables.map((t) => [
+            t.name,
+            ['id', 'created_at', 'updated_at', ...(t.fields || []).filter((f) => f.dataType !== 'password').map((f) => f.name)]
+        ])
+    );
 }
 
 function renderQueryBreadcrumb() {

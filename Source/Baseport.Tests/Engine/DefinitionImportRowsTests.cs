@@ -239,6 +239,92 @@ public class DefinitionImportRowsTests : IDisposable
         Assert.Equal(rows.Count, prepared.Count);
     }
 
+    [Theory]
+    [InlineData("""{"catalog":{"name":"Store","products":[{"id":"P1","tags":["a"]},{"id":"P2"}]}}""")]
+    [InlineData("""{"version":1,"catalog":{"products":[{"id":"P1"},{"id":"P2"}]}}""")]
+    [InlineData("""{"products":{"P1":{"name":"a"},"P2":{"name":"b"}}}""")]
+    [InlineData("""[["id","name"],["P1","a"],["P2","b"]]""")]
+    [InlineData("""// export\n[{"id":"P1"},{"id":"P2"},]""")]
+    [InlineData("""{"id":"P1"}""" + "\n" + """{"id":"P2"}""" + "\n")]
+    public void JsonFindsNestedCollection(string json)
+    {
+        var (rows, error) = DefinitionImport.Parse(Encoding.UTF8.GetBytes(json.Replace("\\n", "\n")), "catalog.json");
+
+        Assert.Null(error);
+        Assert.Equal(["P1", "P2"], rows.Select(r => (string)r["id"]!));
+    }
+
+    [Fact]
+    public async Task InnerArraysMapToMemberSchemas()
+    {
+        var json = """
+        {"catalog":{"products":[
+          {"id":"P1","tags":["a","b"],"dims":{"w":1,"h":2},"variants":[{"sku":"A","stock":1},{"sku":"B","stock":2,"color":"Black"}],
+           "deep":{"a":{"b":{"c":{"d":1}}}}},
+          {"id":"P2","tags":[],"dims":{"w":3,"h":4},"variants":[{"sku":"C","stock":0}],"deep":{"a":{"b":{"c":{"d":2}}}}}]}}
+        """;
+        var rows = DefinitionImport.Parse(Encoding.UTF8.GetBytes(json), "catalog.json").Rows;
+        var fields = DefinitionImport.ToFields(DefinitionImport.InferFields(rows));
+
+        var variants = FieldValidation.NestedFields(fields.Single(f => f.Name == "variants").OptionsJson);
+        Assert.Equal(["sku", "stock", "color"], variants.Select(m => m.Name));
+        Assert.Equal("number", variants.Single(m => m.Name == "stock").DataType);
+        Assert.False(variants.Single(m => m.Name == "color").IsRequired);
+        Assert.Equal(["w", "h"], FieldValidation.NestedFields(fields.Single(f => f.Name == "dims").OptionsJson).Select(m => m.Name));
+        Assert.Empty(FieldValidation.NestedFields(fields.Single(f => f.Name == "tags").OptionsJson));
+
+        var names = fields.Select(f => f.Name).ToList();
+        foreach (var f in fields)
+            Assert.Empty(FieldValidation.ValidateFieldDefinition(f, [], names, _ => true));
+
+        var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Catalog" };
+        foreach (var f in fields)
+        {
+            f.Id = Ids.NewShortId(12);
+            f.TableId = table.Id;
+            table.Fields.Add(f);
+        }
+        _db.Tables.Add(table);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var (prepared, errors) = await DefinitionImport.PrepareRowsAsync(_db, table, table.Fields.ToList(), rows);
+        Assert.Empty(errors);
+        Assert.Equal(2, prepared.Count);
+    }
+
+    [Fact]
+    public void InnerObjectsWithUnsafeKeysStayFreeForm()
+    {
+        var rows = DefinitionImport.Parse(Encoding.UTF8.GetBytes("""[{"meta":{"unit-price":1}},{"meta":{"unit-price":2}}]"""), "x.json").Rows;
+        var meta = DefinitionImport.ToFields(DefinitionImport.InferFields(rows)).Single();
+
+        Assert.Equal("json", meta.DataType);
+        Assert.Empty(FieldValidation.NestedFields(meta.OptionsJson));
+    }
+
+    [Fact]
+    public void CsvReadsWindowsAndUtf16Exports()
+    {
+        var ansi = CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetBytes("name;price\nCafé;€ 5\n");
+        var utf16 = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("name\tprice\nCafé\t€ 5\n")).ToArray();
+
+        foreach (var bytes in new[] { ansi, utf16 })
+        {
+            var row = Assert.Single(DefinitionImport.Parse(bytes, "x.csv").Rows);
+            Assert.Equal("Café", (string)row["name"]!);
+            Assert.Equal("€ 5", (string)row["price"]!);
+        }
+    }
+
+    [Fact]
+    public void JsonTopLevelArrayIsNotReplacedByInnerArray()
+    {
+        var json = """[{"id":"O1","lines":[{"sku":"a"},{"sku":"b"}]}]""";
+        var rows = DefinitionImport.Parse(Encoding.UTF8.GetBytes(json), "orders.json").Rows;
+
+        Assert.Equal("O1", (string)Assert.Single(rows)["id"]!);
+    }
+
     [Fact]
     public void BooleanNeverRequired()
     {

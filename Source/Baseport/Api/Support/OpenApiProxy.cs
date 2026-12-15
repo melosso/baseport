@@ -9,7 +9,7 @@ public static class OpenApiProxy
 {
     public sealed record OpInfo(string Path, string Method, string Summary, string OperationId, IReadOnlyList<PathParam> PathParams, IReadOnlyList<FieldProp> Props, IReadOnlyList<string> QueryParams);
     public sealed record PathParam(string Name, bool Required, string Type, string? EnumValue, string Default);
-    public sealed record FieldProp(string Name, string Type, string Format, IReadOnlyList<string> EnumValues, bool Required);
+    public sealed record FieldProp(string Name, string Type, string Format, IReadOnlyList<string> EnumValues, bool Required, IReadOnlyList<FieldProp>? Members = null);
 
     private static string BaseUrl(string specUrl, string? specJson)
     {
