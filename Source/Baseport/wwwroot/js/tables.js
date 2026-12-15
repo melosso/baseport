@@ -70,10 +70,11 @@ function paintTableName(table) {
     document.getElementById('recordsTableName').innerText = name;
     document.getElementById('detailTableName').innerText = name;
     document.getElementById('settingsTableName').innerText = name;
-    const safe = ui.escape(name);
-    document.getElementById('page-sub').innerHTML = table.isProxy
-        ? `Building <strong>${safe}</strong>, a proxy to <code>${ui.escape((table.proxyMethod || 'POST') + ' ' + (table.proxyUrl || ''))}</code>.`
-        : `Building <strong>${safe}</strong>, configure fields, tune API exposure, and inspect submissions.`;
+    const info = document.getElementById('page-sub');
+    info.textContent = table.isProxy
+        ? `${table.proxyMethod || 'POST'} ${table.proxyUrl || ''}`
+        : table.description || '';
+    info.hidden = !info.textContent;
 }
 
 function tableSettingsPayload() {
@@ -442,7 +443,7 @@ function renderFields(fields) {
         tr.innerHTML = `<td class="drag-cell" title="Drag to reorder, or Alt+Arrow" aria-hidden="true">⋮⋮</td>
                     <td>
                         <strong>${escapeHtml(f.name)}</strong>
-                        ${f.label ? `<div class="muted">${escapeHtml(f.label)}</div>` : `<div class="muted" style="opacity: .7;">${escapeHtml(f.name)}</div>`}
+                        ${f.label && f.label !== f.name ? `<div class="muted">${escapeHtml(f.label)}</div>` : ''}
                     </td>
                     <td>${fieldBadges(f)}</td>
                     <td class="field-config">
@@ -450,8 +451,8 @@ function renderFields(fields) {
                         ${extras ? `<div class="muted">${escapeHtml(extras)}</div>` : ''}
                     </td>
                     <td><div class="field-row-actions">
-                        <button class="icon-btn" title="Edit" data-click="openFieldEditor" data-args="${escapeHtml(JSON.stringify([key]))}">${pencilIcon}</button>
-                        <button class="icon-btn danger" title="Delete" data-click="deleteField" data-args="${escapeHtml(JSON.stringify([key]))}">${trashIcon}</button>
+                        <button class="icon-btn" title="Edit" aria-label="Edit ${escapeHtml(f.name)}" data-click="openFieldEditor" data-args="${escapeHtml(JSON.stringify([key]))}">${pencilIcon}</button>
+                        <button class="icon-btn danger" title="Delete" aria-label="Delete ${escapeHtml(f.name)}" data-click="deleteField" data-args="${escapeHtml(JSON.stringify([key]))}">${trashIcon}</button>
                     </div></td>`;
         wireFieldDrag(tr);
         tbody.appendChild(tr);
@@ -754,7 +755,7 @@ function openFieldEditor(fieldId) {
     const wrap = document.createElement('div');
 
     wrap.appendChild(fieldInputRow('Field name', 'feName', f.name, 'e.g. UnitPrice'));
-    wrap.appendChild(fieldInputRow('Label (shown externally)', 'feLabel', f.label, 'Unit price'));
+    wrap.appendChild(fieldInputRow('Display label', 'feLabel', f.label, 'Unit price'));
     wrap.appendChild(fieldInputRow('Help text', 'feHelp', f.helpText, 'Excluding VAT'));
 
     const typeRow = ui.combobox('Data type', {
@@ -881,28 +882,13 @@ function openFieldEditor(fieldId) {
     valPanel.className = 'fe-validation';
     wrap.appendChild(valPanel);
 
-    const validateBtn = document.createElement('button');
-    validateBtn.type = 'button';
-    validateBtn.className = 'btn btn-outline';
-    validateBtn.innerText = 'Validate';
-    validateBtn.onclick = () => validateFieldEditor();
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'btn btn-outline';
-    cancelBtn.innerText = 'Cancel';
-    cancelBtn.onclick = () => closeSheet();
-
-    const saveBtn = document.createElement('button');
-    saveBtn.className = 'btn';
-    saveBtn.innerText = 'Save';
-    saveBtn.title =
-        'Updates this field in the draft below. Nothing reaches the server until you click Save on the table page.';
-    saveBtn.onclick = () => saveFieldChanges();
-    const actions = document.createElement('div');
-    actions.className = 'form-actions';
-    actions.appendChild(validateBtn);
-    actions.appendChild(cancelBtn);
-    actions.appendChild(saveBtn);
+    const actions = ui.el('div', 'form-actions');
+    actions.append(
+        ui.button('Validate', validateFieldEditor, { variant: 'btn-outline' }),
+        ui.el('span', 'form-actions-spacer'),
+        ui.button('Cancel', closeSheet, { variant: 'btn-outline' }),
+        ui.button('Apply to draft', saveFieldChanges, { title: 'Save fields on the table to commit this change.' })
+    );
 
     openSheet('Edit field · ' + f.name, wrap, actions);
     syncFeConfig();
@@ -1564,11 +1550,25 @@ function toggleDropdown(e, button) {
     if (!menu) return;
     const opening = menu.classList.contains('hidden');
     closeDropdown();
-    if (opening) menu.classList.remove('hidden');
+    if (opening) {
+        menu.classList.remove('hidden');
+        button.setAttribute('aria-expanded', 'true');
+        menu.querySelector('button')?.focus();
+    }
 }
 
 function closeDropdown() {
-    document.querySelectorAll('.dropdown-menu').forEach((m) => m.classList.add('hidden'));
+    document.querySelectorAll('.dropdown-menu:not(.hidden)').forEach((menu) => {
+        menu.classList.add('hidden');
+        menu.previousElementSibling.setAttribute('aria-expanded', 'false');
+    });
 }
 
 document.addEventListener('click', closeDropdown);
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = document.querySelector('.dropdown-menu:not(.hidden)');
+    if (!menu) return;
+    closeDropdown();
+    menu.previousElementSibling.focus();
+});

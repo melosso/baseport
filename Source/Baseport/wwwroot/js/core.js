@@ -52,7 +52,11 @@ function initSortableHeaders(headRowId, listKey, defaultKey, onChange) {
         if (!th.dataset.baseLabel) th.dataset.baseLabel = th.textContent;
         const active = th.dataset.sort === state.key;
         th.classList.toggle('sort-active', active);
-        th.textContent = th.dataset.baseLabel + (active ? (state.dir === 'desc' ? ' ▼' : ' ▲') : '');
+        if (active) th.setAttribute('aria-sort', state.dir === 'desc' ? 'descending' : 'ascending');
+        else th.removeAttribute('aria-sort');
+        if (!th.querySelector('button')) {
+            th.replaceChildren(ui.button(th.dataset.baseLabel, null, { variant: 'btn-ghost', size: 'btn-sm' }));
+        }
         th.onclick = () => {
             const key = th.dataset.sort;
             const dir = state.key === key && state.dir === 'asc' ? 'desc' : 'asc';
@@ -117,12 +121,6 @@ function updateSaveButtons() {
     if (tb) tb.disabled = !tableDirty;
 }
 
-function greet(username) {
-    const h = new Date().getHours();
-    const g = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-    document.getElementById('greeting').innerText = `${g}, ${username || 'builder'}`;
-}
-
 function setView(v) {
     if (!currentTablePublicId) return;
     navigate(v === 'records' ? `/tables/${currentTablePublicId}/records` : `/tables/${currentTablePublicId}`);
@@ -133,7 +131,11 @@ function applyView(v) {
     document.getElementById('recordsView').classList.toggle('hidden', v !== 'records');
     document
         .querySelectorAll('#viewToggle .seg-btn')
-        .forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+        .forEach((b) => {
+            const active = b.dataset.view === v;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-pressed', String(active));
+        });
     if (v === 'records') loadRecords();
 }
 
@@ -310,6 +312,7 @@ function reloadTables() {
 }
 
 async function render() {
+    closeNavDrawer();
     const route = parseRoute();
     currentSection = route.section;
 
@@ -342,35 +345,18 @@ function clearTableSelection() {
     currentTableProxyUrl = '';
 }
 
-let summaryStats = {};
-
 async function loadTables() {
-    const res = await fetch('/api/_admin/tables');
-    const tables = await res.json();
+    const tables = await ui.send('/api/_admin/tables', { failure: 'Could not load tables.' });
+    if (!tables) return;
     currentTables = tables;
     renderSidebar(currentSection);
-    summaryStats = await fetch('/api/_admin/settings')
-        .then((r) => r.json())
-        .catch(() => ({}));
     updateSummary(currentTables);
 }
 
 function updateSummary(tables) {
-    const el = document.getElementById('tablesSummary');
-    if (!el) return;
-    const records = tables.reduce((n, t) => n + (t.recordCount || 0), 0);
-    const size = (bytes) => (bytes != null ? fmtSize(bytes) : 'n/a');
-    el.innerHTML = [
-        ['Records', records.toLocaleString()],
-        ['Database size', size(summaryStats.dbSizeBytes)],
-        ['Index size', size(summaryStats.estimatedIndexBytes)],
-        ['Users enabled', (summaryStats.usersEnabled ?? 0).toLocaleString()]
-    ]
-        .map(
-            ([label, value]) =>
-                `<div class="summary-card"><div class="summary-value">${value}</div><div class="summary-label">${label}</div></div>`
-        )
-        .join('');
+    const records = tables.reduce((n, table) => n + (table.recordCount || 0), 0);
+    const count = (n, label) => `${n.toLocaleString()} ${label}${n === 1 ? '' : 's'}`;
+    document.getElementById('tablesSummary').textContent = `${count(tables.length, 'table')} · ${count(records, 'record')}`;
 }
 
 async function newTable() {

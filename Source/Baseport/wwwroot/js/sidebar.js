@@ -1,9 +1,9 @@
 const SECTION_ICONS = {
-    tables: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='3' y='3' width='16' height='16' rx='2'/><path d='M3 9h18M9 21V9'/></svg>",
+    tables: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='3' y='3' width='18' height='18' rx='2'/><path d='M3 9h18M9 21V9'/></svg>",
     forms: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='4' y='3' width='16' height='18' rx='2'/><path d='M8 8h8M8 12h8M8 16h4'/></svg>",
     actions:
         "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M13 2 3 14h8l-1 8 10-12h-8z'/></svg>",
-    sql: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M17 3a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 1 0 0-5.6M3 21l9-9M12.2 6.3 11 5l-3.5 3.5 1.2 1.2z'/><path d='M5 3l1.5 1.5M5 3 3.5 4.5M12.8 17.3 14 18.6l3.5-3.5-1.2-1.2zM14.5 12.5h2M17 21l-1.5-1.5M17 21l1.5-1.5'/></svg>",
+    sql: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='m6 9 3 3-3 3m6 0h5'/></svg>",
     schema: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><circle cx='12' cy='5' r='2'/><circle cx='5' cy='19' r='2'/><circle cx='19' cy='19' r='2'/><path d='M12 7v6M5 17l2.5-4M19 17l-2.5-4M12 13l-4.5 4M12 13l4.5 4'/></svg>",
     auth: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85'/></svg>",
     logs: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='m4 16 6-7 5 5 5-6'/><path d='M15 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0M9 9a1 1 0 1 0 2 0 1 1 0 1 0-2 0M3 16a1 1 0 1 0 2 0 1 1 0 1 0-2 0M19 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0'/></svg>",
@@ -26,7 +26,7 @@ const SECTION_GROUPS = [
             ['tables', 'Tables'],
             ['forms', 'Forms'],
             ['actions', 'Actions'],
-            ['sql', 'Query']
+            ['sql', 'SQL']
         ]
     ],
     [
@@ -68,10 +68,6 @@ function writeNavStore(key, value) {
     try {
         localStorage.setItem(key, JSON.stringify(value));
     } catch (e) {}
-}
-
-function prefersReducedMotion() {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function byName(a, b) {
@@ -232,6 +228,7 @@ function sectionItems(section) {
 
 function renderSidebar(section) {
     const current = section || currentSection;
+    if (sortMenuSection !== current) sortMenuSection = null;
     renderSectionNav(current);
     renderSubbar(current);
 }
@@ -258,6 +255,7 @@ function sectionButton(section, label, objects, active) {
         title: label
     });
     b.dataset.section = section;
+    b.setAttribute('aria-label', label);
     if (active) {
         b.classList.add('active');
         b.setAttribute('aria-current', 'page');
@@ -274,7 +272,10 @@ function sectionButton(section, label, objects, active) {
                 textContent: String(objects.length)
             })
         );
-    b.onclick = () => goSection(section);
+    b.onclick = () => {
+        closeNavDrawer();
+        goSection(section);
+    };
     return b;
 }
 
@@ -351,7 +352,10 @@ function sidebarItem(item) {
                 textContent: item.badge
             })
         );
-    if (item.onSelect) b.onclick = item.onSelect;
+    b.onclick = () => {
+        closeNavDrawer();
+        item.onSelect();
+    };
     return b;
 }
 
@@ -361,12 +365,13 @@ function filterBar(section, group, objects) {
     const input = ui.el('input', 'input input-sm', {
         type: 'search',
         value: subbarFilters[section] || '',
-        placeholder: 'Filter…'
+        placeholder: `Filter ${group.toLowerCase()}…`
     });
     input.setAttribute('aria-label', `Filter ${group.toLowerCase()}`);
     input.oninput = () => setFilter(section, input.value);
     input.onkeydown = (ev) => {
         if (ev.key !== 'Escape' || !input.value) return;
+        ev.preventDefault();
         ev.stopPropagation();
         setFilter(section, '');
     };
@@ -397,6 +402,7 @@ function filterBar(section, group, objects) {
         ev.stopPropagation();
         sortMenuSection = open ? null : section;
         renderSubbar(section);
+        document.querySelector(open ? '.nav-sort' : '.nav-sort-option.checked')?.focus();
     };
     wrap.append(sort);
     return wrap;
@@ -420,6 +426,7 @@ function sortMenu(section, objects) {
             writeNavStore('baseport.nav.sort', navSort);
             sortMenuSection = null;
             renderSubbar(section);
+            document.querySelector('.nav-sort')?.focus();
         };
         menu.append(b);
     });
@@ -523,36 +530,37 @@ function sectionLabel(section) {
     return s ? s[1] : section;
 }
 
+function dockSectionList(route, wide) {
+    return wide && (route.section === 'sql' || !!route.id);
+}
+
 function renderBreadcrumb(route) {
     const el = document.getElementById('breadcrumb');
-    if (!el) return;
-    const crumbs = [sectionLabel(route.section)];
-    if (route.section === 'tables' && route.id) {
-        const t = currentTables.find((t) => t.id === route.id);
-        crumbs.push(t ? t.name : 'Table');
-    } else if (route.section === 'forms' && route.id === 'new') {
-        crumbs.push('New form');
-    } else if (route.section === 'forms' && route.id) {
-        const f = (typeof formsAll === 'undefined' ? [] : formsAll).find((f) => f.id === route.id);
-        crumbs.push(f ? f.title || 'Untitled form' : 'Form');
-    } else if (route.section === 'sql' && route.id) {
-        const q = savedQueries.find((q) => q.id === route.id);
-        crumbs.push(q ? q.name : 'Query');
-    } else if (route.section === 'settings') {
-        const page = SIDEBARS.settings.items().find((p) => p.active);
-        crumbs.push(page ? page.label : 'Host');
+    const bar = document.getElementById('subbar');
+    const label = sectionLabel(route.section);
+    const group = SIDEBARS[route.section].group || label;
+    const docked = dockSectionList(route, window.matchMedia('(min-width: 70rem)').matches);
+    if (!document.getElementById('navDrawer').open) bar.hidden = !docked;
+    bar.setAttribute('aria-label', group);
+
+    const browse = !docked && bar.childElementCount > 0;
+    const section = ui.el(browse ? 'button' : 'span', 'crumb', { textContent: label });
+    if (browse) {
+        section.type = 'button';
+        section.setAttribute('aria-haspopup', 'dialog');
+        section.setAttribute('aria-label', `Browse ${group.toLowerCase()}`);
+        section.onclick = () => openNavDrawer(true);
     }
-    el.innerHTML = crumbs.map((c) => `<span class='crumb'>${ui.escape(c)}</span>`).join('');
+    el.replaceChildren(section);
+    if (!route.id) return;
+    let name = sectionItems(route.section).find((item) => item.id === route.id)?.label;
+    if (route.id === 'new' && route.section === 'forms') name = 'New form';
+    if (route.id === 'new' && route.section === 'actions') name = 'New action';
+    if (name) el.append(ui.el('span', 'crumb', { textContent: name }));
 }
 
 function isNarrowViewport() {
-    return window.matchMedia('(max-width: 768px)').matches;
-}
-
-function setNavExpanded(open) {
-    document
-        .querySelectorAll('.brand-trigger, .topbar-trigger')
-        .forEach((el) => el.setAttribute('aria-expanded', String(open)));
+    return window.matchMedia('(max-width: 48rem)').matches;
 }
 
 function openDocs() {
@@ -560,35 +568,93 @@ function openDocs() {
 }
 
 function toggleSidebar() {
-    const shell = document.getElementById('appShell');
-    if (!shell) return;
     if (isNarrowViewport()) {
-        setNavExpanded(shell.classList.toggle('nav-open'));
+        openNavDrawer(false);
         return;
     }
-    const collapsed = shell.classList.toggle('sidebar-collapsed');
+    const collapsed = document.getElementById('appShell').classList.toggle('sidebar-collapsed');
     try {
         localStorage.setItem('baseport.sidebar', collapsed ? '1' : '0');
     } catch (e) {}
-    setNavExpanded(!collapsed);
+    updateSidebarToggle();
+}
+
+function updateSidebarToggle() {
+    const trigger = document.querySelector('.topbar-trigger');
+    const mobile = isNarrowViewport();
+    const expanded = mobile
+        ? document.getElementById('navDrawer').open
+        : !document.getElementById('appShell').classList.contains('sidebar-collapsed');
+    trigger.title = mobile ? 'Open navigation' : expanded ? 'Collapse sidebar' : 'Expand sidebar';
+    trigger.setAttribute('aria-label', trigger.title);
+    trigger.setAttribute('aria-expanded', String(expanded));
+    trigger.setAttribute('aria-controls', mobile ? 'navDrawer' : 'sidebar');
+}
+
+function openNavDrawer(items) {
+    const drawer = document.getElementById('navDrawer');
+    const sidebar = document.getElementById('sidebar');
+    const bar = document.getElementById('subbar');
+    const toggle = document.getElementById('drawerSwitch');
+    const group = bar.getAttribute('aria-label');
+    const title = document.getElementById('drawerTitle');
+    title.textContent = items ? group : 'Baseport';
+    toggle.hidden = !isNarrowViewport() || !bar.childElementCount;
+    toggle.textContent = items ? 'All sections' : 'Browse ' + group.toLowerCase();
+    if (!drawer.open) {
+        if (isNarrowViewport()) drawer.append(sidebar);
+        drawer.append(bar);
+        drawer.showModal();
+    }
+    if (drawer.contains(sidebar)) sidebar.hidden = items;
+    bar.hidden = !items;
+    updateSidebarToggle();
+    const pane = items ? bar : sidebar;
+    const target = pane.querySelector('input') || pane.querySelector('[aria-current]') || pane.querySelector('button');
+    target?.focus();
+}
+
+function switchNavDrawer() {
+    openNavDrawer(document.getElementById('subbar').hidden);
 }
 
 function closeNavDrawer() {
-    const shell = document.getElementById('appShell');
-    if (!shell || !shell.classList.contains('nav-open')) return;
-    shell.classList.remove('nav-open');
-    setNavExpanded(false);
+    const drawer = document.getElementById('navDrawer');
+    if (!drawer?.open) return;
+    const sidebar = document.getElementById('sidebar');
+    closeAccountMenu();
+    drawer.close();
+    if (drawer.contains(sidebar)) {
+        sidebar.hidden = false;
+        document.getElementById('appShell').prepend(sidebar);
+    }
+    const bar = document.getElementById('subbar');
+    bar.hidden = true;
+    document.querySelector('.main').prepend(bar);
+    updateSidebarToggle();
 }
 
 function applySidebarState() {
     const shell = document.getElementById('appShell');
-    if (!shell) return;
-    let collapsed = false;
     try {
-        collapsed = localStorage.getItem('baseport.sidebar') === '1';
+        shell.classList.toggle('sidebar-collapsed', localStorage.getItem('baseport.sidebar') === '1');
     } catch (e) {}
-    shell.classList.toggle('sidebar-collapsed', collapsed);
-    setNavExpanded(isNarrowViewport() ? false : !collapsed);
+    updateSidebarToggle();
+    const drawer = document.getElementById('navDrawer');
+    drawer.oncancel = (ev) => {
+        ev.preventDefault();
+        closeNavDrawer();
+    };
+    drawer.onclick = (ev) => {
+        if (ev.target === drawer && ev.clientX >= drawer.getBoundingClientRect().right) closeNavDrawer();
+    };
+    for (const query of ['(max-width: 48rem)', '(min-width: 70rem)']) {
+        window.matchMedia(query).addEventListener('change', () => {
+            closeNavDrawer();
+            updateSidebarToggle();
+            renderBreadcrumb(parseRoute());
+        });
+    }
 }
 
 function toggleAccountMenu(e) {
@@ -598,11 +664,16 @@ function toggleAccountMenu(e) {
     const opening = menu.classList.contains('hidden');
     closeAppearance();
     menu.classList.toggle('hidden', !opening);
+    document.querySelector('.account-trigger')?.setAttribute('aria-expanded', String(opening));
 }
 
 function closeAccountMenu() {
-    document.getElementById('accountMenu')?.classList.add('hidden');
+    const menu = document.getElementById('accountMenu');
+    if (!menu || menu.classList.contains('hidden')) return false;
+    menu.classList.add('hidden');
+    document.querySelector('.account-trigger')?.setAttribute('aria-expanded', 'false');
     closeAppearance();
+    return true;
 }
 
 function closeAppearance() {
@@ -644,17 +715,20 @@ document.addEventListener('click', (ev) => {
         sortMenuSection = null;
         renderSubbar(section);
     }
-    const row = hit.closest('.subbar-pill, .side-nav-btn');
-    if (row) closeNavDrawer();
 });
 
 document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
-    closeAccountMenu();
-    closeNavDrawer();
+    if (closeAccountMenu()) {
+        ev.preventDefault();
+        document.querySelector('.account-trigger')?.focus();
+        return;
+    }
     if (sortMenuSection) {
+        ev.preventDefault();
         const section = sortMenuSection;
         sortMenuSection = null;
         renderSubbar(section);
+        document.querySelector('.nav-sort')?.focus();
     }
 });

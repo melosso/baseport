@@ -1140,19 +1140,17 @@ test('BackupsPaneLayout', () => {
     assert.ok(/\.settings-form-footer\s*\{[^}]*gap:\s*\.5rem/.test(css), 'footer buttons can still touch');
 });
 
-test('SummaryCardsUpdateOnLoad', () => {
+test('TablesOverviewShowsInventoryTotals', () => {
+    const dom = install(['tablesSummary']);
     const core = read('js/core.js');
-    assert.ok(/updateSummary\(currentTables\)/.test(core), 'the overview route no longer updates the summary');
-    assert.ok(/function updateSummary\(tables\)/.test(core), 'updateSummary is gone');
-});
-
-test('SummaryCardsReportWeight', () => {
-    const core = read('js/core.js');
-    assert.ok(/\['Records',/.test(core), 'records no longer leads the summary');
-    assert.ok(/\['Database size',/.test(core), 'the database size card is gone');
-    assert.ok(/\['Index size',/.test(core), 'the index size card is gone');
-    assert.ok(/\['Users enabled',/.test(core), 'the enabled-users card is gone');
-    assert.ok(/summaryStats\.dbSizeBytes/.test(core), 'the sizes are not read from the settings payload');
+    const summary = core.slice(core.indexOf('function updateSummary('), core.indexOf('async function newTable'));
+    eval(summary + '\nupdateSummary([{recordCount: 1}, {recordCount: 3}]);');
+    assert.strictEqual(dom.byId.tablesSummary.textContent, '2 tables · 4 records');
+    eval(summary + '\nupdateSummary([{recordCount: 1}]);');
+    assert.strictEqual(dom.byId.tablesSummary.textContent, '1 table · 1 record');
+    assert.ok(read('admin/views/tables.html').includes('<h1>Tables</h1>'));
+    const settings = read('js/settings.js');
+    for (const key of ['dbSizeBytes', 'estimatedIndexBytes', 'usersEnabled']) assert.ok(settings.includes('s.' + key));
 });
 
 test('UsersPageLayout', () => {
@@ -2734,16 +2732,11 @@ test('ReportUsesBeacon', () => {
 
 test('SubbarRowMatchesNavRow', () => {
     const css = read('app.css');
-    const pill = css.slice(css.indexOf('.subbar-pill {'), css.indexOf('.subbar-pill:hover'));
-    assert.ok(/border:\s*none/.test(pill), 'a subbar row draws its own border again');
-    assert.ok(/background:\s*transparent/.test(pill), 'a subbar row paints its own surface again');
-    const nav = css.slice(css.indexOf('.side-nav-btn {'), css.indexOf('.side-nav-btn svg'));
-    for (const prop of ['padding', 'border-radius', 'gap'])
-        assert.strictEqual(
-            (pill.match(new RegExp(`${prop}:([^;]*);`)) || [])[1],
-            (nav.match(new RegExp(`${prop}:([^;]*);`)) || [])[1],
-            `the subbar row and the nav row disagree on ${prop}`
-        );
+    const row = css.match(/\.side-nav-btn,\s*\.subbar-pill\s*\{([^}]*)\}/)?.[1];
+    assert.ok(row, 'the two navigation lists should share their row style');
+    assert.match(row, /border:\s*none/);
+    assert.match(row, /background:\s*transparent/);
+    for (const prop of ['padding', 'border-radius', 'gap']) assert.ok(row.includes(prop + ':'));
 });
 
 function loadSidebar() {
@@ -2841,19 +2834,53 @@ test('FilterKeepsCaret', () => {
     assert.ok(/next\.setSelectionRange/.test(js), 'typing in the filter loses the caret');
 });
 
-test('SummaryPaintsFromPayload', () => {
-    const auth = read('js/auth.js');
+test('TablesSummaryUsesTablePayload', () => {
+    assert.ok(read('js/auth.js').includes('if (me.tables) currentTables = me.tables'));
     const core = read('js/core.js');
-    assert.ok(/me\.stats[\s\S]{0,60}summaryStats = me\.stats/.test(auth), 'the payload stats are never read');
-    assert.ok(
-        /if \(me\.tables\) currentTables = me\.tables/.test(auth),
-        'the payload tables are no longer read either'
-    );
-    assert.ok(/updateSummary\(currentTables\)/.test(core), 'the overview no longer paints its summary');
-    assert.ok(
-        /summaryStats = await fetch\('\/api\/_admin\/settings'\)/.test(core),
-        'an in-session reload no longer refreshes the stats'
-    );
+    assert.ok(core.includes('updateSummary(currentTables)'));
+    const load = core.slice(core.indexOf('async function loadTables'), core.indexOf('function updateSummary'));
+    assert.ok(!load.includes('/api/_admin/settings'));
+});
+
+test('SectionListOnlyDocksBesideEditors', () => {
+    const js = read('js/sidebar.js');
+    const source = js.slice(js.indexOf('function dockSectionList'), js.indexOf('function renderBreadcrumb'));
+    const dock = eval(source + '\ndockSectionList');
+    for (const section of ['tables', 'forms', 'actions']) {
+        assert.strictEqual(dock({ section }, true), false);
+        assert.strictEqual(dock({ section, id: 'example' }, true), true);
+        assert.strictEqual(dock({ section, id: 'example' }, false), false);
+    }
+    assert.strictEqual(dock({ section: 'sql' }, true), true);
+    assert.strictEqual(dock({ section: 'settings', id: 'host' }, false), false);
+});
+
+test('CollapsedRailKeepsItemNames', () => {
+    const css = read('app.css');
+    assert.ok(!/sidebar-collapsed\s+\.nav-label/.test(css));
+    assert.ok(/sidebar-collapsed \.side-nav \.nav-label/.test(css));
+});
+
+test('MobileDrawerShowsOneListAtATime', () => {
+    const { byId } = install(['sidebar', 'subbar', 'navDrawer', 'drawerTitle', 'drawerSwitch']);
+    const { sidebar, subbar, navDrawer, drawerSwitch } = byId;
+    subbar.setAttribute('aria-label', 'Tables');
+    subbar.childElementCount = 3;
+    navDrawer.contains = (node) => navDrawer.children.includes(node);
+    navDrawer.showModal = () => { navDrawer.open = true; };
+    const js = read('js/sidebar.js');
+    const drawer = js.slice(js.indexOf('function openNavDrawer'), js.indexOf('function closeNavDrawer'));
+    const isNarrowViewport = () => true;
+    const updateSidebarToggle = () => {};
+    const nav = eval(drawer + '\n({ openNavDrawer, switchNavDrawer })');
+    nav.openNavDrawer(false);
+    assert.ok(navDrawer.open && !sidebar.hidden && subbar.hidden);
+    assert.strictEqual(drawerSwitch.textContent, 'Browse tables');
+    nav.switchNavDrawer();
+    assert.ok(sidebar.hidden && !subbar.hidden);
+    nav.switchNavDrawer();
+    assert.ok(!sidebar.hidden && subbar.hidden);
+    assert.strictEqual(navDrawer.children.length, 2);
 });
 
 test('SettingsRowBorderCleared', () => {
@@ -2989,8 +3016,12 @@ test('TableNameEscaped', () => {
         tables.indexOf('function paintTableName'),
         tables.indexOf('function tableSettingsPayload')
     );
-    assert.ok(/ui\.escape\(name\)/.test(sub), 'the table name goes into innerHTML unescaped');
-    assert.ok(!/\$\{table\.name\}/.test(sub), 'a raw table name is still interpolated into markup');
+    const dom = install(['recordsTableName', 'detailTableName', 'settingsTableName', 'page-sub']);
+    const table = { name: '<img src=x>', description: '<b>test</b>' };
+    eval(sub + '\npaintTableName(table);');
+    assert.strictEqual(dom.byId.detailTableName.innerText, table.name);
+    assert.strictEqual(dom.byId['page-sub'].textContent, table.description);
+    assert.ok(!sub.includes('innerHTML'), 'table metadata is interpreted as markup');
 });
 
 test('ImportPostsFile', () => {

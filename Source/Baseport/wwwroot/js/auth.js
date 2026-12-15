@@ -62,8 +62,6 @@ async function boot() {
     if (me.forms) formsAll = me.forms;
     if (me.actions) actionsAll = me.actions;
     if (me.sql) savedQueries = me.sql;
-    // server-rendered alongside the tables
-    if (me.stats) summaryStats = me.stats;
     if (me.settings)
         settingsData = {
             ...(settingsData || {}),
@@ -73,7 +71,6 @@ async function boot() {
 
     if (me.fieldTypes && typeof setFieldTypes === 'function') setFieldTypes(me.fieldTypes, me.fieldTypeGroups);
 
-    greet(username);
     applySidebarState();
     if (typeof initFieldTypeCombobox === 'function') initFieldTypeCombobox();
     await render();
@@ -360,6 +357,7 @@ function hideTotpField() {
 }
 
 async function openTwoFactor() {
+    closeNavDrawer();
     const me = await ui.send('/api/auth/me', { failure: 'Could not read your account.' });
     if (!me) return;
     if (me.totp) twoFactorOffSheet();

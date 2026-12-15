@@ -169,6 +169,7 @@ function renderSettingsInfo() {
         ['Database size', s.dbSizeBytes != null ? fmtSize(s.dbSizeBytes) : 'n/a'],
         ['Free disk space', s.freeDiskBytes != null ? fmtSize(s.freeDiskBytes) : 'n/a'],
         ['Estimated index size', s.estimatedIndexBytes != null ? fmtSize(s.estimatedIndexBytes) : 'n/a'],
+        ['Users enabled', (s.usersEnabled ?? 0).toLocaleString()],
         ['Tables', (s.tables ?? 0).toLocaleString()],
         ['Fields', (s.fields ?? 0).toLocaleString()],
         ['Forms', (s.forms ?? 0).toLocaleString()],

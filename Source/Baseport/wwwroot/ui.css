@@ -2,6 +2,12 @@
     display: none !important;
 }
 
+button:focus-visible,
+a:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+}
+
 .toasts {
     position: fixed;
     bottom: 1rem;
@@ -316,13 +322,11 @@ body:has(.sheet.open) .toasts {
     right: 0;
     bottom: 0;
     z-index: 91;
-    width: min(42rem, 92vw);
-    min-width: 20rem;
+    width: min(39rem, 100vw);
     display: flex;
     flex-direction: column;
     background: hsl(var(--background));
     color: hsl(var(--foreground));
-    border-left: 1px solid hsl(var(--sidebar-border));
     box-shadow: -1.5rem 0 3rem rgb(0 0 0 / .18);
     transform: translateX(100%);
     transition: transform .25s ease;
@@ -337,8 +341,8 @@ body:has(.sheet.open) .toasts {
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    height: var(--topbar-height);
-    padding: 0 1.25rem;
+    min-height: var(--topbar-height);
+    padding: .5rem 1.5rem;
     background: hsl(var(--sidebar));
     border-bottom: 1px solid hsl(var(--sidebar-border));
     flex-shrink: 0;
@@ -346,7 +350,8 @@ body:has(.sheet.open) .toasts {
 
 .sheet-head h3 {
     margin: 0;
-    font-size: .9375rem;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
     font-weight: 600;
     letter-spacing: -.015em;
 }
@@ -354,8 +359,9 @@ body:has(.sheet.open) .toasts {
 .sheet-body {
     flex: 1;
     min-height: 0;
-    padding: 1.25rem;
+    padding: 1.5rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .sheet-actions {
@@ -363,10 +369,26 @@ body:has(.sheet.open) .toasts {
     justify-content: flex-end;
     align-items: center;
     gap: .5rem;
-    padding: .75rem 1.25rem;
+    padding: 1rem 1.5rem;
     background: hsl(var(--sidebar));
     border-top: 1px solid hsl(var(--sidebar-border));
     flex-shrink: 0;
+}
+
+@media (max-width: 40rem) {
+    .sheet-head,
+    .sheet-body,
+    .sheet-actions {
+        padding-inline: 1rem;
+    }
+
+    .sheet-actions .form-actions {
+        flex-wrap: wrap;
+    }
+
+    .sheet-actions .btn {
+        padding-inline: .625rem;
+    }
 }
 
 /* Above the sheet (91), below the toasts (100): a confirmation is asked from inside a sheet, and it is the last thing on screen until it is answered. */

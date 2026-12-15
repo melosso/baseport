@@ -723,6 +723,7 @@ const ui = (() => {
     /* overlays */
 
     let sheetDirty = false;
+    let sheetTrigger;
 
     function markSheetDirty() {
         sheetDirty = true;
@@ -739,6 +740,8 @@ const ui = (() => {
     function sheet(title, bodyEl, actionsEl) {
         closeSheet();
         sheetDirty = false;
+        sheetTrigger = document.activeElement;
+        document.getElementById('appShell')?.setAttribute('inert', '');
         const overlay = el('div', 'overlay', {
             id: 'sheetOverlay'
         });
@@ -752,9 +755,13 @@ const ui = (() => {
             }),
             button('×', attemptCloseSheet, {
                 variant: 'btn-ghost',
-                size: 'btn-sm'
+                size: 'btn-sm',
+                title: 'Close'
             })
         );
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', title);
+        head.lastElementChild.setAttribute('aria-label', 'Close');
 
         const body = el('div', 'sheet-body');
         body.append(bodyEl);
@@ -773,8 +780,8 @@ const ui = (() => {
             panel.classList.add('open');
         });
         document.addEventListener('keydown', escapeToClose);
-        const first = panel.querySelector('input, select, textarea, button');
-        if (first) first.focus();
+        const first = body.querySelector('input:not([type="hidden"], :disabled, .hidden), select:enabled, textarea:enabled');
+        (first || head.lastElementChild).focus();
         return panel;
     }
 
@@ -782,6 +789,9 @@ const ui = (() => {
         document.getElementById('sheetOverlay')?.remove();
         document.querySelector('.sheet')?.remove();
         document.removeEventListener('keydown', escapeToClose);
+        document.getElementById('appShell')?.removeAttribute('inert');
+        sheetTrigger?.focus({ preventScroll: true });
+        sheetTrigger = null;
         sheetDirty = false;
     }
 
