@@ -306,9 +306,9 @@ public class FormEndpointsTests : IDisposable
         var list = Form(header.Id, "[]");
         list.Kind = FormKinds.List;
 
-        Assert.False(FormEndpoints.AcceptsSubmissions(lookup));
-        Assert.False(FormEndpoints.AcceptsSubmissions(list));
-        Assert.True(FormEndpoints.AcceptsSubmissions(Form(header.Id, "[]")));
+        Assert.False(FormMethods.For(lookup).Submit);
+        Assert.False(FormMethods.For(list).Submit);
+        Assert.True(FormMethods.For(Form(header.Id, "[]")).Submit);
     }
 
     [Fact]

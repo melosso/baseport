@@ -39,7 +39,7 @@ public static class FormEndpoints
                 TableId = table.Id,
                 Id = Ids.NewShortId(12),
                 Kind = FormKinds.Normalize(Str(body, "kind")),
-                Actions = FormActions.Serialize(ActionsFrom(body)),
+                Actions = ActionsFrom(body),
                 IsReadOnly = Bool(body, "isReadOnly") ?? false,
                 Title = Str(body, "title"),
                 Description = Str(body, "description"),
@@ -81,7 +81,7 @@ public static class FormEndpoints
             if (patch["tableId"] is JsonValue tv2 && tv2.TryGetValue<string>(out var newTable)
                 && !string.IsNullOrWhiteSpace(newTable) && newTable != table.Id)
                 return Results.BadRequest(new { errors = new[] { "A form cannot be moved to another table." } });
-            if (patch.ContainsKey("actions")) form.Actions = FormActions.Serialize(ActionsFrom(patch));
+            if (patch.ContainsKey("actions")) form.Actions = ActionsFrom(patch);
             if (Bool(patch, "isReadOnly") is { } readOnly) form.IsReadOnly = readOnly;
             if (patch.ContainsKey("title")) form.Title = Str(patch, "title");
             if (patch.ContainsKey("description")) form.Description = Str(patch, "description");
@@ -140,8 +140,8 @@ $$"""
         app.MapGet("/api/forms/{fpid}/reference/{fieldName}", async (AppDbContext db, HttpContext ctx, string fpid, string fieldName, string? q) =>
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
-            var (form, _, fields, plan) = loaded;
-            if (!AcceptsSubmissions(form) || form.IsReadOnly)
+            var (_, _, fields, plan) = loaded;
+            if (!loaded.Methods.Submit)
                 return Results.NotFound();
             var field = fields.FirstOrDefault(f => f.Name == fieldName && plan.Renders(f) && FormPlan.Editable(f));
             if (field is null || FieldValidation.NormalizeType(field.DataType) != "reference") return Results.NotFound();
@@ -157,11 +157,8 @@ $$"""
         static async Task<IResult> SubmitAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid)
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
-            var (form, table, fields, plan) = loaded;
-            if (!AcceptsSubmissions(form))
-                return Results.BadRequest(new { errors = new[] { "This form does not accept submissions." } });
-            if (form.IsReadOnly)
-                return Results.BadRequest(new { errors = new[] { "This form is read-only." } });
+            var (_, table, fields, plan) = loaded;
+            if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
 
             var inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f)).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, inputs);
@@ -192,12 +189,12 @@ $$"""
         app.MapGet("/api/forms/{fpid}/child/{childTable}", async (AppDbContext db, HttpContext ctx, string fpid, string childTable, string? refId) =>
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
-            var (form, table, _, plan) = loaded;
-            if (form.Kind != FormKinds.Form ||
-                !FormActions.Parse(form.Actions).Contains(FormActions.Lookup)) return Results.NotFound();
+            var (_, table, _, plan) = loaded;
+            if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
+            if (!loaded.Methods.Lookup) return MethodRefused(ctx, loaded.Methods);
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
-            var (child, childFields, block) = await ChildTableBlockAsync(db, table, plan.ChildFor(childTable), ctx.RequestAborted);
+            var (child, childFields, block) = await ChildTableBlockAsync(db, table, childPlan, ctx.RequestAborted);
             if (child is null || block is null)
                 return Results.BadRequest(new { errors = new[] { "This child table is not configured on this form." } });
             if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted))
@@ -213,12 +210,12 @@ $$"""
         app.MapPost("/api/forms/{fpid}/child/{childTable}", async (AppDbContext db, HttpContext ctx, string fpid, string childTable, string? refId) =>
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
-            var (form, table, _, plan) = loaded;
-            if (!AcceptsSubmissions(form)) return Results.BadRequest(new { errors = new[] { "This form does not accept submissions." } });
-            if (form.IsReadOnly) return Results.BadRequest(new { errors = new[] { "This form is read-only." } });
+            var (_, table, _, plan) = loaded;
+            if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
+            if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
-            var (child, childFields, block) = await ChildTableBlockAsync(db, table, plan.ChildFor(childTable), ctx.RequestAborted);
+            var (child, childFields, block) = await ChildTableBlockAsync(db, table, childPlan, ctx.RequestAborted);
             if (child is null || block is null)
                 return Results.BadRequest(new { errors = new[] { "This child table is not configured on this form." } });
             if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == refId, ctx.RequestAborted))
@@ -247,8 +244,7 @@ $$"""
 
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
             var (form, table, fields, _) = loaded;
-            if (form.Kind != FormKinds.Form || !FormActions.Parse(form.Actions).Contains(FormActions.Lookup))
-                return Results.BadRequest(new { errors = new[] { "This form does not support lookup." } });
+            if (!loaded.Methods.Lookup) return MethodRefused(ctx, loaded.Methods);
 
             var config = QueryEngine.ParseConfig(form.ConfigJson);
             var matchFields = QueryEngine.Resolve(fields, config["matchFields"]);
@@ -263,9 +259,6 @@ $$"""
 
             if (table.IsProxy)
             {
-                if (!ProxyQuery.CanRead(table))
-                    return Results.BadRequest(new { errors = new[] { "This proxy table has no readable GET endpoint." } });
-
                 var (remote, error) = await ProxyQuery.LookupAsync(http, table, matchFields, q);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 if (remote == null) return Results.NotFound(new { found = false, message = notFound });
@@ -350,8 +343,7 @@ $$"""
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
             var (form, table, fields, _) = loaded;
-            if (form.Kind != FormKinds.List)
-                return Results.BadRequest(new { errors = new[] { "This form is not a list." } });
+            if (!loaded.Methods.List) return Results.NotFound();
 
             var config = QueryEngine.ParseConfig(form.ConfigJson);
             var columns = ListColumns(form, fields);
@@ -388,9 +380,6 @@ $$"""
 
             if (table.IsProxy)
             {
-                if (!ProxyQuery.CanRead(table))
-                    return Results.BadRequest(new { errors = new[] { "This proxy table has no readable GET endpoint." } });
-
                 var (remotePage, error) = await ProxyQuery.ListAsync(http, table, searchFields, q, page ?? 1, effective, filters, sortField, descending);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 return Results.Ok(new
@@ -434,11 +423,11 @@ $$"""
         }
         else
         {
-            var actions = FormActions.Parse(form.Actions);
+            var methods = FormMethods.For(form);
             var shown = new List<FieldDefinition>();
-            if (actions.Contains(FormActions.Submit))
+            if (methods.Submit)
                 shown.AddRange(fields.Where(plan.Renders));
-            if (actions.Contains(FormActions.Lookup))
+            if (methods.Lookup)
                 shown.AddRange(LookupResultFields(form, fields).Where(f => !shown.Contains(f)));
             visible = shown;
         }
@@ -462,8 +451,12 @@ $$"""
             settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
     }
 
-    internal static bool AcceptsSubmissions(FormConfig form) =>
-        form.Kind == FormKinds.Form && FormActions.Parse(form.Actions).Contains(FormActions.Submit);
+    private static IResult MethodRefused(HttpContext ctx, FormMethods methods)
+    {
+        if (!methods.Submit && !methods.Lookup) return Results.NotFound();
+        ctx.Response.Headers.Allow = methods.Submit ? "POST" : "GET";
+        return ApiProblems.Write(ctx, ApiProblem.MethodNotAllowed, "This action is not enabled on the form.");
+    }
 
     internal sealed record ReferenceRow(string Id, string Label);
 
@@ -513,13 +506,17 @@ $$"""
     internal static async Task<IReadOnlyList<string>> ValidateDefinitionAsync(
         AppDbContext db, FormConfig form, TableDefinition table, CancellationToken ct = default)
     {
+        if (form.Kind == FormKinds.Form && FormMethods.For(form) == default)
+            return ["Select a supported form action. Read-only forms require lookup."];
         IReadOnlyList<string> errors;
         try { errors = FieldValidation.ValidateForm(form, table.Fields); }
         catch (InvalidOperationException ex) when (ex.Source == "System.Text.Json")
         {
             return ["Check the types of the layout and configuration properties."];
         }
-        if (errors.Count != 0 || form.Kind == FormKinds.List) return errors;
+        if (errors.Count != 0) return errors;
+        if (FormMethods.For(form).ProxyProblem(table) is { } problem) return [problem];
+        if (form.Kind == FormKinds.List) return errors;
         if (FormPlan.Read(form.LayoutJson) is not { } plan) return ["Check the layout and child table selections."];
         foreach (var child in plan.Children)
         {
@@ -529,7 +526,10 @@ $$"""
         return errors;
     }
 
-    private sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan);
+    private sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan)
+    {
+        internal FormMethods Methods { get; } = FormMethods.For(Form);
+    }
 
     private static async Task<PublishedForm?> LoadAsync(AppDbContext db, string fpid, CancellationToken ct)
     {
@@ -539,14 +539,16 @@ $$"""
         if (table is null) return null;
         var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
 
-        if (AcceptsSubmissions(form) && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
-        if (form.Kind == FormKinds.List)
+        var loaded = new PublishedForm(form, table, fields, plan);
+        if (loaded.Methods == default || loaded.Methods.ProxyProblem(table) is not null) return null;
+        if (loaded.Methods.Submit && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
+        if (loaded.Methods.List)
         {
             // A missing filter must never silently turn a filtered list into an unrestricted one.
             if (FieldValidation.ValidateForm(form, fields).Count != 0) return null;
             fields.RemoveAll(f => !FormPlan.Readable(f));
         }
-        else if (FormActions.Parse(form.Actions).Contains(FormActions.Lookup))
+        else if (loaded.Methods.Lookup)
         {
             var config = QueryEngine.ParseConfig(form.ConfigJson);
             bool Resolved(string key) => config[key] is JsonArray { Count: > 0 } names
@@ -554,7 +556,7 @@ $$"""
                     && fields.Any(f => f.Name == name && FormPlan.Readable(f)));
             if (!Resolved("matchFields") || !Resolved("resultFields")) return null;
         }
-        return new PublishedForm(form, table, fields, plan);
+        return loaded;
     }
 
     private static IReadOnlyList<FieldDefinition> LookupResultFields(FormConfig form, List<FieldDefinition> fields)
@@ -613,11 +615,13 @@ $$"""
         return Results.Ok(new { success = true, proxy = true, status = (int)resp.StatusCode });
     }
 
-    private static IReadOnlyList<string> ActionsFrom(JsonObject body)
+    private static string ActionsFrom(JsonObject body)
     {
-        if (body["actions"] is JsonArray arr)
-            return FormActions.Parse(string.Join(",", arr.Select(a => a?.GetValue<string>() ?? "")));
-        return FormActions.Parse(Str(body, "actions", FormActions.Submit));
+        if (!body.ContainsKey("actions")) return FormActions.Submit;
+        var raw = body["actions"] is JsonArray array
+            ? string.Join(",", array.Select(a => a is JsonValue v && v.TryGetValue<string>(out var name) ? name : ""))
+            : Str(body, "actions");
+        return raw.Trim().ToLowerInvariant();
     }
 
     private static string Str(JsonObject o, string key, string fallback = "") =>

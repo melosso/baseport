@@ -3,6 +3,29 @@ using System.Text.Json.Nodes;
 
 namespace Baseport;
 
+// Visitor methods are independent of /api/v1 record access and of the upstream write verb.
+internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List)
+{
+    internal static FormMethods For(FormConfig form)
+    {
+        if (form.Kind == FormKinds.List) return new(false, false, true);
+        if (form.Kind != FormKinds.Form) return default;
+        var actions = form.Actions.Split(',', StringSplitOptions.TrimEntries);
+        if (!actions.All(FormActions.All.Contains)) return default;
+        return new(!form.IsReadOnly && actions.Contains(FormActions.Submit), actions.Contains(FormActions.Lookup), false);
+    }
+
+    internal string? ProxyProblem(TableDefinition table)
+    {
+        if (!table.IsProxy) return null;
+        if ((Lookup || List) && !ProxyQuery.CanRead(table))
+            return "Lookup and list forms require a GET read endpoint on the proxy table.";
+        if (Submit && (string.IsNullOrWhiteSpace(table.ProxyUrl) || table.ProxyMethod is not ("POST" or "PUT" or "PATCH")))
+            return "Submission requires a POST, PUT or PATCH write endpoint on the proxy table.";
+        return null;
+    }
+}
+
 // Layout membership is independent of the table's editable fields and the lookup's result columns.
 internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, IReadOnlyList<FormPlan.Child> Children)
 {

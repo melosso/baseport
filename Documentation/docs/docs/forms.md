@@ -57,6 +57,12 @@ A form has one of two kinds, fixed at creation:
 
 **Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
 
+## Action methods
+
+Publishing a form leaves the records API and account token permissions unchanged. Under `/api/forms/{formId}`, submit uses `POST /form`, lookup uses `GET /form`, and list uses `GET /list`. A combined form accepts both methods on `/form`. Configured child routes follow the parent action. Reference search requires an editable input on a submission form.
+
+A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
+
 ## Child tables
 
 A **Child table** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.

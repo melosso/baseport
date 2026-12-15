@@ -38,7 +38,7 @@ public sealed class FormDraftTests : IDisposable
 
     public void Dispose() => _connection.Dispose();
 
-    private sealed record Response(int Status, JsonNode? Body, string Tag);
+    private sealed record Response(int Status, JsonNode? Body, string Tag, string Allow);
     private sealed record BodyFeature(bool CanHaveBody) : IHttpRequestBodyDetectionFeature;
 
     private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null)
@@ -49,8 +49,11 @@ public sealed class FormDraftTests : IDisposable
         await using var services = new ServiceCollection().AddLogging().AddSingleton(db).AddHttpClient().BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services, RequestAborted = _ct };
         ctx.Request.Method = method;
-        ctx.Request.Path = path.Replace("{fpid}", id);
-        if (id != null) ctx.Request.RouteValues["fpid"] = id;
+        var key = path.Contains("{publicId}", StringComparison.Ordinal) ? "publicId" : "fpid";
+        ctx.Request.Path = path.Replace("{" + key + "}", id);
+        if (id != null) ctx.Request.RouteValues[key] = id;
+        if (method == "GET" && path.EndsWith("/form", StringComparison.Ordinal))
+            ctx.Request.QueryString = new QueryString("?q=Example");
         if (tag != null) ctx.Request.Headers.IfMatch = tag;
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(body?.ToJsonString() ?? ""));
         if (body != null)
@@ -64,7 +67,7 @@ public sealed class FormDraftTests : IDisposable
         ctx.Response.Body = output;
         await route.RequestDelegate!(ctx);
         return new Response(ctx.Response.StatusCode, output.Length == 0 ? null : JsonNode.Parse(output.ToArray()),
-            ctx.Response.Headers.ETag.ToString());
+            ctx.Response.Headers.ETag.ToString(), ctx.Response.Headers.Allow.ToString());
     }
 
     private const string Admin = "/api/_admin/forms/{fpid}";
@@ -72,6 +75,139 @@ public sealed class FormDraftTests : IDisposable
 
     private async Task<Response> CreateAsync() =>
         await SendAsync("POST", "/api/_admin/forms/drafts", body: new JsonObject { ["tableId"] = _tableId, ["title"] = "Contact us" });
+
+    [Fact]
+    public async Task PublishedSubmissionProtectsItsProxyUntilWithdrawn()
+    {
+        await using var db = TestDb.Open(_connection);
+        var table = await db.Tables.SingleAsync(_ct);
+        table.IsProxy = true;
+        table.ProxyUrl = "https://example.test/write";
+        table.ProxyMethod = "POST";
+        await db.SaveChangesAsync(_ct);
+        var created = await CreateAsync();
+        var id = created.Body!["id"]!.GetValue<string>();
+        var published = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        Assert.Equal(200, published.Status);
+
+        var patch = new JsonObject { ["proxyMethod"] = "DELETE" };
+        const string path = "/api/_admin/tables/{publicId}";
+        var refused = await SendAsync("PATCH", path, _tableId, patch);
+        Assert.Equal(400, refused.Status);
+        Assert.Contains("Published form", refused.Body!["errors"]!.ToString());
+        await db.Entry(table).ReloadAsync(_ct);
+        Assert.Equal("POST", table.ProxyMethod);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/unpublish", id, tag: published.Tag)).Status);
+        Assert.Equal(200, (await SendAsync("PATCH", path, _tableId, patch)).Status);
+    }
+
+    [Fact]
+    public async Task UnknownLegacyActionCannotTurnIntoSubmit()
+    {
+        var result = await SendAsync("POST", "/api/_admin/forms", body: new JsonObject
+        {
+            ["tableId"] = _tableId, ["actions"] = new JsonArray("update"), ["title"] = "Edit",
+            ["layoutJson"] = """{"rows":[{"cols":[{"items":["Subject"]}]}]}"""
+        });
+        Assert.Equal(400, result.Status);
+        Assert.Contains("action", result.Body!["errors"]!.ToString());
+    }
+
+    [Theory]
+    [InlineData("submit", "GET", "POST")]
+    [InlineData("lookup", "POST", "GET")]
+    public async Task DisabledFormMethodAdvertisesOnlyTheEnabledAction(string action, string denied, string allowed)
+    {
+        var created = await CreateAsync();
+        var id = created.Body!["id"]!.GetValue<string>();
+        var draft = created.Body["document"]!;
+        draft["actions"] = new JsonArray(action);
+        draft["config"] = LookupConfig();
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag)).Status);
+
+        var refusal = await SendAsync(denied, "/api/forms/{fpid}/form", id);
+        Assert.Equal(405, refusal.Status);
+        Assert.Equal(allowed, refusal.Allow);
+        await using var db = TestDb.Open(_connection);
+        Assert.False(await db.Records.AnyAsync(_ct));
+    }
+
+    private static JsonObject LookupConfig() => new()
+    {
+        ["matchFields"] = new JsonArray("Subject"), ["resultFields"] = new JsonArray("Subject")
+    };
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "GET")]
+    public async Task CombinedFormNeverWidensTheRecordApi(bool enabled, string methods)
+    {
+        await using var db = TestDb.Open(_connection);
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        table.ApiEnabled = enabled;
+        table.ApiName = "contacts";
+        table.ApiMethods = methods;
+        await RecordIndexes.SyncAsync(db, table);
+        await db.SaveChangesAsync(_ct);
+
+        var created = await CreateAsync();
+        var id = created.Body!["id"]!.GetValue<string>();
+        var draft = created.Body["document"]!;
+        draft["actions"] = new JsonArray("submit", "lookup");
+        draft["config"] = LookupConfig();
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
+        var published = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        Assert.Equal(200, published.Status);
+        const string path = "/api/forms/{fpid}/form";
+        Assert.Equal(200, (await SendAsync("POST", path, id, new JsonObject { ["Subject"] = "Example" })).Status);
+        Assert.Equal(200, (await SendAsync("GET", path, id)).Status);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/unpublish", id, tag: published.Tag)).Status);
+        Assert.Equal(404, (await SendAsync("POST", path, id)).Status);
+
+        await db.Entry(table).ReloadAsync(_ct);
+        Assert.Equal(enabled, table.ApiEnabled);
+        Assert.Equal(methods, table.ApiMethods);
+        Assert.DoesNotContain(Routes, r => r.RoutePattern.RawText!.StartsWith("/api/forms/", StringComparison.Ordinal)
+            && r.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Any(m => m is "PUT" or "PATCH" or "DELETE"));
+    }
+
+    [Theory]
+    [InlineData("form", "submit", "GET", true, false)]
+    [InlineData("form", "submit", "DELETE", true, false)]
+    [InlineData("form", "submit", "POST", false, true)]
+    [InlineData("form", "submit", "PUT", false, true)]
+    [InlineData("form", "submit", "PATCH", false, true)]
+    [InlineData("form", "lookup", "GET", true, true)]
+    [InlineData("form", "lookup", "POST", false, false)]
+    [InlineData("form", "submit,lookup", "PATCH", false, false)]
+    [InlineData("form", "submit,lookup", "PATCH", true, true)]
+    [InlineData("list", "", "GET", true, true)]
+    [InlineData("list", "", "POST", false, false)]
+    public async Task ProxyPublicationRequiresTheConfiguredOperations(string kind, string actions, string verb, bool canRead, bool valid)
+    {
+        await using var db = TestDb.Open(_connection);
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        table.IsProxy = true;
+        table.ProxyUrl = "https://example.test/write";
+        table.ProxyMethod = verb;
+        table.ProxyReadUrl = canRead ? "https://example.test/read" : "";
+        await db.SaveChangesAsync(_ct);
+
+        var created = await SendAsync("POST", "/api/_admin/forms/drafts", body: new JsonObject { ["tableId"] = _tableId, ["kind"] = kind });
+        var id = created.Body!["id"]!.GetValue<string>();
+        var draft = created.Body["document"]!;
+        if (kind == FormKinds.Form)
+        {
+            draft["actions"] = new JsonArray(actions.Split(',').Select(a => (JsonNode)a).ToArray());
+            draft["config"] = LookupConfig();
+        }
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
+        Assert.Equal(200, saved.Status);
+        var result = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        Assert.Equal(valid ? 200 : 422, result.Status);
+        Assert.Equal(valid ? 200 : 404, (await SendAsync("GET", Schema, id)).Status);
+    }
 
     [Fact]
     public async Task DraftEditsStayPrivateUntilExplicitPublication()

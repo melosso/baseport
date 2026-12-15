@@ -40,7 +40,7 @@ public static class TableEndpoints
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
-        app.MapPatch("/api/_admin/tables/{publicId}", async (AppDbContext db, string publicId, JsonObject patch) =>
+        app.MapPatch("/api/_admin/tables/{publicId}", async (AppDbContext db, HttpContext ctx, string publicId, JsonObject patch) =>
         {
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
@@ -90,6 +90,16 @@ public static class TableEndpoints
 
             var others = await db.Tables.Where(t => t.Id != publicId).Select(t => t.Name).ToListAsync();
             List<string> errs = [.. FieldValidation.ValidateTable(table, others)];
+
+            if (table.IsProxy && (patch.ContainsKey("proxyReadUrl") || patch.ContainsKey("proxyMethod") || patch.ContainsKey("proxyUrl")))
+            {
+                var published = await db.FormConfigs.AsNoTracking().Where(f => f.TableId == table.Id && f.IsPublished)
+                    .Select(f => new FormConfig { Kind = f.Kind, Actions = f.Actions, IsReadOnly = f.IsReadOnly, Title = f.Title })
+                    .ToListAsync(ctx.RequestAborted);
+                foreach (var form in published)
+                    if (FormMethods.For(form).ProxyProblem(table) is { } problem)
+                        errs.Add($"Published form '{form.Title}' depends on this endpoint. {problem} Change or unpublish the form first.");
+            }
 
             if (!string.IsNullOrWhiteSpace(table.ApiName) &&
                 await db.Tables.AnyAsync(t => t.Id != publicId && t.ApiName == table.ApiName))
