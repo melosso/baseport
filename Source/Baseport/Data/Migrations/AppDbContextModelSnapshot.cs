@@ -12,10 +12,15 @@ namespace Baseport.Data.Migrations
     [DbContext(typeof(AppDbContext))]
     partial class AppDbContextModelSnapshot : ModelSnapshot
     {
+        // If you encounter a merge conflict in the line below, it means you need to
+        // discard one of the migration branches and recreate its migrations on top of
+        // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+        public override string LastMigrationId => "20261215143258_FormDrafts";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.10");
+            modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
 
             modelBuilder.Entity("Baseport.ActionDef", b =>
                 {
@@ -51,7 +56,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("TableId");
 
-                    b.ToTable("_actions", (string)null);
+                    b.ToTable("_actions");
                 });
 
             modelBuilder.Entity("Baseport.AppSettings", b =>
@@ -178,7 +183,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("_settings", (string)null);
+                    b.ToTable("_settings");
                 });
 
             modelBuilder.Entity("Baseport.AuditLog", b =>
@@ -218,7 +223,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("_audit_log", (string)null);
+                    b.ToTable("_audit_log");
                 });
 
             modelBuilder.Entity("Baseport.Bucket", b =>
@@ -262,7 +267,7 @@ namespace Baseport.Data.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("_buckets", (string)null);
+                    b.ToTable("_buckets");
                 });
 
             modelBuilder.Entity("Baseport.Clone", b =>
@@ -340,7 +345,7 @@ namespace Baseport.Data.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("_clones", (string)null);
+                    b.ToTable("_clones");
                 });
 
             modelBuilder.Entity("Baseport.Connection", b =>
@@ -391,7 +396,7 @@ namespace Baseport.Data.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("_connections", (string)null);
+                    b.ToTable("_connections");
                 });
 
             modelBuilder.Entity("Baseport.FieldDefinition", b =>
@@ -486,7 +491,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("TableId");
 
-                    b.ToTable("_fields", (string)null);
+                    b.ToTable("_fields");
                 });
 
             modelBuilder.Entity("Baseport.FormConfig", b =>
@@ -509,6 +514,14 @@ namespace Baseport.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DraftJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EditRevision")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("INTEGER");
 
@@ -520,6 +533,10 @@ namespace Baseport.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("LayoutJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublishedRevision")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -538,7 +555,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("TableId");
 
-                    b.ToTable("_forms", (string)null);
+                    b.ToTable("_forms");
                 });
 
             modelBuilder.Entity("Baseport.ImportRun", b =>
@@ -625,7 +642,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("TableId", "CreatedAt");
 
-                    b.ToTable("_import_runs", (string)null);
+                    b.ToTable("_import_runs");
                 });
 
             modelBuilder.Entity("Baseport.JobConfig", b =>
@@ -656,7 +673,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasKey("Key");
 
-                    b.ToTable("_jobs", (string)null);
+                    b.ToTable("_jobs");
                 });
 
             modelBuilder.Entity("Baseport.OidcProvider", b =>
@@ -722,7 +739,7 @@ namespace Baseport.Data.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("_oidc_providers", (string)null);
+                    b.ToTable("_oidc_providers");
                 });
 
             modelBuilder.Entity("Baseport.PendingActionRun", b =>
@@ -770,7 +787,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("Status", "NextAttemptAt");
 
-                    b.ToTable("_action_runs", (string)null);
+                    b.ToTable("_action_runs");
                 });
 
             modelBuilder.Entity("Baseport.Record", b =>
@@ -797,7 +814,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("TableId", "CreatedAt", "Id");
 
-                    b.ToTable("_records", (string)null);
+                    b.ToTable("_records");
                 });
 
             modelBuilder.Entity("Baseport.SavedQuery", b =>
@@ -842,7 +859,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("_queries", (string)null);
+                    b.ToTable("_queries");
                 });
 
             modelBuilder.Entity("Baseport.Secret", b =>
@@ -872,7 +889,7 @@ namespace Baseport.Data.Migrations
                     b.HasIndex("Name")
                         .IsUnique();
 
-                    b.ToTable("_secrets", (string)null);
+                    b.ToTable("_secrets");
                 });
 
             modelBuilder.Entity("Baseport.TableDefinition", b =>
@@ -965,7 +982,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("_tables", (string)null);
+                    b.ToTable("_tables");
                 });
 
             modelBuilder.Entity("Baseport.UserAccount", b =>
@@ -1056,7 +1073,7 @@ namespace Baseport.Data.Migrations
                         .IsUnique()
                         .HasFilter("\"OidcSubject\" <> ''");
 
-                    b.ToTable("_users", (string)null);
+                    b.ToTable("_users");
                 });
 
             modelBuilder.Entity("Baseport.UserSession", b =>
@@ -1085,7 +1102,7 @@ namespace Baseport.Data.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("_user_sessions", (string)null);
+                    b.ToTable("_user_sessions");
                 });
 
             modelBuilder.Entity("Baseport.ActionDef", b =>

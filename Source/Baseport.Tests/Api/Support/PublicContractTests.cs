@@ -109,6 +109,7 @@ public class PublicContractTests
     [InlineData("/api/transaction/v1/execute", BodyLimits.TransactionBytes)]
     [InlineData("/api/v1/orders/records", null)]
     [InlineData("/api/authority", null)]
+    [InlineData("/api/_admin/forms/x/draft", BodyLimits.FormDefinitionBytes)]
     [InlineData("/api/forms/x/form", null)]
     public void BodyLimitByPath(string path, long? expected)
     {

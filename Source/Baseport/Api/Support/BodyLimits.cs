@@ -4,11 +4,13 @@ namespace Baseport;
 
 public static class BodyLimits
 {
+    public const long FormDefinitionBytes = 1024 * 1024;
     public const long AuthBytes = 16 * 1024;
     public const long TransactionBytes = 4 * 1024 * 1024;
 
     public static long? For(PathString path) =>
         path.StartsWithSegments("/api/auth") ? AuthBytes
+        : path.StartsWithSegments("/api/_admin/forms") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/transaction") ? TransactionBytes
         : null;
 

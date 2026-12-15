@@ -130,6 +130,7 @@ public static class ApiDtos
         f.LayoutJson,
         f.ConfigJson,
         f.IsPublished,
+        HasDraft = f.DraftJson is not null,
         f.CreatedAt,
         f.UpdatedAt,
         TableId = table?.Id,
@@ -142,7 +143,7 @@ public static class ApiDtos
         Currency = currency,
 
         TimeZone = timeZone,
-        Form = new { form.Id, form.Kind, Actions = FormActions.Parse(form.Actions), form.IsReadOnly, form.Title, form.Description, form.LayoutJson, form.ConfigJson },
+        Form = new { form.Id, form.PublishedRevision, form.Kind, Actions = FormActions.Parse(form.Actions), form.IsReadOnly, form.Title, form.Description, form.LayoutJson, form.ConfigJson },
         Table = new
         {
             table.Id,

@@ -165,6 +165,9 @@ public sealed class FormConfig
     public string Description { get; set; } = "";
     public string LayoutJson { get; set; } = "[]";
     public string ConfigJson { get; set; } = "{}";
+    public string? DraftJson { get; set; }
+    public string EditRevision { get; set; } = Ids.NewShortId(12);
+    public string PublishedRevision { get; set; } = Ids.NewShortId(12);
     public bool IsPublished { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

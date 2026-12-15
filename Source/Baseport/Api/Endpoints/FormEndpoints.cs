@@ -66,10 +66,12 @@ public static class FormEndpoints
             return Results.Ok(ApiDtos.FormDto(form, table));
         });
 
-        app.MapPatch("/api/_admin/forms/{fpid}", async (AppDbContext db, string fpid, JsonObject patch, CancellationToken ct) =>
+        app.MapPatch("/api/_admin/forms/{fpid}", async (AppDbContext db, HttpContext ctx, string fpid, JsonObject patch, CancellationToken ct) =>
         {
             var form = await db.FormConfigs.FirstOrDefaultAsync(f => f.Id == fpid, ct);
             if (form == null) return Results.NotFound();
+            if (form.DraftJson is not null)
+                return ApiProblems.Write(ctx, ApiProblem.Conflict, "This form has an editor draft. Use the draft and publish routes.");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == form.TableId, ct);
             if (table == null) return Results.NotFound();
 
@@ -86,12 +88,11 @@ public static class FormEndpoints
             if (patch.ContainsKey("layoutJson")) form.LayoutJson = Str(patch, "layoutJson", "[]");
             if (patch.ContainsKey("configJson")) form.ConfigJson = Str(patch, "configJson", "{}");
             if (Bool(patch, "isPublished") is { } published) form.IsPublished = published;
-            form.UpdatedAt = DateTime.UtcNow;
 
             var errors = await ValidateDefinitionAsync(db, form, table, ct);
             if (errors.Count > 0) return Results.BadRequest(new { errors });
 
-            await db.SaveChangesAsync(ct);
+            if (await FormDraftEndpoints.SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
             return Results.Ok(ApiDtos.FormDto(form, table));
         });
 
@@ -133,39 +134,7 @@ $$"""
         {
             if (await LoadAsync(db, fpid, ctx.RequestAborted) is not { } loaded) return Results.NotFound();
             var (form, table, fields, plan) = loaded;
-            IReadOnlyList<FieldDefinition> visible;
-            if (form.Kind == FormKinds.List)
-            {
-                visible = ListColumns(form, fields);
-            }
-            else
-            {
-                var actions = FormActions.Parse(form.Actions);
-                var shown = new List<FieldDefinition>();
-                if (actions.Contains(FormActions.Submit))
-                    shown.AddRange(fields.Where(plan.Renders));
-                if (actions.Contains(FormActions.Lookup))
-                    shown.AddRange(LookupResultFields(form, fields).Where(f => !shown.Contains(f)));
-                visible = shown;
-            }
-            var childTables = new List<object>();
-            foreach (var childBlock in plan.Children)
-            {
-                var (child, childFields, block) = await ChildTableBlockAsync(db, table, childBlock, ctx.RequestAborted);
-                if (child is null || block is null) return Results.NotFound();
-                var visibleChild = VisibleChildColumns(childFields, block);
-                childTables.Add(new
-                {
-                    child.Id,
-                    child.Name,
-                    RefField = block.RefField.Name,
-                    Columns = visibleChild.Select(f => new { f.Name, f.Label, f.DataType, f.Currency })
-                });
-            }
-
-            var settings = await db.SettingsAsync();
-            return Results.Ok(ApiDtos.PublicFormSchema(form, table, visible, childTables,
-                settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
+            return await RenderSchemaAsync(db, form, table, fields, plan, ctx.RequestAborted);
         }).RequireRateLimiting(RateLimit.Schema);
 
         app.MapGet("/api/forms/{fpid}/reference/{fieldName}", async (AppDbContext db, HttpContext ctx, string fpid, string fieldName, string? q) =>
@@ -455,6 +424,44 @@ $$"""
         }
     }
 
+    internal static async Task<IResult> RenderSchemaAsync(AppDbContext db, FormConfig form, TableDefinition table,
+        List<FieldDefinition> fields, FormPlan plan, CancellationToken ct)
+    {
+        IReadOnlyList<FieldDefinition> visible;
+        if (form.Kind == FormKinds.List)
+        {
+            visible = ListColumns(form, fields);
+        }
+        else
+        {
+            var actions = FormActions.Parse(form.Actions);
+            var shown = new List<FieldDefinition>();
+            if (actions.Contains(FormActions.Submit))
+                shown.AddRange(fields.Where(plan.Renders));
+            if (actions.Contains(FormActions.Lookup))
+                shown.AddRange(LookupResultFields(form, fields).Where(f => !shown.Contains(f)));
+            visible = shown;
+        }
+        var childTables = new List<object>();
+        foreach (var childBlock in plan.Children)
+        {
+            var (child, childFields, block) = await ChildTableBlockAsync(db, table, childBlock, ct);
+            if (child is null || block is null) return Results.NotFound();
+            var visibleChild = VisibleChildColumns(childFields, block);
+            childTables.Add(new
+            {
+                child.Id,
+                child.Name,
+                RefField = block.RefField.Name,
+                Columns = visibleChild.Select(f => new { f.Name, f.Label, f.DataType, f.Currency })
+            });
+        }
+
+        var settings = await db.SettingsAsync();
+        return Results.Ok(ApiDtos.PublicFormSchema(form, table, visible, childTables,
+            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
+    }
+
     internal static bool AcceptsSubmissions(FormConfig form) =>
         form.Kind == FormKinds.Form && FormActions.Parse(form.Actions).Contains(FormActions.Submit);
 
@@ -506,7 +513,12 @@ $$"""
     internal static async Task<IReadOnlyList<string>> ValidateDefinitionAsync(
         AppDbContext db, FormConfig form, TableDefinition table, CancellationToken ct = default)
     {
-        var errors = FieldValidation.ValidateForm(form, table.Fields);
+        IReadOnlyList<string> errors;
+        try { errors = FieldValidation.ValidateForm(form, table.Fields); }
+        catch (InvalidOperationException ex) when (ex.Source == "System.Text.Json")
+        {
+            return ["Check the types of the layout and configuration properties."];
+        }
         if (errors.Count != 0 || form.Kind == FormKinds.List) return errors;
         if (FormPlan.Read(form.LayoutJson) is not { } plan) return ["Check the layout and child table selections."];
         foreach (var child in plan.Children)

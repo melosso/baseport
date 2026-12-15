@@ -48,6 +48,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<FieldDefinition>().ToTable("_fields");
         modelBuilder.Entity<Record>().ToTable("_records");
         modelBuilder.Entity<FormConfig>().ToTable("_forms");
+        modelBuilder.Entity<FormConfig>().Property(f => f.EditRevision).IsConcurrencyToken();
         modelBuilder.Entity<ActionDef>().ToTable("_actions");
         modelBuilder.Entity<PendingActionRun>().ToTable("_action_runs");
         modelBuilder.Entity<UserAccount>().ToTable("_users");

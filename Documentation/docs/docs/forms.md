@@ -15,6 +15,39 @@ The console generates an embed tag for each form:
 
 The form renders at the tag's position.
 
+## Drafts and publication
+
+The editor API requires an administrator session. All paths below start with `/api/_admin/forms`. Use the same form ID for the lifetime of a link or embed.
+
+| Request                | Effect                                                                                                                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /drafts`         | Create an unpublished form. Send `tableId`, an optional `kind` and `title`, and optionally a complete `document`. Omit the document to generate a starting layout from the table. |
+| `GET /{id}/draft`      | Read the saved draft, or the current definition if there is no draft.                                                                                                             |
+| `PUT /{id}/draft`      | Replace the draft with the edited document. Incomplete drafts can be saved.                                                                                                       |
+| `POST /{id}/preview`   | Send the edited document to get a rendering schema without saving, submitting or contacting a proxy. The preview has no public form ID.                                           |
+| `POST /{id}/publish`   | Validate the saved revision against the current tables and make it live atomically.                                                                                               |
+| `POST /{id}/unpublish` | Close public routes immediately and keep the draft.                                                                                                                               |
+
+Creation and draft reads return an editor envelope with `document`, `diagnostics` and an `ETag` response header. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
+
+```json
+{
+    "version": 1,
+    "title": "Contact us",
+    "description": "",
+    "actions": ["submit"],
+    "isReadOnly": false,
+    "layout": {
+        "rows": [{ "t": "row", "cols": [{ "w": 12, "items": ["Email"] }] }]
+    },
+    "config": {}
+}
+```
+
+Send the latest editor ETag, including its quotes, in `If-Match` on save, publish and unpublish. Retain the new ETag after each successful change. A missing header returns 400. A stale revision returns 412. Reload the draft and reconcile local edits before retrying. A failed publication returns 422 and leaves the previous public definition in place. The older `PATCH /{id}` route returns 409 while a draft exists.
+
+Public submissions accept editable fields in the published layout. The server discards values for inactive inputs and applies table defaults. A lookup result field alone does not grant write access.
+
 ## Kinds
 
 A form has one of two kinds, fixed at creation:
