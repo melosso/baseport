@@ -1,6 +1,6 @@
 // table and record import utility functions
 
-const IMPORT_ACCEPT = '.csv,.tsv,.txt,.json,.xml';
+const IMPORT_ACCEPT = '.csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml';
 
 let importFile = null;
 
@@ -159,7 +159,7 @@ async function createFromImport() {
     ui.toast(`Imported ${data.fieldCount} fields and ${data.recordCount} rows.`, 'success');
     ui.closeSheet();
     await loadTables();
-    selectTable(data.table);
+    navigate(`/tables/${data.table.id}`);
 }
 
 function openImportRecords() {

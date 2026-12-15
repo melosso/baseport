@@ -26,13 +26,13 @@ public static class DefinitionImport
         if (bytes.Length == 0) return ([], "The file is empty.");
         if (bytes.Length > MaxBytes) return ([], $"The file is larger than {MaxBytes / (1024 * 1024)} MB. Split it and import the parts.");
 
-        var text = new UTF8Encoding(false).GetString(bytes).TrimStart('\ufeff');
+        var text = Decode(bytes).TrimStart('\ufeff');
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
 
         string? error;
         var rows = ext switch
         {
-            ".json" => ParseJson(text, out error),
+            ".json" or ".jsonl" or ".ndjson" => ParseJson(text, out error),
             ".xml" => ParseXml(text, out error),
             _ => ParseDelimited(text, out error)
         };
@@ -46,12 +46,82 @@ public static class DefinitionImport
     {
         error = null;
         JsonNode? node;
-        try { node = JsonNode.Parse(text); }
-        catch (Exception ex) { error = $"The file is not valid JSON: {ex.Message}"; return []; }
+        try { node = JsonNode.Parse(text, documentOptions: Lenient); }
+        catch (Exception ex)
+        {
+            if (JsonLines(text) is { } lines) return lines;
+            error = $"The file is not valid JSON: {ex.Message}"; return [];
+        }
 
         var records = OpenApiProxy.Records(node);
+        if (records.Count == 0 || ReferenceEquals(records[0], node))
+            records = Collection(node) is { Count: > 0 } found ? found : records;
         if (records.Count == 0) { error = "The JSON stores no array of objects to import."; return []; }
         return records;
+    }
+
+    private static readonly JsonDocumentOptions Lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+
+    private static List<JsonObject>? JsonLines(string text)
+    {
+        var rows = new List<JsonObject>();
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.Trim().Length == 0) continue;
+            try { if (JsonNode.Parse(line) is JsonObject row) rows.Add(row); else return null; }
+            catch (JsonException) { return null; }
+        }
+        return rows.Count > 0 ? rows : null;
+    }
+
+    private static IReadOnlyList<JsonObject> Collection(JsonNode? node)
+    {
+        if (node is JsonArray top) return Table(top);
+        if (node is not JsonObject obj) return [];
+        IReadOnlyList<JsonObject> best = Keyed(obj);
+        foreach (var (_, value) in obj)
+        {
+            var found = Collection(value);
+            if (found.Count > best.Count) best = found;
+        }
+        return best;
+    }
+
+    private static IReadOnlyList<JsonObject> Keyed(JsonObject obj)
+    {
+        if (obj.Count < 2 || obj.Any(kv => kv.Value is not JsonObject)) return [];
+        return obj.Select(kv =>
+        {
+            var row = kv.Value!.AsObject();
+            if (!row.ContainsKey("id")) row["id"] = kv.Key;
+            return row;
+        }).ToList();
+    }
+
+    private static IReadOnlyList<JsonObject> Table(JsonArray arr)
+    {
+        if (arr.Count < 2 || arr[0] is not JsonArray head || head.Any(h => h is not JsonValue v || v.GetValueKind() != JsonValueKind.String))
+            return arr.OfType<JsonObject>().ToList();
+        var names = head.Select(h => h!.GetValue<string>()).ToList();
+        return arr.Skip(1).OfType<JsonArray>().Select(cells =>
+        {
+            var row = new JsonObject();
+            for (var i = 0; i < names.Count && i < cells.Count; i++) row[names[i]] = cells[i]?.DeepClone();
+            return row;
+        }).ToList();
+    }
+
+    private static string Decode(byte[] bytes)
+    {
+        try
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, throwOnInvalidBytes: true), detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            return CodePagesEncodingProvider.Instance.GetEncoding(1252)!.GetString(bytes);
+        }
     }
 
     private const int MaxXmlDepth = 4;
@@ -226,7 +296,10 @@ public static class DefinitionImport
         return rows;
     }
 
-    public static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool detectChoices = true)
+    public static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool detectChoices = true) =>
+        InferFields(rows, detectChoices, 0);
+
+    private static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool detectChoices, int depth)
     {
         var props = new List<OpenApiProxy.FieldProp>();
         var columns = new List<string>();
@@ -248,7 +321,7 @@ public static class DefinitionImport
             }
 
             var required = present > 0 && present == Math.Min(rows.Count, SampleRows);
-            var prop = Classify(column, values, required, detectChoices);
+            var prop = Classify(column, values, required, detectChoices, depth);
 
             if (required && OpenApiProxy.MapFieldType(prop) == "boolean") prop = prop with { Required = false };
             props.Add(prop);
@@ -256,14 +329,20 @@ public static class DefinitionImport
         return props;
     }
 
-    private static OpenApiProxy.FieldProp Classify(string name, List<JsonNode?> values, bool required, bool detectChoices)
+    private static OpenApiProxy.FieldProp Classify(string name, List<JsonNode?> values, bool required, bool detectChoices, int depth)
     {
         var none = new List<string>();
         if (values.Count == 0) return new OpenApiProxy.FieldProp(name, "string", "", none, false);
 
         var kinds = values.Select(v => v!.GetValueKind()).ToList();
-        if (kinds.All(k => k == System.Text.Json.JsonValueKind.Object)) return new OpenApiProxy.FieldProp(name, "object", "", none, required);
-        if (kinds.All(k => k == System.Text.Json.JsonValueKind.Array)) return new OpenApiProxy.FieldProp(name, "array", "", none, required);
+        if (kinds.All(k => k == System.Text.Json.JsonValueKind.Object))
+            return new OpenApiProxy.FieldProp(name, "object", "", none, required, Members(values.Cast<JsonObject>().ToList(), detectChoices, depth));
+        if (kinds.All(k => k == System.Text.Json.JsonValueKind.Array))
+        {
+            var items = values.SelectMany(v => v!.AsArray()).ToList();
+            var rows = items.Count > 0 && items.All(i => i is JsonObject) ? items.Cast<JsonObject>().ToList() : [];
+            return new OpenApiProxy.FieldProp(name, "array", "", none, required, Members(rows, detectChoices, depth));
+        }
         if (kinds.All(k => k is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)) return new OpenApiProxy.FieldProp(name, "boolean", "", none, required);
         if (kinds.All(k => k == System.Text.Json.JsonValueKind.Number)) return new OpenApiProxy.FieldProp(name, "number", "", none, required);
 
@@ -391,6 +470,33 @@ public static class DefinitionImport
         return (prepared, errors);
     }
 
+    private static IReadOnlyList<OpenApiProxy.FieldProp>? Members(IReadOnlyList<JsonObject> rows, bool detectChoices, int depth)
+    {
+        if (rows.Count == 0 || depth >= FieldValidation.MaxNestingDepth) return null;
+        var keys = rows.SelectMany(r => r.Select(kv => kv.Key));
+        // Nested values keep their original keys: a member name must equal the key.
+        if (keys.Any(k => SafeName(k, 0) != k)) return null;
+        return InferFields(rows, detectChoices, depth + 1);
+    }
+
+    private static string NestedSchema(IReadOnlyList<OpenApiProxy.FieldProp> members) =>
+        JsonSerializer.Serialize(new
+        {
+            fields = members.Select((m, i) => new
+            {
+                name = m.Name,
+                dataType = OpenApiProxy.MapFieldType(m),
+                isRequired = m.Required,
+                optionsJson = OptionsFor(m),
+                position = i
+            })
+        });
+
+    private static string OptionsFor(OpenApiProxy.FieldProp prop) =>
+        prop.Members is { Count: > 0 } members ? NestedSchema(members)
+        : prop.EnumValues.Count > 0 ? JsonSerializer.Serialize(prop.EnumValues)
+        : "[]";
+
     public static IReadOnlyList<FieldDefinition> ToFields(IReadOnlyList<OpenApiProxy.FieldProp> props)
     {
         var fields = new List<FieldDefinition>();
@@ -406,7 +512,7 @@ public static class DefinitionImport
                 Name = name,
                 Label = name == prop.Name ? "" : prop.Name,
                 DataType = OpenApiProxy.MapFieldType(prop),
-                OptionsJson = prop.EnumValues.Count > 0 ? JsonSerializer.Serialize(prop.EnumValues) : "[]",
+                OptionsJson = OptionsFor(prop),
                 IsRequired = prop.Required,
                 Position = i
             });

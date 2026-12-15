@@ -910,6 +910,10 @@ body:has(#navDrawer[open]) {
     border-radius: calc(var(--radius) - 2px);
 }
 
+.sql-main .CodeMirror-scroll {
+    min-height: 14rem;
+}
+
 .sql-main .CodeMirror-focused {
     border-color: hsl(var(--ring));
 }

@@ -183,6 +183,11 @@ test('PagesRunNoInlineScriptOrHandler', () => {
     assert.deepStrictEqual(hits, []);
 });
 
+test('CreatedTableIsOpenedByRoute', () => {
+    const hits = ADMIN_SCRIPTS.filter((f) => f !== 'js/core.js' && /\bselectTable\(/.test(readSource('wwwroot', f).replace(/function selectTable\(/, '')));
+    assert.deepStrictEqual(hits, [], 'open a table with navigate(), or /tables keeps its stale list');
+});
+
 test('TrustedTypesPolicyLoadsBeforeUi', () => {
     for (const page of [
         'admin/_footer.html',

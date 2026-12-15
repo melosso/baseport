@@ -16,7 +16,7 @@ description: "Create a table from a file or an API, import records, and keep a t
 
 | Format    | Detection           | Rows                                                  |
 | --------- | ------------------- | ----------------------------------------------------- |
-| JSON      | `.json` extension   | An array of objects, or an object containing one      |
+| JSON      | `.json`, `.jsonl` or `.ndjson` extension | The largest array of objects at any depth, objects keyed by id, an array of arrays with a header row, or one object per line |
 | XML       | `.xml` extension    | Repeated elements, nesting up to 4 levels             |
 | Delimited | Any other extension | Header row plus rows; delimiter `,`, `;`, tab or `\|` |
 
@@ -25,7 +25,7 @@ description: "Create a table from a file or an API, import records, and keep a t
 | File size | 8 MB             |
 | Rows      | 5,000 per import |
 
-A UTF-8 byte order mark is ignored.
+A file with a UTF-8 or UTF-16 byte order mark is decoded in that encoding. A file without one is read as UTF-8, or as Windows-1252 if it is not valid UTF-8. JSON accepts comments and trailing commas. An object keyed by id stores the key in `id` if the object has no `id` member.
 
 ## New table from a file
 
@@ -39,9 +39,13 @@ Field names are derived from the column headers (non-alphanumeric characters bec
 | All e-mail addresses                                                   | `email`                                               |
 | All `http://` or `https://`                                            | `url`                                                 |
 | 2 to 12 distinct values, each used at least twice, up to 48 characters | `select`                                              |
+| All objects                                                            | `json`                                                |
+| All arrays                                                             | `array`                                               |
 | Anything else                                                          | `text`                                                |
 
 A column with a value in every sampled row becomes **Required**, except booleans.
+
+The members of a `json` field and of an `array` of objects are inferred with the same rules, up to 3 levels deep. A member whose key is not a valid field name leaves that object or array free-form.
 
 The sheet shows a preview first: inferred fields, the first five mapped rows and any validation errors. With **Also import the rows** selected, the rows are imported in the same request.
 

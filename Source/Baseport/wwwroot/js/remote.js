@@ -366,7 +366,7 @@ async function openRemoteImport() {
             ui.closeSheet();
             ui.toast('Import started.', 'success');
             await loadTables();
-            selectTable(started.table);
+            navigate(`/tables/${started.table.id}`);
             await followRun(started.run.id);
         })
     );
@@ -383,11 +383,7 @@ async function followRun(id) {
         if (run.status === 'done') ui.toast(runSummary(run), 'success', 8000);
         else ui.toast(run.message || 'The import failed.', 'error', 10000);
         run.errors.forEach((e) => ui.toast(e, 'error', 10000));
-        await loadTables();
-        if (currentTablePublicId === run.tableId) {
-            const table = currentTables.find((t) => t.id === run.tableId);
-            if (table) selectTable(table);
-        }
+        await reloadTables();
         return;
     }
 }
