@@ -45,6 +45,23 @@ public static class ActionTriggerGuard
 
 public static class ActionEngine
 {
+    internal static void Enqueue(AppDbContext db, string tableId, string recordId, string trigger, string actionId, string version)
+    {
+        db.PendingActionRuns.Add(new PendingActionRun
+        {
+            Id = Ids.NewShortId(12),
+            ActionDefId = actionId,
+            TableId = tableId,
+            RecordId = recordId,
+            TriggerKind = trigger,
+            Status = ActionRunStatus.Pending,
+            StepsHash = version,
+            NextAttemptAt = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+    }
+
     public static async Task EnqueueTriggeredRunsAsync(AppDbContext db, IReadOnlyList<RecordEvent> events, CancellationToken ct = default)
     {
         if (ActionTriggerGuard.Suppressed || events.Count == 0) return;
@@ -57,19 +74,7 @@ public static class ActionEngine
 
             foreach (var def in ActionDefCache.For(e.TableId, trigger))
             {
-                db.PendingActionRuns.Add(new PendingActionRun
-                {
-                    Id = Ids.NewShortId(12),
-                    ActionDefId = def.Id,
-                    TableId = e.TableId,
-                    RecordId = e.RecordId,
-                    TriggerKind = trigger,
-                    Status = ActionRunStatus.Pending,
-                    StepsHash = ActionRunner.Hash(def.StepsJson),
-                    NextAttemptAt = DateTime.UtcNow,
-                    CreatedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
-                });
+                Enqueue(db, e.TableId, e.RecordId, trigger, def.Id, ActionRunner.Hash(def.StepsJson));
                 added = true;
             }
         }

@@ -1,5 +1,6 @@
 let formsAll = [];
 let formEditingId = null;
+let formEditorTag = '';
 let formKind = 'form';
 let formActions = ['submit'];
 let formConfigDraft = {};
@@ -62,8 +63,9 @@ function deleteForm(id) {
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {
-            const res = await fetch(`/api/_admin/forms/${id}`, {
-                method: 'DELETE'
+            const res = await fetch(`/api/_admin/forms/${id}?confirm=true`, {
+                method: 'DELETE',
+                headers: { 'If-Match': formEditorTag }
             });
             if (
                 !(await ui.handle(res, {
@@ -111,15 +113,15 @@ function newForm() {
 }
 
 async function editForm(id) {
-    const f = await fetch(`/api/_admin/forms/${id}`)
-        .then((r) => r.json())
-        .catch(() => null);
+    const response = await fetch(`/api/_admin/forms/${id}`);
+    const f = await ui.handle(response, { failure: 'Failed to load the form.' });
     if (!f || !f.id)
         return navigate('/forms', {
             replace: true
         });
 
     formEditingId = f.id;
+    formEditorTag = response.headers.get('ETag') || '';
     document.getElementById('formPreviewBtn').classList.remove('hidden');
     document.getElementById('formDeleteBtn').classList.remove('hidden');
     refreshSidebar('forms');
@@ -904,6 +906,7 @@ async function saveForm(btn) {
             ? await fetch(`/api/_admin/forms/${formEditingId}`, {
                   method: 'PATCH',
                   headers: {
+                      'If-Match': formEditorTag,
                       'Content-Type': 'application/json'
                   },
                   body: JSON.stringify(body)
@@ -921,6 +924,7 @@ async function saveForm(btn) {
             failure: 'Failed to save the form.'
         });
         if (!saved) return;
+        formEditorTag = res.headers.get('ETag') || '';
         formOriginalSnapshot = JSON.stringify(body); // just persisted; navigate() below must not think this is still unsaved
         await loadTables();
         await navigate(`/forms/${saved.id}`);

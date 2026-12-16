@@ -28,7 +28,7 @@ The editor API requires an administrator session. All paths below start with `/a
 | `POST /{id}/publish`   | Validate the saved revision against the current tables and make it live atomically.                                                                                               |
 | `POST /{id}/unpublish` | Close public routes immediately and keep the draft.                                                                                                                               |
 
-Creation and draft reads return an editor envelope with `document`, `diagnostics` and an `ETag` response header. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
+Creation, draft reads and saves return `document`, `diagnostics`, `comparison` and an `ETag` response header. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
 
 ```json
 {
@@ -44,13 +44,23 @@ Creation and draft reads return an editor envelope with `document`, `diagnostics
 }
 ```
 
-Send the latest editor ETag, including its quotes, in `If-Match` on save, publish and unpublish. Retain the new ETag after each successful change. A missing header returns 400. A stale revision returns 412. Reload the draft and reconcile local edits before retrying. A failed publication returns 422 and leaves the previous public definition in place. The older `PATCH /{id}` route returns 409 while a draft exists.
+Send the latest editor ETag, including its quotes, in `If-Match` on save, publish and unpublish. Retain the new ETag after each successful change. A missing header returns 400. A stale revision returns 412. Reload the draft and reconcile local edits before retrying. A failed publication returns 422 and leaves the previous public definition in place. For the older editor, read the ETag from `GET /{id}`. Send it in `If-Match` on `PATCH /{id}` and `DELETE /{id}?confirm=true`. PATCH returns 409 while an editor draft exists. Deletion requires explicit confirmation. It closes the form and removes its draft while retaining submitted records, receipts, release history and audit entries.
+
+### Review before publication
+
+The server assigns stable component IDs and binds public field names to field IDs. Keep the IDs when moving a row or editing its label. Legacy matrices and implicit child columns are converted once. Adding a table field leaves the visitor's selection unchanged. An older linked form keeps its two-step submission protocol until publication.
+
+Inspect `comparison.previous` and `comparison.proposed` on the saved draft. `comparison.changes` identifies changes to fields, permissions, destinations and actions. Credentials remain on the configured connection. Proxy destinations and action versions are compared using fingerprints. The server rechecks the contract during publication and submission. A missing dependency closes visitor access. Withdraw or change dependent forms before removing a table, renaming a bound field, changing a proxy destination or changing a bound create workflow.
+
+Each diagnostic includes `code`, `componentId`, `path` and `message`. A field recreated with the same name has a new ID. Review the proposed mapping before sending `PUT /{id}/draft?rebind=true` with the current ETag to accept new bindings. This only saves a draft. Restored versions with no reliable binding history also require review. Publication and preview return 422 with `diagnostics` and the existing `errors` array for invalid definitions.
+
+The admin request limit is 1 MiB. Layout and configuration together allow 256 KiB of UTF-8 JSON, 8,192 values, 12 levels of nesting and 256 entries per array. Duplicate properties in layout or configuration are rejected.
 
 Public submissions accept editable fields in the published layout. The server discards values for inactive inputs and applies table defaults. A lookup result field alone does not grant write access.
 
 ### Release history
 
-Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed complete submissions. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.
+Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed local submissions with receipts for that revision. Each new flat submission counts once. An identical retry of a complete submission reuses its receipt. Older flat submissions and remote calls have no local receipt. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.
 
 To recover a previous version, fetch the current editor ETag and send it in `If-Match` on `POST /{id}/releases/{releaseId}/restore`. If a draft exists, review it first. Add `?replaceDraft=true` to confirm replacement. Check the returned diagnostics against the current schema. Visitors keep seeing the live version until you publish. Publishing creates another release at the same link.
 

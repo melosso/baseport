@@ -40,8 +40,9 @@ public static class TableEndpoints
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
-        app.MapPatch("/api/_admin/tables/{publicId}", async (AppDbContext db, HttpContext ctx, string publicId, JsonObject patch) =>
+        app.MapPatch("/api/_admin/tables/{publicId}", async (AppDbContext db, HttpContext ctx, string publicId, JsonObject patch, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
 
@@ -82,8 +83,8 @@ public static class TableEndpoints
                 if (patch["proxyReadUrl"] is JsonValue pr && pr.TryGetValue<string>(out var readUrl)) table.ProxyReadUrl = readUrl.Trim();
                 if (patch["proxyMethod"] is JsonValue pm && pm.TryGetValue<string>(out var method)) table.ProxyMethod = method.Trim().ToUpperInvariant();
 
-                if (patch["proxyToken"] is JsonValue pt && pt.TryGetValue<string>(out var token) && !string.IsNullOrWhiteSpace(token))
-                    table.ProxyTokenProtected = Secrets.Protect(token.Trim());
+                if (patch["proxyToken"] is JsonValue pt && pt.TryGetValue<string>(out var proxyToken) && !string.IsNullOrWhiteSpace(proxyToken))
+                    table.ProxyTokenProtected = Secrets.Protect(proxyToken.Trim());
                 if (patch["clearProxyToken"] is JsonValue ct && ct.TryGetValue<bool>(out var clear) && clear)
                     table.ProxyTokenProtected = "";
             }
@@ -107,12 +108,16 @@ public static class TableEndpoints
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
 
             table.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
+            if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(token);
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
-        app.MapPost("/api/_admin/tables/{publicId}/fields", async (AppDbContext db, string publicId, FieldDefinition field) =>
+        app.MapPost("/api/_admin/tables/{publicId}/fields", async (AppDbContext db, string publicId, FieldDefinition field, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
             var others = table.Fields.Select(f => f.Name).ToList();
@@ -130,7 +135,10 @@ public static class TableEndpoints
             field.Position = table.Fields.Count == 0 ? 0 : table.Fields.Max(f => f.Position) + 1;
             db.Fields.Add(field);
             table.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
+            if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(token);
 
             await RecordIndexes.SyncAsync(db, table);
             await RecordEngine.ReconcileComputedAsync(db, table, new[] { field.Name });
@@ -159,8 +167,9 @@ public static class TableEndpoints
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
-        app.MapPatch("/api/_admin/tables/{publicId}/fields/{fpid}", async (AppDbContext db, string publicId, string fpid, JsonObject patch) =>
+        app.MapPatch("/api/_admin/tables/{publicId}/fields/{fpid}", async (AppDbContext db, string publicId, string fpid, JsonObject patch, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
             var field = table.Fields.FirstOrDefault(f => f.Id == fpid);
@@ -207,7 +216,10 @@ public static class TableEndpoints
             if (conflicts.Count > 0) return Results.Conflict(new { errors = conflicts });
 
             table.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
+            if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(token);
 
             await RecordEngine.RenameFieldDataAsync(db, table, wasName, field.Name);
 
@@ -219,8 +231,9 @@ public static class TableEndpoints
             return Results.Ok(ApiDtos.FieldDto(field));
         });
 
-        app.MapDelete("/api/_admin/tables/{publicId}/fields/{fpid}", async (AppDbContext db, string publicId, string fpid) =>
+        app.MapDelete("/api/_admin/tables/{publicId}/fields/{fpid}", async (AppDbContext db, string publicId, string fpid, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
             var field = table.Fields.FirstOrDefault(f => f.Id == fpid);
@@ -233,53 +246,35 @@ public static class TableEndpoints
                 var r = JsExpr.Validate(other.Expression, all);
                 if (r.ReferencedFields.Contains(field.Name)) blocked.Add($"{other.Name} references '{field.Name}'.");
             }
-            var forms = await db.FormConfigs.Where(x => x.TableId == table.Id).ToListAsync();
-            foreach (var form in forms)
-            {
-                try
-                {
-                    var el = JsonSerializer.Deserialize<JsonElement>(form.LayoutJson);
-                    JsonElement rows = el.ValueKind == JsonValueKind.Object && el.TryGetProperty("rows", out var r2) ? r2 : el;
-                    if (rows.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var row in rows.EnumerateArray())
-                        {
-                            if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty("cols", out var cols) && cols.ValueKind == JsonValueKind.Array)
-                                foreach (var col in cols.EnumerateArray())
-                                {
-                                    if (col.ValueKind == JsonValueKind.Object && col.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
-                                        foreach (var item in items.EnumerateArray())
-                                            if (item.ValueKind == JsonValueKind.String && item.GetString() == field.Name)
-                                                blocked.Add($"Form '{form.Title}' uses '{field.Name}' in its layout.");
-                                }
-                        }
-                    }
-                }
-                catch (JsonException)
-                {
-                    blocked.Add($"Form '{form.Title}' has an unreadable layout.");
-                }
-            }
             if (field.Name == table.ScopeField)
                 blocked.Add($"'{field.Name}' scopes this endpoint per customer. Clear the scope first.");
             if (blocked.Count > 0) return Results.Conflict(new { errors = blocked });
 
             db.Fields.Remove(field);
             table.UpdatedAt = DateTime.UtcNow;
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
+            if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(token);
 
             await RecordIndexes.DropForAsync(db, new[] { field });
             await RecordEngine.DropFieldDataAsync(db, table, field.Name);
             return Results.Ok(new { deleted = field.Id });
         });
 
-        app.MapDelete("/api/_admin/tables/{publicId}", async (AppDbContext db, string publicId) =>
+        app.MapDelete("/api/_admin/tables/{publicId}", async (AppDbContext db, string publicId, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
+            if (await db.FormConfigs.AnyAsync(f => f.TableId == table.Id, token))
+                return Results.Conflict(new { errors = new[] { "Delete this table’s forms and drafts explicitly before removing the table." } });
             db.Clones.RemoveRange(db.Clones.Where(c => c.TableId == table.Id));
             db.Tables.Remove(table);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
+            if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(token);
             await RecordIndexes.DropForAsync(db, table.Fields);
             return Results.Ok(new { deleted = table.Id });
         });

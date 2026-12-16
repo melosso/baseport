@@ -8,9 +8,15 @@ internal static class FormSubmission
 {
     internal sealed record Result(SubmissionReceipt? Receipt, IResult? Error, long AddedBytes = 0);
 
-    internal static async Task SaveRecordAsync(AppDbContext db, TableDefinition table, string id, JsonObject obj, CancellationToken ct)
+    internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct)
     {
         db.Records.Add(new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow });
+        // Use the versions rechecked inside this transaction, even during an action cache reload.
+        var contract = FormContract.Read(form.ContractJson);
+        using var guard = contract == null ? null : ActionTriggerGuard.Suppress();
+        if (contract != null)
+            foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id))
+                ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version);
         await db.SaveChangesAsync(ct);
     }
 
@@ -98,7 +104,7 @@ internal static class FormSubmission
         if (previous is null)
         {
             db.FormAttachments.AddRange(attachments);
-            await SaveRecordAsync(db, table, parentId, parent, ct);
+            await SaveRecordAsync(db, form, table, parentId, parent, ct);
         }
 
         var rowIds = previous is null ? new List<string>() : JsonSerializer.Deserialize<List<string>>(previous.RowIdsJson)!;
@@ -133,7 +139,7 @@ internal static class FormSubmission
                     replayId, columns, component.ComponentId, index) is { } error) return new(null, error);
                 if (previous is not null) continue;
                 var id = Ids.NewShortId(12);
-                await SaveRecordAsync(db, child, id, values, ct);
+                await SaveRecordAsync(db, form, child, id, values, ct);
                 rowIds.Add(id);
             }
         }

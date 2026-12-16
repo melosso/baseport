@@ -39,6 +39,7 @@ public static class SchemaBootstrap
         UserTokens.Configure(settings);
         await db.SaveChangesAsync();
 
+        await FormReview.UpgradeAsync(db);
         EmbedOrigins.Set(settings.AllowedOrigins);
         ProxyTarget.Configure(settings);
         FileStore.Configure(settings);

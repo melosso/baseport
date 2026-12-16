@@ -168,6 +168,7 @@ internal sealed class FormRelease
     public DateTime? PublishedAt { get; init; }
     public required string Summary { get; init; }
     public required string DocumentJson { get; init; }
+    public string? ContractJson { get; set; }
 }
 
 internal sealed class SubmissionReceipt
@@ -208,6 +209,7 @@ public sealed class FormConfig
     public string LayoutJson { get; set; } = "[]";
     public string ConfigJson { get; set; } = "{}";
     public string? DraftJson { get; set; }
+    public string? ContractJson { get; set; }
     public string? DraftAuthorId { get; set; }
     public string EditRevision { get; set; } = Ids.NewShortId(12);
     public string PublishedRevision { get; set; } = Ids.NewShortId(12);

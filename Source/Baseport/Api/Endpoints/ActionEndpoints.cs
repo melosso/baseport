@@ -15,8 +15,9 @@ public static class ActionEndpoints
             return Results.Ok(actions.Select(ApiDtos.ActionDto));
         });
 
-        app.MapPost("/api/_admin/actions", async (AppDbContext db, JsonObject body) =>
+        app.MapPost("/api/_admin/actions", async (AppDbContext db, JsonObject body, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var tablePid = Str(body, "tableId");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == tablePid);
             if (table == null) return Results.BadRequest(new { errors = new[] { "Select a table for this action." } });
@@ -37,7 +38,10 @@ public static class ActionEndpoints
             if (errors.Count > 0) return Results.BadRequest(new { errors });
 
             db.Actions.Add(action);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(ct);
+            if (await FormContract.ConflictAsync(db, action.TableId, ct) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(ct);
             await ActionDefCache.ReloadFromDbAsync(db);
             return Results.Ok(ApiDtos.ActionDto(action));
         });
@@ -49,8 +53,9 @@ public static class ActionEndpoints
             return Results.Ok(ApiDtos.ActionDto(action));
         });
 
-        app.MapPatch("/api/_admin/actions/{apid}", async (AppDbContext db, string apid, JsonObject patch) =>
+        app.MapPatch("/api/_admin/actions/{apid}", async (AppDbContext db, string apid, JsonObject patch, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var action = await db.Actions.FirstOrDefaultAsync(a => a.Id == apid);
             if (action == null) return Results.NotFound();
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == action.TableId);
@@ -69,17 +74,24 @@ public static class ActionEndpoints
             var errors = FieldValidation.ValidateActionDef(action, table.Fields);
             if (errors.Count > 0) return Results.BadRequest(new { errors });
 
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(ct);
+            if (await FormContract.ConflictAsync(db, action.TableId, ct) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(ct);
             await ActionDefCache.ReloadFromDbAsync(db);
             return Results.Ok(ApiDtos.ActionDto(action));
         });
 
-        app.MapDelete("/api/_admin/actions/{apid}", async (AppDbContext db, string apid) =>
+        app.MapDelete("/api/_admin/actions/{apid}", async (AppDbContext db, string apid, CancellationToken ct) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var action = await db.Actions.FirstOrDefaultAsync(a => a.Id == apid);
             if (action == null) return Results.NotFound();
             db.Actions.Remove(action);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(ct);
+            if (await FormContract.ConflictAsync(db, action.TableId, ct) is { } dependency)
+                return Results.Conflict(new { errors = new[] { dependency } });
+            await tx.CommitAsync(ct);
             await ActionDefCache.ReloadFromDbAsync(db);
             return Results.Ok(new { deleted = action.Id });
         });

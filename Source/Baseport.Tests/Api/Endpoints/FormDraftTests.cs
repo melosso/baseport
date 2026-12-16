@@ -43,8 +43,17 @@ public sealed class FormDraftTests : IDisposable
     private sealed record Response(int Status, JsonNode? Body, string Tag, string Allow, string? Actor);
     private sealed record BodyFeature(bool CanHaveBody) : IHttpRequestBodyDetectionFeature;
 
+    private sealed class SubmissionStream(byte[] data, Func<Task>? beforeRead) : MemoryStream(data)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0 && beforeRead != null) await beforeRead();
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
     private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null, string? token = null, string? cookie = null,
-        string? release = null, string? query = null, string? revision = null)
+        string? release = null, string? query = null, string? revision = null, Func<Task>? beforeRead = null, string? field = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -55,6 +64,10 @@ public sealed class FormDraftTests : IDisposable
         var key = path.Contains("{publicId}", StringComparison.Ordinal) ? "publicId" : "fpid";
         ctx.Request.Path = path.Replace("{" + key + "}", id);
         if (id != null) ctx.Request.RouteValues[key] = id;
+        if (field != null) ctx.Request.RouteValues["fpid"] = field;
+        if (path.Contains("{apid}", StringComparison.Ordinal)) ctx.Request.RouteValues["apid"] = id;
+        foreach (var parameter in new[] { "childTable", "attachmentId", "fieldName" })
+            if (path.Contains("{" + parameter + "}", StringComparison.Ordinal)) ctx.Request.RouteValues[parameter] = Ids.NewShortId(12);
         if (release != null) ctx.Request.RouteValues["releaseId"] = release;
         if (query != null) ctx.Request.QueryString = new QueryString(query);
         if (revision != null) ctx.Request.Headers["X-Form-Revision"] = revision;
@@ -68,7 +81,7 @@ public sealed class FormDraftTests : IDisposable
         if (token != null) ctx.Request.Headers.Authorization = "Bearer " + token;
         if (cookie != null) ctx.Request.Headers.Cookie = $"{AdminAuth.AuthCookie}={cookie}";
         if (tag != null) ctx.Request.Headers.IfMatch = tag;
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(body?.ToJsonString() ?? ""));
+        using var input = new SubmissionStream(Encoding.UTF8.GetBytes(body?.ToJsonString() ?? ""), beforeRead);
         if (body != null)
         {
             ctx.Features.Set<IHttpRequestBodyDetectionFeature>(new BodyFeature(true));
@@ -137,7 +150,7 @@ public sealed class FormDraftTests : IDisposable
         {
             ["actions"] = new JsonArray("submit"),
             ["configJson"] = config
-        });
+        }, tag: (await SendAsync("GET", Admin, id)).Tag);
         Assert.Equal(400, result.Status);
         Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
         Assert.Equal(200, (await SendAsync("GET", Schema, id, token: token)).Status);
@@ -664,5 +677,319 @@ public sealed class FormDraftTests : IDisposable
         Assert.Equal("Custom", (string?)created.Body["document"]!["title"]);
         document["version"] = 2;
         Assert.Equal(400, (await SendAsync("POST", "/api/_admin/forms/drafts", body: body)).Status);
+    }
+
+    [Fact]
+    public async Task LegacyWritesAndDeletionRequireTheCurrentEditorTag()
+    {
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var published = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var edit = new JsonObject { ["title"] = "Updated" };
+        Assert.Equal(400, (await SendAsync("PATCH", Admin, id, edit)).Status);
+        Assert.Equal(412, (await SendAsync("PATCH", Admin, id, edit, created.Tag)).Status);
+        Assert.Equal(published.Tag, (await SendAsync("GET", Admin, id)).Tag);
+        var saved = await SendAsync("PATCH", Admin, id, edit, published.Tag);
+        Assert.Equal(200, saved.Status);
+        Assert.Equal(200, (await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Example" })).Status);
+        const string confirm = "?confirm=true";
+        Assert.Equal(400, (await SendAsync("DELETE", Admin, id, query: confirm)).Status);
+        Assert.Equal(412, (await SendAsync("DELETE", Admin, id, tag: published.Tag, query: confirm)).Status);
+        Assert.Equal(400, (await SendAsync("DELETE", Admin, id, tag: saved.Tag)).Status);
+        Assert.Equal(200, (await SendAsync("DELETE", Admin, id, tag: saved.Tag, query: confirm)).Status);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+        var history = await SendAsync("GET", Admin + "/releases", id);
+        Assert.Equal(2, (int?)history.Body!["total"]);
+        Assert.Equal(1, (int?)history.Body["rows"]![0]!["submissionCount"]);
+        await using var db = TestDb.Open(_connection);
+        Assert.Single(db.Records);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PublicationDuringBodyReadRejectsTheOldSubmission(bool complete)
+    {
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var revision = (string)first.Body!["publishedRevision"]!;
+        var document = first.Body["document"]!;
+        document["title"] = "Next";
+        var saved = await SendAsync("PUT", Admin + "/draft", id, document, first.Tag);
+        var data = new JsonObject { ["Subject"] = "Example" };
+        var body = complete ? new JsonObject { ["publishedRevision"] = revision, ["parent"] = data, ["children"] = new JsonObject() } : data;
+        var response = await SendAsync("POST", complete ? "/api/forms/{fpid}/submissions" : Submit, id, body,
+            revision: revision, beforeRead: async () =>
+            {
+                Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag)).Status);
+            });
+        Assert.Equal(409, response.Status);
+        Assert.Contains("Reload", response.Body!.ToString());
+        await using var db = TestDb.Open(_connection);
+        Assert.Empty(db.Records);
+        Assert.Empty(db.SubmissionReceipts);
+        Assert.Empty(db.PendingActionRuns);
+    }
+
+    private const string TableRoute = "/api/_admin/tables/{publicId}";
+    private const string FieldRoute = TableRoute + "/fields/{fpid}";
+
+    [Fact]
+    public async Task ReusedNameCannotRedirectAnExistingBindingOrARestoredDraft()
+    {
+        await using var db = TestDb.Open(_connection);
+        var field = await db.Fields.SingleAsync(f => f.Name == "Subject", _ct);
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var binding = Assert.Single(created.Body["document"]!["contract"]!["bindings"]!.AsArray());
+        Assert.Equal(field.Id, (string?)binding!["fieldId"]);
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var release = (await db.FormReleases.SingleAsync(_ct)).Id;
+        Assert.Equal(409, (await SendAsync("DELETE", TableRoute, _tableId)).Status);
+        Assert.Equal(409, (await SendAsync("DELETE", FieldRoute, _tableId, field: field.Id)).Status);
+        Assert.Equal(409, (await SendAsync("PATCH", FieldRoute, _tableId, new JsonObject { ["name"] = "NewName" }, field: field.Id)).Status);
+        Assert.Equal(200, (await SendAsync("GET", Schema, id)).Status);
+        db.Fields.Remove(field);
+        await db.SaveChangesAsync(_ct);
+        db.Fields.Add(new() { Id = Ids.NewShortId(12), TableId = _tableId, Name = "Subject" });
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+        Assert.Equal(404, (await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Wrong" })).Status);
+        var withdrawn = await SendAsync("POST", Admin + "/unpublish", id, tag: first.Tag);
+        var restored = await SendAsync("POST", Admin + "/releases/{releaseId}/restore", id, release: release, tag: withdrawn.Tag);
+        var issue = Assert.Single(restored.Body!["diagnostics"]!.AsArray());
+        Assert.Equal("field.changed", (string?)issue!["code"]);
+        Assert.Equal((string?)binding["componentId"], (string?)issue["componentId"]);
+        Assert.Equal("layout.rows[0].cols[0].items[0]", (string?)issue["path"]);
+        Assert.Contains("fields", restored.Body["comparison"]!["changes"]!.ToString());
+        var document = restored.Body["document"]!;
+        document.AsObject().Remove("contract");
+        var saved = await SendAsync("PUT", Admin + "/draft", id, document, restored.Tag);
+        var denied = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        Assert.Equal(422, denied.Status);
+        Assert.Equal("field.changed", (string?)denied.Body!["diagnostics"]![0]!["code"]);
+        var reviewed = await SendAsync("PUT", Admin + "/draft", id, document, saved.Tag, query: "?rebind=true");
+        Assert.Empty(reviewed.Body!["diagnostics"]!.AsArray());
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: reviewed.Tag)).Status);
+        Assert.Empty(db.Records);
+    }
+
+    [Fact]
+    public async Task UpgradePinsLegacyChildrenWithoutChangingSubmissionProtocol()
+    {
+        await using var db = TestDb.Open(_connection);
+        var child = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Replies",
+            Fields =
+            [
+                new() { Id = Ids.NewShortId(12), Name = "Parent", DataType = "reference", OptionsJson = $$"""{"tableId":"{{_tableId}}"}""" },
+                new() { Id = Ids.NewShortId(12), Name = "Reply" }
+            ]
+        };
+        var form = new FormConfig
+        {
+            Id = Ids.NewShortId(12),
+            TableId = _tableId,
+            Title = "Contact",
+            LayoutJson = $$"""{"rows":[{"t":"row","cols":[{"items":["Subject"]}]},{"t":"child_table","table":"{{child.Id}}","refField":"Parent"}]}"""
+        };
+        db.Tables.Add(child);
+        db.FormConfigs.Add(form);
+        await db.SaveChangesAsync(_ct);
+        var revision = form.PublishedRevision;
+        await FormReview.UpgradeAsync(db, _ct);
+        Assert.NotNull(form.ContractJson);
+        Assert.False(FormPlan.Read(form.LayoutJson)!.RequiresSubmission);
+        var initial = await SendAsync("GET", Schema, form.Id);
+        Assert.Equal(200, initial.Status);
+        Assert.Equal(409, (await SendAsync("DELETE", TableRoute, child.Id)).Status);
+        foreach (var f in child.Fields)
+            Assert.Equal(409, (await SendAsync("DELETE", FieldRoute, child.Id, field: f.Id)).Status);
+        child.Fields.Add(new() { Id = Ids.NewShortId(12), Name = "Confidential" });
+        await db.SaveChangesAsync(_ct);
+        await FormReview.UpgradeAsync(db, _ct);
+        var schema = await SendAsync("GET", Schema, form.Id);
+        Assert.Equal(revision, (string?)schema.Body!["form"]!["publishedRevision"]);
+        Assert.DoesNotContain("Confidential", schema.Body.ToString());
+        Assert.True(JsonNode.DeepEquals(initial.Body, schema.Body));
+        db.Tables.Remove(child);
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Hosted, form.Id)).Status);
+    }
+
+    [Fact]
+    public async Task ListFiltersLookupAndReferenceTargetsAreProtected()
+    {
+        await using var db = TestDb.Open(_connection);
+        var target = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Products",
+            Fields = [new() { Id = Ids.NewShortId(12), Name = "Name" }]
+        };
+        db.Tables.Add(target);
+        var other = new FieldDefinition { Id = Ids.NewShortId(12), TableId = _tableId, Name = "Other" };
+        db.Fields.Add(other);
+        db.Fields.Add(new()
+        {
+            Id = Ids.NewShortId(12),
+            TableId = _tableId,
+            Name = "Product",
+            DataType = "reference",
+            OptionsJson = $$"""{"tableId":"{{target.Id}}"}"""
+        });
+        await db.SaveChangesAsync(_ct);
+        var form = await PublishAsync(audience: "public");
+        Assert.Equal(409, (await SendAsync("DELETE", TableRoute, target.Id)).Status);
+        Assert.Equal(409, (await SendAsync("DELETE", FieldRoute, target.Id, field: target.Fields[0].Id)).Status);
+        var draft = await SendAsync("GET", Admin + "/draft", form);
+        var document = draft.Body!["document"]!;
+        document["actions"] = new JsonArray("lookup");
+        document["layout"] = new JsonArray();
+        var saved = await SendAsync("PUT", Admin + "/draft", form, document, draft.Tag);
+        Assert.Contains("actions", saved.Body!["comparison"]!["changes"]!.ToString());
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", form, tag: saved.Tag)).Status);
+        var subject = await db.Fields.SingleAsync(f => f.Name == "Subject", _ct);
+        Assert.Equal(409, (await SendAsync("DELETE", FieldRoute, _tableId, field: subject.Id)).Status);
+
+        var list = await SendAsync("POST", "/api/_admin/forms", body: new JsonObject
+        {
+            ["tableId"] = _tableId,
+            ["kind"] = "list",
+            ["title"] = "List",
+            ["configJson"] = """{"columns":["Subject"],"filters":[{"field":"Other","op":"eq","value":"1"}]}"""
+        });
+        Assert.Equal(200, list.Status);
+        Assert.Equal(409, (await SendAsync("DELETE", FieldRoute, _tableId, field: other.Id)).Status);
+        db.Fields.Remove(other);
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", List, (string?)list.Body!["id"])).Status);
+    }
+
+    [Fact]
+    public async Task PublicationPinsActionVersionsWithoutCopyingCredentials()
+    {
+        await using var db = TestDb.Open(_connection);
+        var action = new ActionDef
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Send",
+            TableId = _tableId,
+            StepsJson = """[{"type":"httpRequest","url":"https://example.test","headers":{"Authorization":"private"}}]"""
+        };
+        db.Actions.Add(action);
+        await db.SaveChangesAsync(_ct);
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        Assert.DoesNotContain("private", created.Body.ToString());
+        Assert.Contains(ActionRunner.Hash(action.StepsJson), created.Body.ToString());
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        Assert.Equal(200, first.Status);
+        Assert.Equal(200, (await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Example" })).Status);
+        Assert.Equal(ActionRunner.Hash(action.StepsJson), Assert.Single(db.PendingActionRuns).StepsHash);
+        Assert.DoesNotContain("private", Assert.Single(db.FormReleases).ContractJson);
+        Assert.Equal(409, (await SendAsync("DELETE", "/api/_admin/actions/{apid}", action.Id)).Status);
+        action.StepsJson = "[]";
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+        var draft = await SendAsync("GET", Admin + "/draft", id);
+        Assert.Contains("workflow.changed", draft.Body!["diagnostics"]!.ToString());
+        Assert.Contains("actions", draft.Body["comparison"]!["changes"]!.ToString());
+        Assert.Equal(422, (await SendAsync("POST", Admin + "/publish", id, tag: first.Tag)).Status);
+    }
+
+    [Fact]
+    public async Task BoundedDocumentRejectsExcessiveDepthAndOverlongCollections()
+    {
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var document = created.Body["document"]!;
+        var deep = new JsonObject();
+        for (var i = 0; i < 15; i++) deep = new JsonObject { ["nested"] = deep };
+        document["config"] = deep;
+        Assert.Equal(400, (await SendAsync("PUT", Admin + "/draft", id, document, created.Tag)).Status);
+        document["config"] = new JsonObject();
+        document["layout"] = new JsonArray(Enumerable.Range(0, 257).Select(_ => new JsonObject()).ToArray());
+        Assert.Equal(400, (await SendAsync("POST", Admin + "/preview", id, document)).Status);
+        Assert.Equal(created.Tag, (await SendAsync("GET", Admin + "/draft", id)).Tag);
+    }
+
+    [Fact]
+    public async Task LegacyMatrixAndDraftUpgradeRetainSelectionsAndComponentIds()
+    {
+        await using var db = TestDb.Open(_connection);
+        var draft = (await CreateAsync()).Body!["document"]!;
+        draft.AsObject().Remove("contract");
+        var form = new FormConfig
+        {
+            Id = Ids.NewShortId(12),
+            TableId = _tableId,
+            Title = "Contact",
+            LayoutJson = """[["Subject","spacer"]]""",
+            DraftJson = draft.ToJsonString()
+        };
+        db.FormConfigs.Add(form);
+        await db.SaveChangesAsync(_ct);
+        await FormReview.UpgradeAsync(db, _ct);
+        var layout = form.LayoutJson;
+        var field = await db.Fields.SingleAsync(f => f.Name == "Subject", _ct);
+        Assert.Equal(field.Id, Assert.Single(FormContract.Read(form.ContractJson)!.Bindings).FieldId);
+        Assert.Equal(field.Id, Assert.Single(FormDocument.Current(form).Contract!.Bindings).FieldId);
+        Assert.Equal("Contact us", FormDocument.Current(form).Title);
+        await FormReview.UpgradeAsync(db, _ct);
+        Assert.Equal(layout, form.LayoutJson);
+        Assert.Equal("Contact", (string?)(await SendAsync("GET", Schema, form.Id)).Body!["form"]!["title"]);
+    }
+
+    [Fact]
+    public async Task DestinationAndAudienceChangesAreVisibleBeforePublication()
+    {
+        await using var db = TestDb.Open(_connection);
+        await SessionAsync(db);
+        var table = await db.Tables.SingleAsync(_ct);
+        table.IsProxy = true;
+        table.ProxyUrl = "https://example.test/first?token=private";
+        table.ProxyTokenProtected = "secret";
+        await db.SaveChangesAsync(_ct);
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var doc = first.Body!["document"]!;
+        doc["config"]!["audience"] = "authenticated";
+        var saved = await SendAsync("PUT", Admin + "/draft", id, doc, first.Tag);
+        Assert.Contains("permissions", saved.Body!["comparison"]!["changes"]!.ToString());
+        Assert.DoesNotContain("private", saved.Body.ToString());
+        Assert.DoesNotContain("secret", saved.Body.ToString());
+        table.ProxyUrl = "https://example.test/second";
+        await db.SaveChangesAsync(_ct);
+        var edited = await SendAsync("GET", Admin + "/draft", id);
+        Assert.Contains("destinations", edited.Body!["comparison"]!["changes"]!.ToString());
+        Assert.Contains("destination.changed", edited.Body["diagnostics"]!.ToString());
+        Assert.Equal(422, (await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag)).Status);
+        Assert.Equal(404, (await SendAsync("GET", Schema, id)).Status);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/unpublish", id, tag: saved.Tag)).Status);
+    }
+
+    [Fact]
+    public async Task BrokenDraftCannotPreventWithdrawalOnAnyVisitorRoute()
+    {
+        var id = await PublishAsync(audience: "public");
+        var editor = await SendAsync("GET", Admin + "/draft", id);
+        await using var db = TestDb.Open(_connection);
+        var form = await db.FormConfigs.SingleAsync(_ct);
+        form.DraftJson = "invalid";
+        await db.SaveChangesAsync(_ct);
+        var withdrawn = await SendAsync("POST", Admin + "/unpublish", id, tag: editor.Tag);
+        Assert.Equal(200, withdrawn.Status);
+        Assert.Equal("invalid", await db.FormConfigs.AsNoTracking().Select(f => f.DraftJson).SingleAsync(_ct));
+        foreach (var route in new[] { Schema, Hosted, Submit, List, "/api/forms/{fpid}/child/{childTable}",
+                     "/api/forms/{fpid}/reference/{fieldName}", "/api/forms/{fpid}/attachments/{attachmentId}" })
+            Assert.Equal(404, (await SendAsync("GET", route, id)).Status);
+        foreach (var route in new[] { Submit, "/api/forms/{fpid}/child/{childTable}", "/api/forms/{fpid}/submissions" })
+            Assert.Equal(404, (await SendAsync("POST", route, id, new JsonObject())).Status);
+        Assert.Empty(db.Records);
     }
 }

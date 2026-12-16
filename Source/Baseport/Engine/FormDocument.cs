@@ -11,7 +11,9 @@ internal sealed record FormDocument(
     IReadOnlyList<string> Actions,
     bool IsReadOnly,
     JsonElement Layout,
-    JsonElement Config)
+    JsonElement Config,
+    FormContract? Contract = null,
+    bool NeedsReview = false)
 {
     internal static FormDocument Generate(TableDefinition table, string kind, string title)
     {
@@ -32,11 +34,16 @@ internal sealed record FormDocument(
     }
 
     internal static FormDocument Current(FormConfig form) => (form.DraftJson is { } draft
-        ? JsonSerializer.Deserialize<FormDocument>(draft, JsonSerializerOptions.Web)!
-        : new FormDocument(1, form.Title, form.Description, form.Kind == FormKinds.List ? [] : FormActions.Parse(form.Actions),
-            form.IsReadOnly, JsonSerializer.Deserialize<JsonElement>(form.LayoutJson), JsonSerializer.Deserialize<JsonElement>(form.ConfigJson))).WithChildIds();
+        ? JsonSerializer.Deserialize<FormDocument>(draft, JsonSerializerOptions.Web) ?? throw new JsonException("Invalid draft.")
+        : Published(form)).WithChildIds();
 
-    internal FormDocument WithChildIds() => this with { Layout = WithChildIds(Layout) };
+    internal static FormDocument Published(FormConfig form) =>
+        new FormDocument(1, form.Title, form.Description, form.Kind == FormKinds.List ? [] : FormActions.Parse(form.Actions),
+            form.IsReadOnly, JsonSerializer.Deserialize<JsonElement>(form.LayoutJson), JsonSerializer.Deserialize<JsonElement>(form.ConfigJson),
+            FormContract.Read(form.ContractJson), NeedsReview: form.ContractJson == "null");
+
+    internal FormDocument WithChildIds() => Layout.ValueKind is JsonValueKind.Array or JsonValueKind.Object
+        ? this with { Layout = WithChildIds(Layout) } : this;
 
     internal static JsonElement WithChildIds(JsonElement layout)
     {
@@ -60,9 +67,26 @@ internal sealed record FormDocument(
     internal bool IsWellFormed(string kind) =>
         Version == 1 && Title is not null && Description is not null && Actions is not null &&
         (kind == FormKinds.List ? Actions.Count == 0 : Actions.Count is 1 or 2 && Actions.All(FormActions.All.Contains) && Actions.Distinct().Count() == Actions.Count) &&
-        Config.ValueKind == JsonValueKind.Object &&
+        Config.ValueKind == JsonValueKind.Object && Layout.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
+        Title.Length <= 1024 && Description.Length <= 4096 && Bounded(Layout, Config) &&
         (Layout.ValueKind == JsonValueKind.Array || Layout.ValueKind == JsonValueKind.Object &&
             Layout.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array);
+
+    private static bool Bounded(JsonElement layout, JsonElement config)
+    {
+        var count = 0;
+        bool Visit(JsonElement element, int depth)
+        {
+            if (++count > 8192 || depth > 12) return false;
+            if (element.ValueKind == JsonValueKind.Array)
+                return element.GetArrayLength() <= 256 && element.EnumerateArray().All(item => Visit(item, depth + 1));
+            if (element.ValueKind != JsonValueKind.Object) return true;
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            return element.EnumerateObject().All(p => keys.Add(p.Name) && Visit(p.Value, depth + 1));
+        }
+        return System.Text.Encoding.UTF8.GetByteCount(layout.GetRawText()) + System.Text.Encoding.UTF8.GetByteCount(config.GetRawText()) <= 262144
+            && Visit(layout, 0) && Visit(config, 0);
+    }
 
     internal FormConfig Candidate(FormConfig form)
     {
@@ -73,6 +97,7 @@ internal sealed record FormDocument(
 
     internal void ApplyTo(FormConfig form)
     {
+        form.ContractJson = Contract?.Json();
         form.Title = Title.Trim();
         form.Description = Description;
         form.Actions = FormActions.Serialize(Actions);

@@ -31,13 +31,13 @@ public static class FormDraftEndpoints
             };
             var document = body.Document ?? FormDocument.Generate(table, form.Kind, form.Title);
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            document = document.WithChildIds();
+            var review = await CheckAsync(db, form, table, document with { Contract = null, NeedsReview = false }, ct);
+            document = review.Document;
             form.Title = document.Title.Trim();
             form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
             db.FormConfigs.Add(form);
-            var errors = await CheckAsync(db, form, table, document, ct);
             await db.SaveChangesAsync(ct);
-            return Editor(ctx, form, document, errors, StatusCodes.Status201Created);
+            return Editor(ctx, form, review, StatusCodes.Status201Created);
         });
 
         forms.MapGet("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -46,16 +46,18 @@ public static class FormDraftEndpoints
             if (form is null) return Results.NotFound();
             var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
             var document = FormDocument.Current(form);
-            return Editor(ctx, form, document, await CheckAsync(db, form, table, document, ct));
+            if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
+            return Editor(ctx, form, await CheckAsync(db, form, table, document, ct));
         });
 
-        forms.MapPut("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, CancellationToken ct) =>
+        forms.MapPut("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, bool? rebind, CancellationToken ct) =>
         {
             var form = await db.FormConfigs.FindAsync([fpid], ct);
             if (form is null) return Results.NotFound();
             if (CheckRevision(ctx, form) is { } refusal) return refusal;
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            return await SaveDraftAsync(db, ctx, form, document.WithChildIds(), ct);
+            var prior = rebind == true ? null : FormDocument.Current(form);
+            return await SaveDraftAsync(db, ctx, form, document with { Contract = prior?.Contract, NeedsReview = prior?.NeedsReview == true }, ct);
         });
 
         forms.MapPost("/{fpid}/preview", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, CancellationToken ct) =>
@@ -64,10 +66,12 @@ public static class FormDraftEndpoints
             var form = await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid, ct);
             if (form is null) return Results.NotFound();
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            document = document.WithChildIds();
+            var prior = FormDocument.Current(form);
+            document = document with { Contract = prior.Contract, NeedsReview = prior.NeedsReview };
             var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
-            var errors = await CheckAsync(db, form, table, document, ct);
-            if (errors.Count != 0) return ApiProblems.Write(ctx, ApiProblem.Unprocessable, errors);
+            var review = await CheckAsync(db, form, table, document, ct);
+            if (review.Diagnostics.Count != 0) return InvalidReview(ctx, review);
+            document = review.Document;
 
             var candidate = document.Candidate(form);
             if (FormPlan.Read(candidate.LayoutJson) is not { } plan)
@@ -86,14 +90,16 @@ public static class FormDraftEndpoints
             if (CheckRevision(ctx, form) is { } refusal) return refusal;
             var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
             var document = FormDocument.Current(form);
-            var errors = await CheckAsync(db, form, table, document, ct);
-            if (errors.Count != 0) return ApiProblems.Write(ctx, ApiProblem.Unprocessable, errors);
+            if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
+            var review = await CheckAsync(db, form, table, document, ct);
+            if (review.Diagnostics.Count != 0) return InvalidReview(ctx, review);
+            document = review.Document;
             document.ApplyTo(form);
             form.IsPublished = true;
             form.DraftJson = null;
             if (await SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
             await tx.CommitAsync(ct);
-            return Editor(ctx, form, document, []);
+            return Editor(ctx, form, review);
         });
 
         forms.MapPost("/{fpid}/unpublish", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -148,6 +154,7 @@ public static class FormDraftEndpoints
                 release.PublisherId,
                 release.Summary,
                 SubmissionCount = count,
+                Contract = FormContract.Read(release.ContractJson),
                 Document = JsonElement.Parse(release.DocumentJson)
             });
         });
@@ -164,7 +171,7 @@ public static class FormDraftEndpoints
                 return ApiProblems.Write(ctx, ApiProblem.Conflict, "Confirm replacing the existing draft with replaceDraft=true.");
             var document = JsonSerializer.Deserialize<FormDocument>(release.DocumentJson, JsonSerializerOptions.Web)!;
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            return await SaveDraftAsync(db, ctx, form, document.WithChildIds(), ct);
+            return await SaveDraftAsync(db, ctx, form, document with { Contract = FormContract.Read(release.ContractJson), NeedsReview = release.ContractJson == null }, ct);
         });
     }
 
@@ -174,12 +181,13 @@ public static class FormDraftEndpoints
     private static async Task<IResult> SaveDraftAsync(AppDbContext db, HttpContext ctx, FormConfig form, FormDocument document, CancellationToken ct)
     {
         var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
-        var errors = await CheckAsync(db, form, table, document, ct);
+        var review = await CheckAsync(db, form, table, document, ct);
+        document = review.Document;
         form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
         form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
         if (!form.IsPublished) form.Title = document.Title.Trim();
         if (await SaveRevisionAsync(db, form, ctx, false, ct) is { } conflict) return conflict;
-        return Editor(ctx, form, document, errors);
+        return Editor(ctx, form, review);
     }
 
     private static async Task RecordReleaseAsync(AppDbContext db, FormConfig form, HttpContext ctx, CancellationToken ct)
@@ -197,7 +205,8 @@ public static class FormDraftEndpoints
             PublisherId = publisher,
             AuthorId = form.DraftAuthorId,
             Summary = previous == 0 ? "Initial publication" : ChangeSummary(db, form),
-            DocumentJson = JsonSerializer.Serialize(FormDocument.Current(form), JsonSerializerOptions.Web)
+            ContractJson = form.ContractJson,
+            DocumentJson = JsonSerializer.Serialize(FormDocument.Current(form) with { Contract = null }, JsonSerializerOptions.Web)
         };
         form.DraftAuthorId = null;
         db.FormReleases.Add(release);
@@ -224,20 +233,37 @@ public static class FormDraftEndpoints
         if (before.GetValue<string>(nameof(form.ConfigJson)) != form.ConfigJson) changes.Add("settings");
         if (before.GetValue<string>(nameof(form.Actions)) != form.Actions) changes.Add("actions");
         if (before.GetValue<bool>(nameof(form.IsReadOnly)) != form.IsReadOnly) changes.Add("read-only access");
+        if (FormContract.Read(form.ContractJson) is { } contract)
+            changes.AddRange(contract.Changes(FormContract.Read(before.GetValue<string?>(nameof(form.ContractJson)))).Except(changes));
         return changes.Count == 0 ? "Republished" : "Changed " + string.Join(", ", changes);
     }
 
-    private static IResult InvalidDocument(HttpContext ctx) =>
+    internal static IResult InvalidDocument(HttpContext ctx) =>
         ApiProblems.Write(ctx, ApiProblem.BadRequest, "Expected a version 1 document with a layout, settings and valid actions.");
 
-    private static Task<IReadOnlyList<string>> CheckAsync(
-        AppDbContext db, FormConfig form, TableDefinition table, FormDocument document, CancellationToken ct) =>
-        FormAccess.DropsAudience(form, document.Config.GetRawText())
-            ? Task.FromResult<IReadOnlyList<string>>([FormAccess.AudienceRequired])
-            : FormEndpoints.ValidateDefinitionAsync(db, document.Candidate(form), table, ct);
-
-    private static IResult Editor(HttpContext ctx, FormConfig form, FormDocument document, IReadOnlyList<string> errors, int status = 200)
+    internal static async Task<FormReview> CheckAsync(
+        AppDbContext db, FormConfig form, TableDefinition table, FormDocument document, CancellationToken ct)
     {
+        var review = await FormReview.ResolveAsync(db, form, table, document, ct);
+        var issues = review.Diagnostics.ToList();
+        if (document.NeedsReview)
+            issues.Add(new("bindings.review", form.Id, "contract", "This version predates stable bindings. Review the proposed fields and save with rebind=true."));
+        if (FormAccess.DropsAudience(form, document.Config.GetRawText()))
+            issues.Add(new("audience.required", form.Id, "config.audience", FormAccess.AudienceRequired));
+        issues.AddRange(await FormEndpoints.ValidateDefinitionAsync(db, review.Document.Candidate(form), table, ct));
+        return review with { Diagnostics = issues };
+    }
+
+    internal static IResult InvalidReview(HttpContext ctx, FormReview review, bool legacy = false)
+    {
+        var errors = review.Diagnostics.Select(d => d.Message).ToArray();
+        return ApiProblems.Write(ctx, legacy ? ApiProblem.BadRequest : ApiProblem.Unprocessable, errors[0], errors,
+            extensions: new Dictionary<string, object?> { ["diagnostics"] = review.Diagnostics });
+    }
+
+    private static IResult Editor(HttpContext ctx, FormConfig form, FormReview review, int status = 200)
+    {
+        var live = FormContract.Read(form.ContractJson);
         SetHeaders(ctx, form);
         return Results.Json(new
         {
@@ -247,27 +273,28 @@ public static class FormDraftEndpoints
             form.IsPublished,
             HasDraft = form.DraftJson is not null,
             form.PublishedRevision,
-            Document = document,
-            Diagnostics = errors
+            review.Document,
+            review.Diagnostics,
+            Comparison = new { Changes = review.Proposed.Changes(live), Previous = live, review.Proposed }
         }, statusCode: status);
     }
 
     private static string Tag(FormConfig form) => $"\"{form.Id}-{form.EditRevision}\"";
 
-    private static void SetHeaders(HttpContext ctx, FormConfig form)
+    internal static void SetHeaders(HttpContext ctx, FormConfig form)
     {
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Response.Headers.ETag = Tag(form);
     }
 
-    private static IResult? CheckRevision(HttpContext ctx, FormConfig form)
+    internal static IResult? CheckRevision(HttpContext ctx, FormConfig form)
     {
         if (ctx.Request.Headers.IfMatch.Count == 0)
             return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Send the editor ETag in If-Match.");
         return ctx.Request.Headers.IfMatch.ToString() == Tag(form) ? null : Stale(ctx);
     }
 
-    private static IResult Stale(HttpContext ctx) =>
+    internal static IResult Stale(HttpContext ctx) =>
         ApiProblems.Write(ctx, ApiProblem.PreconditionFailed, "This form changed in another editor. Reload it before saving.");
 
     internal static async Task<IResult?> SaveRevisionAsync(

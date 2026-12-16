@@ -1,0 +1,98 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+
+namespace Baseport;
+
+internal sealed record FormDiagnostic(string Code, string ComponentId, string Path, string Message);
+
+// Only opaque identities and fingerprints cross the editor boundary. Credentials, rule
+// expressions, upstream URLs and workflow bodies stay on the owning table or action.
+internal sealed record FormContract(
+    string Audience, bool IsReadOnly, FormMethods Operations,
+    IReadOnlyList<FormContract.Binding> Bindings, IReadOnlyList<FormContract.Destination> Destinations,
+    IReadOnlyList<FormContract.Workflow> Workflows, string Permissions)
+{
+    internal sealed record Binding(string TableId, string FieldId, string PublicName, string DataType, string ComponentId,
+        string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion)
+    {
+        internal static Binding From(FieldDefinition field, string component, string path)
+        {
+            var type = FieldValidation.NormalizeType(field.DataType) ?? field.DataType;
+            return new(field.TableId, field.Id, field.Name, type, component, path, field.IsHidden, field.IsReadOnly,
+                type == "reference" ? FieldValidation.RefTableId(field.OptionsJson) : null,
+                type is "json" or "array" or "select" or "multiselect" ? ActionRunner.Hash(field.OptionsJson) : null);
+        }
+    }
+
+    internal sealed record Destination(string TableId, string Scope, string? WriteMethod, string? WriteVersion, string? ReadVersion)
+    {
+        internal static Destination From(TableDefinition table, bool submit, bool read) =>
+            new(table.Id, table.ScopeField, submit ? table.IsProxy ? table.ProxyMethod : "local" : null,
+                submit && table.IsProxy ? ActionRunner.Hash(table.ProxyUrl) : null,
+                read ? table.IsProxy ? ActionRunner.Hash(table.ProxyReadUrl + "\n" + table.ProxyQueryJson) : "local" : null);
+    }
+
+    internal sealed record Workflow(string TableId, string ActionId, string Version);
+
+    internal static async Task<Workflow[]> WorkflowsAsync(AppDbContext db, IEnumerable<Destination> destinations, CancellationToken ct)
+    {
+        var ids = destinations.Where(d => d.WriteMethod == "local").Select(d => d.TableId).ToArray();
+        if (ids.Length == 0) return [];
+        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && a.TriggerKind == ActionTriggers.OnCreate)
+            .OrderBy(a => a.Id).Select(a => new { a.Id, a.TableId, a.StepsJson }).ToListAsync(ct);
+        return actions.Select(a => new Workflow(a.TableId, a.Id, ActionRunner.Hash(a.StepsJson))).ToArray();
+    }
+
+    internal static FormContract? Read(string? json) => json == null ? null : JsonSerializer.Deserialize<FormContract>(json, JsonSerializerOptions.Web);
+    internal string Json() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
+
+    internal IEnumerable<string> Changes(FormContract? previous)
+    {
+        if (previous == null || !Bindings.SequenceEqual(previous.Bindings)) yield return "fields";
+        if (previous == null || Audience != previous.Audience || IsReadOnly != previous.IsReadOnly || Permissions != previous.Permissions)
+            yield return "permissions";
+        if (previous == null || !Destinations.SequenceEqual(previous.Destinations)) yield return "destinations";
+        if (previous == null || Operations != previous.Operations || !Workflows.SequenceEqual(previous.Workflows)) yield return "actions";
+    }
+
+    internal async Task<bool> IsCurrentAsync(AppDbContext db, TableDefinition root, CancellationToken ct)
+    {
+        var ids = Destinations.Where(d => d.TableId != root.Id).Select(d => d.TableId).ToArray();
+        var tables = ids.Length == 0 ? [] : await db.Tables.AsNoTracking().Include(t => t.Fields)
+            .Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        tables.Add(root);
+        foreach (var destination in Destinations)
+        {
+            var table = tables.Find(t => t.Id == destination.TableId);
+            if (table == null || destination != Destination.From(table, destination.WriteMethod != null, destination.ReadVersion != null)) return false;
+            foreach (var binding in Bindings.Where(b => b.TableId == table.Id))
+            {
+                var field = table.Fields.Find(f => f.Id == binding.FieldId);
+                if (field == null || binding != Binding.From(field, binding.ComponentId, binding.Path)) return false;
+                if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
+                if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && Operations.Lookup && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
+            }
+            if (destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
+                !Bindings.Any(b => b.FieldId == f.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal)))) return false;
+        }
+        return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, ct));
+    }
+
+    internal static bool NeedsInput(FieldDefinition field) => field.IsRequired && !field.IsHidden &&
+        !FieldTypes.Of(field).Computed && string.IsNullOrWhiteSpace(field.DefaultValue) && FieldValidation.NormalizeType(field.DataType) != "slug";
+
+    // Called after saving the proposed schema inside the same immediate transaction.
+    internal static async Task<string?> ConflictAsync(AppDbContext db, string tableId, CancellationToken ct)
+    {
+        var forms = await db.FormConfigs.AsNoTracking().Where(f => f.IsPublished &&
+            (f.TableId == tableId || (f.ContractJson != null && f.ContractJson.Contains(tableId)) || f.LayoutJson.Contains(tableId))).ToListAsync(ct);
+        foreach (var form in forms)
+        {
+            var root = await db.Tables.AsNoTracking().Include(t => t.Fields).SingleOrDefaultAsync(t => t.Id == form.TableId, ct);
+            if (root == null || Read(form.ContractJson) is { } contract && !await contract.IsCurrentAsync(db, root, ct) ||
+                (await FormEndpoints.ValidateDefinitionAsync(db, form, root, ct)).Count != 0)
+                return $"Published form '{form.Title}' depends on this configuration. Change or unpublish the form first.";
+        }
+        return null;
+    }
+}

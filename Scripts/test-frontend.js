@@ -66,6 +66,14 @@ function test(name, fn) {
 
 function loadFormsModule() {
     const ids = [
+        'formEditor',
+        'formEditorTitle',
+        'formTitle',
+        'formDescription',
+        'formPublished',
+        'formPreviewBtn',
+        'formDeleteBtn',
+        'saveFormBtn',
         'kindSubmit',
         'kindLookup',
         'kindList',
@@ -132,7 +140,10 @@ function loadFormsModule() {
     eval(
         src +
             `
-;module.applyFormShape = applyFormShape;
+;module.editForm = editForm;
+module.saveForm = saveForm;
+module.deleteCurrentForm = deleteCurrentForm;
+module.applyFormShape = applyFormShape;
 module.normalizeActions = normalizeActions;
 module.applyKindConfig = applyKindConfig;
 module.filterRow = filterRow;
@@ -239,6 +250,38 @@ test('DelegatedHandlersNameGlobalFunctions', () => {
             names.add(m[1]);
     const missing = [...names].filter((n) => !new RegExp(`\\bfunction ${n}\\(`).test(scripts));
     assert.deepStrictEqual(missing, []);
+});
+
+test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
+    const { dom, module } = loadFormsModule();
+    const previous = { fetch: global.fetch, openModal: global.openModal, loadTables: global.loadTables };
+    const calls = [];
+    let confirm;
+    try {
+        global.openModal = (dialog) => (confirm = dialog.onConfirm);
+        global.loadTables = async () => {};
+        global.ui.busy = (button, fn) => fn();
+        global.ui.handle = async (response) => response.body;
+        const form = { id: 'contact12345', title: 'Contact', tableId: 'contacts', actions: ['submit'] };
+        global.currentTables = [{ id: 'contacts', name: 'Contacts', fields: [] }];
+        global.fetch = async (url, init) => {
+            calls.push({ url, init });
+            return { headers: new Headers({ ETag: '"v' + calls.length + '"' }), body: form };
+        };
+        await module.editForm(form.id);
+        dom.byId.formTitle.value = 'New title';
+        await module.saveForm(dom.byId.saveFormBtn);
+        assert.equal(calls[1].init.method, 'PATCH');
+        assert.equal(calls[1].init.headers['If-Match'], '"v1"');
+        module.deleteCurrentForm();
+        assert.equal(calls.length, 2);
+        await confirm();
+        assert.equal(calls[2].url, '/api/_admin/forms/contact12345?confirm=true');
+        assert.equal(calls[2].init.method, 'DELETE');
+        assert.equal(calls[2].init.headers['If-Match'], '"v2"');
+    } finally {
+        Object.assign(global, previous);
+    }
 });
 
 test('LookupOnlyShowsInactiveBuilder', () => {
