@@ -202,7 +202,6 @@ try
 
     app.UseBodyLimits();
     app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api/forms"), b => b.UseCors("embed"));
-    app.UseRateLimiter();
     app.UseSecurityHeaders();
     app.UseResponseCompression();
 
@@ -219,6 +218,7 @@ try
         ServeUnknownFileTypes = false
     });
     app.UseRequestTimeouts();
+    app.UseRateLimiter();
     app.UseSameOriginWrites();
     app.UseAdminSurface();
     app.UseAuditLog();

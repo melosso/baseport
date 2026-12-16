@@ -79,7 +79,7 @@ public static class PublicApiEndpoints
                 result.NextCursor,
                 links = ApiLinks.PageLinks(ctx.Request, result)
             });
-        });
+        }).RequireRateLimiting(RateLimit.Records);
 
         app.MapGet("/api/v1/{apiName}/subscribe", async (IServiceScopeFactory scopes, HttpContext ctx, string apiName) =>
         {
@@ -144,7 +144,7 @@ public static class PublicApiEndpoints
             var shown = (await RecordAccess.RedactAsync(db, table, readFields, AccessCaller.Of(caller), [record], ctx.RequestAborted))[0];
             var read = await ApiLinks.ForRecordAsync(db, apiName, shown, readRelations, readExpand, caller, ctx.RequestAborted);
             return Results.Ok(ApiDtos.RecordDto(shown, readFields, read.Links, read.Expanded));
-        });
+        }).RequireRateLimiting(RateLimit.Records);
 
         app.MapPost("/api/v1/{apiName}/records", async (AppDbContext db, HttpContext ctx, string apiName) =>
         {
@@ -179,7 +179,7 @@ public static class PublicApiEndpoints
             var created = await ApiLinks.ForRecordAsync(db, apiName, createdShown, await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted), Array.Empty<ApiLinks.Relation>(), caller, ctx.RequestAborted);
             ApiConditional.SetETag(ctx, record);
             return Results.Created(ApiLinks.Self(apiName, record.Id), ApiDtos.RecordDto(createdShown, fields, created.Links));
-        }).WithRequestTimeout(Timeouts.Long);
+        }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
 
         app.MapMethods("/api/v1/{apiName}/records/{rid}", new[] { "PATCH", "PUT" },
             async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
@@ -222,7 +222,7 @@ public static class PublicApiEndpoints
             var written = await ApiLinks.ForRecordAsync(db, apiName, writtenShown, await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted), Array.Empty<ApiLinks.Relation>(), caller, ctx.RequestAborted);
             ApiConditional.SetETag(ctx, record);
             return Results.Ok(ApiDtos.RecordDto(writtenShown, fields, written.Links));
-        }).WithRequestTimeout(Timeouts.Long);
+        }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
 
         app.MapDelete("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
         {
@@ -244,7 +244,7 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it before deleting.");
             }
             return Results.Ok(new { deleted = rid });
-        });
+        }).RequireRateLimiting(RateLimit.Records);
 
     }
 

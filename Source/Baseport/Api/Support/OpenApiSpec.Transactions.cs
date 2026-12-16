@@ -46,7 +46,8 @@ public static partial class OpenApiSpec
             ["405"] = Failure("Method not enabled for a table or key"),
             ["409"] = Failure("Conflicts with stored data"),
             ["413"] = ProblemResp(ApiProblem.TooLarge, "Body over 4 MB"),
-            ["422"] = Failure("A record failed validation")
+            ["422"] = Failure("A record failed validation"),
+            ["429"] = ProblemResp(ApiProblem.TooManyRequests, "Write queue full. No operations were started.")
         };
 
         return new JsonObject

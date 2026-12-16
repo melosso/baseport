@@ -198,7 +198,10 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
 | `422`  | The record is invalid; a retry needs a changed body.                              |
 | `413`  | Body over the route's limit.                                                      |
 | `415`  | File type refused by the bucket, or not `multipart/form-data`.                    |
+| `429`  | Rate limit reached or request queue full. Wait for the `Retry-After` interval.   |
 | `503`  | Subscriber limit reached on `/subscribe` (1,000 per instance). `Retry-After: 30`. |
 | `507`  | Upload storage full or disk space low.                                            |
 
 A table with its API off returns `404`, identical to a missing table. A disabled method returns `405` with an `Allow` header.
+
+Record reads and writes have separate queues shared across all tables and clients. Transactions share the write queue. Each queue holds up to 64 waiting requests so bursts of traffic leave room for the console. When a queue fills, Baseport returns `429` with `Retry-After: 1` before starting the operation. Wait at least one second before retrying and reduce concurrency if this happens repeatedly.

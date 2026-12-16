@@ -21,7 +21,7 @@ public static class TransactionEndpoints
                 return ApiProblems.Write(ctx, problem, outcome.Detail ?? problem.Title, extensions: Extensions(outcome));
 
             return Results.Ok(new TransactionResultDto(outcome.Ids.Select(id => new TransactionIdDto(id)).ToList()));
-        });
+        }).RequireRateLimiting(RateLimit.Records);
     }
 
     internal static Dictionary<string, object?>? Extensions(RecordTransactions.Outcome outcome) =>
