@@ -14,9 +14,12 @@ public static class StorageEndpoints
         {
             var gate = await GateAsync(db, ctx, bucket);
             if (gate.Bucket is not { } declared) return gate.Refusal;
-            if (!ctx.Request.HasFormContentType) return Error(ctx, ApiProblem.UnsupportedMediaType, "Send the file as multipart/form-data.");
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (!ctx.Request.HasFormContentType || !ctx.Request.ContentType!.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase)) return Error(ctx, ApiProblem.UnsupportedMediaType, "Send the file as multipart/form-data.");
 
-            var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
+            IFormCollection form;
+            try { form = await ctx.Request.ReadFormAsync(ctx.RequestAborted); }
+            catch (InvalidDataException) { return Error(ctx, ApiProblem.BadRequest, "Malformed multipart form."); }
             var file = form.Files["file"] ?? form.Files.FirstOrDefault();
             if (file is null) return Error(ctx, ApiProblem.BadRequest, "No file was uploaded.");
 
@@ -41,7 +44,8 @@ public static class StorageEndpoints
 
             var path = FileStore.Resolve($"{bucket}/{name}");
             if (path is null || !File.Exists(path)) return Error(ctx, ApiProblem.NotFound, "No such file.");
-            return Results.File(path, ContentTypeFor(name), enableRangeProcessing: true);
+            var type = ContentTypeFor(name);
+            return ApiHttp.AcceptGate(ctx, type) ?? Results.File(path, type, enableRangeProcessing: true);
         });
 
         app.MapDelete("/api/v1/files/{bucket}/{name}", async (AppDbContext db, HttpContext ctx, string bucket, string name) =>
@@ -50,6 +54,7 @@ public static class StorageEndpoints
 
             var path = FileStore.Resolve($"{bucket}/{name}");
             if (path is null || !File.Exists(path)) return Error(ctx, ApiProblem.NotFound, "No such file.");
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             FileStore.Delete($"{bucket}/{name}");
             return Results.Ok(new FileDeletedDto($"{bucket}/{name}"));
         });
@@ -113,7 +118,9 @@ public static class StorageEndpoints
         if (!BucketMethods.Allows(bucket, caller, ctx.Request.Method))
         {
             var offered = BucketMethods.Parse(bucket.ApiMethods);
-            ctx.Response.Headers.Allow = string.Join(", ", offered);
+            var item = ctx.Request.RouteValues.ContainsKey("name");
+            ctx.Response.Headers.Allow = string.Join(", ", offered.Where(method =>
+                item != (method == "POST") && BucketMethods.Allows(bucket, caller, method)));
             return new(null, Error(ctx, ApiProblem.MethodNotAllowed, offered.Contains(ctx.Request.Method.ToUpperInvariant())
                 ? "This API key is not enabled for this method."
                 : $"{ctx.Request.Method} is not enabled for this bucket."));

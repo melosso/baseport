@@ -69,7 +69,7 @@ public static partial class OpenApiSpec
             var list = new JsonObject();
             if (allowed.Contains("GET"))
                 list["get"] = BuildOp(t, jwt, $"list_{SchemaName(t)}", $"List {name} records",
-                    Responses(ReadProblems, ("200", JsonResp("OK", PageResponse(TableRef())))),
+                    Responses(ReadProblems, ("200", JsonResp("OK", PageResponse(TableRef()))), ("304", new JsonObject { ["description"] = "If-None-Match matched the collection wildcard." })),
                     parameters: ListParameters());
             if (allowed.Contains("POST"))
                 list["post"] = BuildOp(t, jwt, $"create_{SchemaName(t)}", $"Create a {name} record",
@@ -77,13 +77,13 @@ public static partial class OpenApiSpec
                     new JsonObject
                     {
                         ["content"] = new JsonObject { ["application/json"] = new JsonObject { ["schema"] = TableRef() } }
-                    });
+                    }, new JsonArray(IfMatchParameter(), IfNoneMatchParameter()));
 
             var item = new JsonObject();
             if (allowed.Contains("GET"))
                 item["get"] = BuildOp(t, jwt, $"get_{SchemaName(t)}", $"Get a {name} record",
                     Responses(ReadProblems, ("200", Versioned("OK", TableRef())), ("304", new JsonObject { ["description"] = "Not modified: the `If-None-Match` you sent is the current version." })),
-                    parameters: new JsonArray(ExpandParameter(), IfNoneMatchParameter()));
+                    parameters: new JsonArray(ExpandParameter(), IfMatchParameter(), IfNoneMatchParameter()));
             if (allowed.Contains("PATCH"))
                 item["patch"] = BuildOp(t, jwt, $"update_{SchemaName(t)}", $"Update a {name} record",
                     Responses(WriteProblems, ("200", Versioned("Updated", TableRef()))),
@@ -92,21 +92,33 @@ public static partial class OpenApiSpec
                         ["description"] = "Fields to change. Omitted fields keep their stored value.",
                         ["content"] = new JsonObject { ["application/json"] = new JsonObject { ["schema"] = TableRef() } }
                     },
-                    new JsonArray(IfMatchParameter()));
+                    new JsonArray(IfMatchParameter(), IfNoneMatchParameter()));
             if (allowed.Contains("PUT"))
                 item["put"] = BuildOp(t, jwt, $"replace_{SchemaName(t)}", $"Replace a {name} record",
-                    Responses(WriteProblems, ("200", Versioned("Replaced", TableRef()))),
+                    Responses(WriteProblems, ("200", JsonResp("Replaced. GET the record for its new ETag.", RecordResponse(TableRef())))),
                     new JsonObject
                     {
                         ["description"] = "The full record. Omitted fields are cleared.",
                         ["content"] = new JsonObject { ["application/json"] = new JsonObject { ["schema"] = TableRef() } }
                     },
-                    new JsonArray(IfMatchParameter()));
+                    new JsonArray(IfMatchParameter(), IfNoneMatchParameter()));
             if (allowed.Contains("DELETE"))
                 item["delete"] = BuildOp(t, jwt, $"delete_{SchemaName(t)}", $"Delete a {name} record",
                     Responses(ConditionalProblems, ("200", JsonResp("Deleted", new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["deleted"] = new JsonObject { ["type"] = "string" } } }))),
-                    parameters: new JsonArray(IfMatchParameter()));
+                    parameters: new JsonArray(IfMatchParameter(), IfNoneMatchParameter()));
 
+            JsonObject Options(string resource)
+            {
+                var headers = Header("Allow", "Methods enabled for this caller and resource.");
+                if (resource == "record" && allowed.Contains("PATCH"))
+                    Merge(headers, Header("Accept-Patch", "Supported patch media types."));
+                var responses = Outcomes([("204", new JsonObject { ["description"] = "Available methods", ["headers"] = headers })],
+                    [(ApiProblem.Unauthorized, "Missing or invalid bearer token"), (ApiProblem.NotFound, "Table not found"),
+                     (ApiProblem.TooManyRequests, "Rate limit exceeded"), (ApiProblem.Internal, "Internal server error")]);
+                return BuildOp(t, jwt, $"options_{resource}_{SchemaName(t)}", "Discover available methods", responses);
+            }
+            if (list.Count > 0) list["options"] = Options("collection");
+            if (item.Count > 0) item["options"] = Options("record");
             if (list.Count > 0) paths[$"/api/v1/{t.ApiName}/records"] = list;
             if (item.Count > 0) paths[$"/api/v1/{t.ApiName}/records/{{recordId}}"] = item;
 
@@ -165,6 +177,7 @@ public static partial class OpenApiSpec
                 ["detail"] = new JsonObject { ["type"] = "string" },
                 ["instance"] = new JsonObject { ["type"] = "string", ["description"] = "Path of the request that produced it. The query string is deliberately omitted: it can carry a token." },
                 ["errors"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                ["pointers"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string", ["format"] = "json-pointer" } },
                 ["invalid"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } }
             },
             ["required"] = new JsonArray((JsonNode)"type", (JsonNode)"title", (JsonNode)"status", (JsonNode)"errors")
@@ -247,7 +260,9 @@ public static partial class OpenApiSpec
         Param("pageSize", $"Number of items per page (1 to {QueryEngine.MaxPageSize}). Defaults to 50.", "integer"),
         Param("cursor", "Opaque position from a previous response's `nextCursor`, for keyset paging. A deep page costs the same as the first one and rows inserted mid-walk cannot shift the window. Cannot be combined with `sort`.", "string"),
         FilterParameter(),
-        ExpandParameter());
+        ExpandParameter(),
+        IfMatchParameter(),
+        IfNoneMatchParameter());
 
     private static JsonNode FilterParameter() => new JsonObject
     {
@@ -321,10 +336,10 @@ public static partial class OpenApiSpec
     }
 
     private static JsonNode IfMatchParameter() => HeaderParam("If-Match",
-        "The `ETag` of the version you read. The write is refused with 412 if the record changed since. Omit it to write unconditionally.");
+        "A strong entity tag or *. A mismatch returns 412.");
 
     private static JsonNode IfNoneMatchParameter() => HeaderParam("If-None-Match",
-        "The `ETag` you already hold. Answers 304 with no body when it is still current.");
+        "An entity tag or *. A match returns 304 for GET and 412 for writes.");
 
     private static JsonObject Responses(params (string Code, JsonObject Response)[] success) =>
         Responses(Array.Empty<ApiProblem>(), success);
@@ -346,7 +361,7 @@ public static partial class OpenApiSpec
         return responses;
     }
 
-    private static readonly ApiProblem[] ReadProblems = [ApiProblem.BadRequest];
+    private static readonly ApiProblem[] ReadProblems = [ApiProblem.BadRequest, ApiProblem.PreconditionFailed];
 
     private static readonly ApiProblem[] WriteProblems =
     [
@@ -356,7 +371,7 @@ public static partial class OpenApiSpec
 
     private static readonly ApiProblem[] StreamProblems = [ApiProblem.ServiceUnavailable];
 
-    private static readonly ApiProblem[] ConditionalProblems = [ApiProblem.PreconditionFailed];
+    private static readonly ApiProblem[] ConditionalProblems = [ApiProblem.PreconditionFailed, ApiProblem.Conflict];
 
     public const string StreamEvent = "record";
 

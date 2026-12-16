@@ -132,7 +132,7 @@ public class OpenApiSpecTests
                 : (paths["/api/v1/orders/records/{recordId}"]![method]!["responses"] as JsonObject)!;
             AssertErrorRef(responses, "401");
 
-            AssertErrorRef(responses, "403");
+            if (method != "options") AssertErrorRef(responses, "403");
             AssertErrorRef(responses, "404");
             AssertErrorRef(responses, "500");
         }
@@ -397,7 +397,7 @@ public class OpenApiSpecTests
     public void QueryParametersHaveNoSigil()
     {
         var list = (OpenApiSpec.BuildPaths(new List<TableDefinition> { Detailed() })["/api/v1/sales-orders/records"]!["get"]!["parameters"] as JsonArray)!;
-        foreach (var p in list)
+        foreach (var p in list.Where(p => (string?)p!["in"] == "query"))
         {
             var name = p!["name"]!.GetValue<string>();
             Assert.Matches("^[a-zA-Z][a-zA-Z0-9]*$", name);

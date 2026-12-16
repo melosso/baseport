@@ -126,6 +126,12 @@ public static partial class OpenApiSpec
         };
         if (description is not null) op["description"] = description;
         if (parameters is not null) op["parameters"] = parameters;
+        if (responses.ContainsKey("200") || responses.ContainsKey("201"))
+            responses["406"] = ProblemResp(ApiProblem.NotAcceptable, "No acceptable representation");
+        if (requestBody?["content"]?["application/json"] is not null)
+            responses["415"] = ProblemResp(ApiProblem.UnsupportedMediaType, "Expected UTF-8 application/json");
+        if (tag == AuthTag && responses["201"] is JsonObject created)
+            created["headers"] = Header("Location", "Account status URL.");
         if (requestBody is not null) op["requestBody"] = requestBody;
         return op;
     }
@@ -174,6 +180,7 @@ public static partial class OpenApiSpec
             ["description"] = description,
             ["content"] = new JsonObject { [ApiProblems.ContentType] = new JsonObject { ["schema"] = ErrorResponse() } }
         };
+        if (problem.Status == 401) response["headers"] = Header("WWW-Authenticate", "Bearer challenge.");
         if (problem.Status == 405) response["headers"] = Header("Allow", "The methods this endpoint does answer.");
         if (problem.Status == 429) response["headers"] = Header("Retry-After", "Seconds to wait before retrying.");
         return response;

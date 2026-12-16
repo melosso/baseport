@@ -18,7 +18,10 @@ public static class TransactionEndpoints
 
             var outcome = await RecordTransactions.ExecuteAsync(db, ops, body.Transaction, caller, ctx.RequestAborted);
             if (outcome.Problem is { } problem)
+            {
+                if (problem == ApiProblem.MethodNotAllowed) ctx.Response.Headers.Allow = "POST";
                 return ApiProblems.Write(ctx, problem, outcome.Detail ?? problem.Title, extensions: Extensions(outcome));
+            }
 
             return Results.Ok(new TransactionResultDto(outcome.Ids.Select(id => new TransactionIdDto(id)).ToList()));
         }).RequireRateLimiting(RateLimit.Records);

@@ -34,7 +34,9 @@ The document covers records, end-user authentication, buckets and transactions, 
 | `GET`    | `/api/v1/{apiName}/subscribe`      | Server-Sent Events for the table  |
 | `GET`    | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
 
-A table answers only its enabled methods.
+A table can only return values if both the endpoint and the method for said endpoint is enabled. Send an authenticated `OPTIONS` request to the collection or an individual record to discover them. A `204` response has no body. Its `Allow` header lists the methods available to your key. When you can patch a record, `Accept-Patch` lists the supported request formats as described in [RFC 5789](https://www.rfc-editor.org/rfc/rfc5789.html#section-3.1).
+
+Create returns `201` with the new record's URI in `Location`. Delete returns `200` with the deleted ID. Repeating the delete returns `404` and leaves the record absent.
 
 ### List parameters
 
@@ -69,7 +71,9 @@ Cursors apply to the default `CreatedAt DESC, Id DESC` order only; `sort` with `
 
 ### Optimistic concurrency
 
-Single-record responses carry an `ETag`. A write with `If-Match` returns `412` when the record changed since it was read.
+Single-record `GET`, `POST` and `PATCH` responses carry an opaque `ETag`. Use the tag from an unexpanded record for conditional writes. A tag from an expanded response also covers its related data. Record timestamps use UTC.
+
+**Updating clients that use PUT** — Baseport transforms the input into a record envelope, so the `PUT` response retains its JSON body and omits the validator per [RFC 9110 §9.3.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4). Fetch the record again before the next conditional edit.
 
 ```bash
 curl -X PATCH http://localhost:5000/api/v1/sales-orders/records/gAOPLyJDI5UU \
@@ -81,11 +85,15 @@ curl -X PATCH http://localhost:5000/api/v1/sales-orders/records/gAOPLyJDI5UU \
 
 `If-Match` is optional. `Record.UpdatedAt` is a concurrency token in the `UPDATE`'s `WHERE` clause, so a write that loses a race returns `409` without a precondition. `If-Match` reports the conflict before the write is attempted.
 
-`If-None-Match` on a read returns `304` for the current version.
+Baseport checks `If-Match` first using strong comparison. A mismatch returns `412`. Next, `If-None-Match` uses weak comparison. A match returns an empty `304` on reads or `412` on writes. A wildcard matches an existing resource.
+
+Record reads use `Cache-Control: private, no-cache` so clients revalidate before reuse. Authentication responses use `no-store`. The OpenAPI document supports revalidation with its own ETag. See [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2).
 
 ### Bodies
 
-A write body is a JSON object keyed by field name, or `multipart/form-data` when it includes a file. There is no wrapper key.
+Send a UTF-8 object with `Content-Type: application/json`, keyed by field name. Comments, duplicate keys and trailing commas are rejected. For files use `multipart/form-data`. Record writes also accept `application/x-www-form-urlencoded`.
+
+`PATCH` merges the supplied fields atomically. An invalid patch leaves the record unchanged. JSON Patch operation arrays (`application/json-patch+json`) receive `415`. Filtering uses the field predicates above. JSONPath expressions are unsupported.
 
 ```bash
 curl -X POST http://localhost:5000/api/v1/sales-orders/records \
@@ -186,18 +194,23 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
   "detail": "Field 'Total' is required.",
   "instance": "/api/v1/sales-orders/records",
   "errors": ["Field 'Total' is required."],
-  "invalid": ["Total"]
+  "invalid": ["Total"],
+  "pointers": ["/Total"]
 }
 ```
 
-`errors` and `invalid` extend the standard members. `invalid` lists the rejected field names. All errors under `/api/v1`, `/api/auth/v1` and `/api/transaction` use this format.
+`errors` and `invalid` extend the standard members. `invalid` lists the rejected field names. For JSON record validation, `pointers` lists the same field locations as [RFC 6901 JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901.html). All errors under `/api/v1`, `/api/auth/v1` and `/api/transaction` use this format.
 
 | Status | Meaning                                                                           |
 | ------ | --------------------------------------------------------------------------------- |
+| `401`  | Missing or invalid credentials. Check the `WWW-Authenticate` challenge.             |
+| `405`  | Method unavailable. Check `Allow`.                                                |
+| `406`  | The requested representation is unavailable. Check `Accept`.                      |
 | `409`  | Conflict with stored data: a duplicate unique value, or a concurrent write.       |
-| `422`  | The record is invalid; a retry needs a changed body.                              |
+| `412`  | A precondition failed. Read the current representation before retrying.            |
 | `413`  | Body over the route's limit.                                                      |
-| `415`  | File type refused by the bucket, or not `multipart/form-data`.                    |
+| `415`  | Unsupported media type, character encoding or file type.                           |
+| `422`  | Record validation failed. Correct the invalid fields before retrying.             |
 | `429`  | Rate limit reached or request queue full. Wait for the `Retry-After` interval.   |
 | `503`  | Subscriber limit reached on `/subscribe` (1,000 per instance). `Retry-After: 30`. |
 | `507`  | Upload storage full or disk space low.                                            |
@@ -205,3 +218,14 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
 A table with its API off returns `404`, identical to a missing table. A disabled method returns `405` with an `Allow` header.
 
 Record reads and writes have separate queues shared across all tables and clients. Transactions share the write queue. Each queue holds up to 64 waiting requests so bursts of traffic leave room for the console. When a queue fills, Baseport returns `429` with `Retry-After: 1` before starting the operation. Wait at least one second before retrying and reduce concurrency if this happens repeatedly.
+
+
+## Endpoint retirement
+
+No public endpoint currently has a scheduled retirement. When a migration is scheduled, the affected route will include the following headers.
+
+- [`Deprecation`](https://www.rfc-editor.org/rfc/rfc9745.html) gives the deprecation date as `@` followed by Unix seconds.
+- [`Sunset`](https://www.rfc-editor.org/rfc/rfc8594.html) gives the planned retirement time as an HTTP date in GMT.
+- `Link` with `rel="deprecation"` points to the migration guide.
+
+Clients can continue using the endpoint during the transition. Migrate before the sunset date.

@@ -1,7 +1,6 @@
 using System.Threading.Channels;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Text.Json;
+using Microsoft.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
 namespace Baseport;
@@ -16,6 +15,7 @@ public static class PublicApiEndpoints
             var settings = await db.SettingsAsync() ?? new AppSettings();
             if (!settings.OpenApiEnabled) return Results.NotFound();
 
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             var version = OpenApiCache.CurrentVersion;
             var document = OpenApiCache.Get(version);
             if (document is null)
@@ -29,9 +29,13 @@ public static class PublicApiEndpoints
 
             ctx.Response.Headers.ETag = document.ETag;
             ctx.Response.Headers.CacheControl = "no-cache";
-            if (OpenApiCache.NotModified(ctx.Request.Headers.IfNoneMatch, document)) return Results.StatusCode(StatusCodes.Status304NotModified);
+            ctx.Response.Headers.Append(HeaderNames.Vary, "Accept");
+            if (ApiConditional.Check(ctx, new(document.ETag)) is { } condition) return condition;
             return Results.Content(document.Json, "application/json");
         }).RequireRateLimiting(RateLimit.Docs);
+
+        app.MapMethods("/api/v1/{apiName}/records", ["OPTIONS"], OptionsAsync).RequireRateLimiting(RateLimit.Records);
+        app.MapMethods("/api/v1/{apiName}/records/{rid}", ["OPTIONS"], OptionsAsync).RequireRateLimiting(RateLimit.Records);
 
         app.MapGet("/api/v1/{apiName}/records", async (AppDbContext db, HttpContext ctx, string apiName, string? q, string? sort, string? order, int? page, int? pageSize, string? cursor, string[]? filter) =>
         {
@@ -39,7 +43,7 @@ public static class PublicApiEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
 
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var sortField = fields.FirstOrDefault(f => f.Name == sort);
@@ -63,6 +67,7 @@ public static class PublicApiEndpoints
                 if (from is null) return ApiError(ctx, ApiProblem.BadRequest, "cursor is not a cursor this endpoint issued.");
             }
 
+            if (ApiConditional.Check(ctx, null) is { } condition) return condition;
             var result = await QueryEngine.ListAsync(db, table, Array.Empty<FieldDefinition>(), sortField, descending, q, page ?? 1, pageSize ?? 50,
                 filters: parsedFilters, accessFields: fields, access: AccessCaller.Of(caller), cursor: from, ct: ctx.RequestAborted);
             var visible = await RecordAccess.RedactAsync(db, table, fields, AccessCaller.Of(caller), result.Records, ctx.RequestAborted);
@@ -90,8 +95,8 @@ public static class PublicApiEndpoints
             if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
             var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
-            if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (MethodGate(table, caller, ctx, stream: true) is { } denied) return denied;
+            if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
             if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
             var (channel, refusal) = OpenSubscription(ctx);
@@ -107,8 +112,8 @@ public static class PublicApiEndpoints
             if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
             var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
-            if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (MethodGate(table, caller, ctx, stream: true) is { } denied) return denied;
+            if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
             if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
             if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == rid)) return ApiError(ctx, ApiProblem.NotFound, "Record not found.");
@@ -127,7 +132,7 @@ public static class PublicApiEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             var record = await db.Records.FirstOrDefaultAsync(r => r.TableId == table.Id && r.Id == rid);
             if (record == null) return ApiError(ctx, ApiProblem.NotFound, "Record not found.");
             var readFields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
@@ -138,12 +143,12 @@ public static class PublicApiEndpoints
             var (readExpand, readProblem) = ApiLinks.ParseExpand(ctx.Request.Query[ApiLinks.ExpandParameter], readRelations);
             if (readProblem is { } problem) return ApiError(ctx, ApiProblem.BadRequest, problem);
 
-            ApiConditional.SetETag(ctx, record);
-            if (ApiConditional.NotModified(ctx, record)) return Results.StatusCode(StatusCodes.Status304NotModified);
-
-            var shown = (await RecordAccess.RedactAsync(db, table, readFields, AccessCaller.Of(caller), [record], ctx.RequestAborted))[0];
-            var read = await ApiLinks.ForRecordAsync(db, apiName, shown, readRelations, readExpand, caller, ctx.RequestAborted);
-            return Results.Ok(ApiDtos.RecordDto(shown, readFields, read.Links, read.Expanded));
+            var dto = await RepresentationAsync(db, ctx, table, record, readFields, caller, readRelations, readExpand);
+            var tag = Tag(record, readFields, dto);
+            ctx.Response.Headers.ETag = tag.ToString();
+            ctx.Response.Headers.CacheControl = "private, no-cache";
+            ctx.Response.Headers.Append(HeaderNames.Vary, "Accept, Authorization");
+            return ApiConditional.Check(ctx, tag) ?? Results.Ok(dto);
         }).RequireRateLimiting(RateLimit.Records);
 
         app.MapPost("/api/v1/{apiName}/records", async (AppDbContext db, HttpContext ctx, string apiName) =>
@@ -152,9 +157,9 @@ public static class PublicApiEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             if (MediaTypeGate(ctx) is { } unsupported) return unsupported;
-            var fields = table.Fields.ToList();
+            var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return ApiProblems.Write(ctx, BodyProblem(ctx), formErrors);
             if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj) is { } createRefusal)
@@ -165,6 +170,7 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables forward to a remote API and cannot be written via the REST API.");
             if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Create, AccessCaller.Of(caller), request: obj))
                 return ApiError(ctx, ApiProblem.Forbidden, "This record is not yours to create.");
+            if (ApiConditional.Check(ctx, null) is { } condition) return condition;
             await MultipartRecord.SaveFilesAsync(ctx, obj);
             var record = new Record
             {
@@ -175,11 +181,12 @@ public static class PublicApiEndpoints
             };
             db.Records.Add(record);
             await db.SaveChangesAsync();
-            var createdShown = (await RecordAccess.RedactAsync(db, table, fields, AccessCaller.Of(caller), [record], ctx.RequestAborted))[0];
-            var created = await ApiLinks.ForRecordAsync(db, apiName, createdShown, await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted), Array.Empty<ApiLinks.Relation>(), caller, ctx.RequestAborted);
-            ApiConditional.SetETag(ctx, record);
-            return Results.Created(ApiLinks.Self(apiName, record.Id), ApiDtos.RecordDto(createdShown, fields, created.Links));
+            var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
+            ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
+            return Results.Created(ApiLinks.Self(apiName, record.Id), dto);
         }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
+
+        // To-do: adding a final check that a rejected PATCH leaves the record unchanged, and tightening the OpenAPI tests so clients can rely on the documented headers.
 
         app.MapMethods("/api/v1/{apiName}/records/{rid}", new[] { "PATCH", "PUT" },
             async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
@@ -188,16 +195,13 @@ public static class PublicApiEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and cannot be updated.");
 
             if (MediaTypeGate(ctx) is { } unsupported) return unsupported;
 
             var record = await db.Records.FirstOrDefaultAsync(r => r.TableId == table.Id && r.Id == rid);
             if (record == null) return ApiError(ctx, ApiProblem.NotFound, "Record not found.");
-            if (!ApiConditional.Matches(ctx, record))
-                return ApiError(ctx, ApiProblem.PreconditionFailed, "The record changed since the version you hold. Re-read it and apply your change to the current one.");
-
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return ApiProblems.Write(ctx, BodyProblem(ctx), formErrors);
@@ -208,6 +212,7 @@ public static class PublicApiEndpoints
             if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj, rid, replace) is { } updateRefusal)
                 return ApiError(ctx, ApiProblem.Forbidden, updateRefusal);
 
+            if (await WriteConditionAsync(db, ctx, table, record, fields, caller) is { } condition) return condition;
             var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope);
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             await MultipartRecord.SaveFilesAsync(ctx, merged);
@@ -216,12 +221,14 @@ public static class PublicApiEndpoints
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateConcurrencyException)
             {
+                if (ctx.Request.Headers.IfMatch.Count > 0 && ctx.Request.Headers.IfMatch.ToString().Trim() != "*")
+                    return ApiConditional.Failed(ctx);
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it and apply your change to the current one.");
             }
-            var writtenShown = (await RecordAccess.RedactAsync(db, table, fields, AccessCaller.Of(caller), [record], ctx.RequestAborted))[0];
-            var written = await ApiLinks.ForRecordAsync(db, apiName, writtenShown, await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted), Array.Empty<ApiLinks.Relation>(), caller, ctx.RequestAborted);
-            ApiConditional.SetETag(ctx, record);
-            return Results.Ok(ApiDtos.RecordDto(writtenShown, fields, written.Links));
+            var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
+            // PUT transforms the input into a record envelope (RFC 9110 §9.3.4).
+            if (!replace) ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
+            return Results.Ok(dto);
         }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
 
         app.MapDelete("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
@@ -230,17 +237,19 @@ public static class PublicApiEndpoints
             var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
-            if (AcceptGate(ctx) is { } unacceptable) return unacceptable;
+            if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
             var record = await db.Records.FirstOrDefaultAsync(r => r.TableId == table.Id && r.Id == rid);
             if (record == null) return ApiError(ctx, ApiProblem.NotFound, "Record not found.");
-            if (!ApiConditional.Matches(ctx, record))
-                return ApiError(ctx, ApiProblem.PreconditionFailed, "The record changed since the version you hold. Re-read it before deleting.");
-            if (!await RecordAccess.AllowsAsync(db, table, await db.Fields.Where(f => f.TableId == table.Id).ToListAsync(), Permission.Delete, AccessCaller.Of(caller), rid))
+            var fields = await db.Fields.Where(f => f.TableId == table.Id).OrderBy(f => f.Position).ThenBy(f => f.Id).ToListAsync();
+            if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Delete, AccessCaller.Of(caller), rid))
                 return ApiError(ctx, ApiProblem.Forbidden, "This record is not yours to delete.");
+            if (await WriteConditionAsync(db, ctx, table, record, fields, caller) is { } condition) return condition;
             db.Records.Remove(record);
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateConcurrencyException)
             {
+                if (ctx.Request.Headers.IfMatch.Count > 0 && ctx.Request.Headers.IfMatch.ToString().Trim() != "*")
+                    return ApiConditional.Failed(ctx);
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it before deleting.");
             }
             return Results.Ok(new { deleted = rid });
@@ -336,46 +345,68 @@ public static class PublicApiEndpoints
         return (result, null);
     }
 
-    private static IResult? MethodGate(TableDefinition table, UserAccount caller, HttpContext ctx)
+    private static async Task<JsonObject> RepresentationAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
+        Record record, List<FieldDefinition> fields, UserAccount caller,
+        IReadOnlyList<ApiLinks.Relation>? relations = null, IReadOnlyList<ApiLinks.Relation>? expand = null)
+    {
+        var shown = (await RecordAccess.RedactAsync(db, table, fields, AccessCaller.Of(caller), [record], ctx.RequestAborted))[0];
+        relations ??= await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted);
+        var extras = await ApiLinks.ForRecordAsync(db, table.ApiName, shown, relations, expand ?? [], caller, ctx.RequestAborted);
+        return ApiDtos.RecordDto(shown, fields, extras.Links, extras.Expanded);
+    }
+
+    private static bool DependsOnProjection(List<FieldDefinition> fields) =>
+        fields.Any(f => !string.IsNullOrEmpty(f.ReadRule) || FieldValidation.NormalizeType(f.DataType) == "reference");
+
+    private static EntityTagHeaderValue Tag(Record record, List<FieldDefinition> fields, JsonObject dto) =>
+        DependsOnProjection(fields) ? new(ApiConditional.ContentTag(dto.ToJsonString())) : ApiConditional.ETag(record);
+
+    private static async Task<IResult?> WriteConditionAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
+        Record record, List<FieldDefinition> fields, UserAccount caller)
+    {
+        if (ctx.Request.Headers.IfMatch.Count == 0 && ctx.Request.Headers.IfNoneMatch.Count == 0) return null;
+        if (!DependsOnProjection(fields)) return ApiConditional.Check(ctx, ApiConditional.ETag(record));
+        var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
+        return ApiConditional.Check(ctx, Tag(record, fields, dto));
+    }
+
+    private static async Task<IResult> OptionsAsync(AppDbContext db, HttpContext ctx, string apiName)
+    {
+        if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
+        var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
+        if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
+        SetAllowedMethods(table, caller, ctx);
+        return Results.NoContent();
+    }
+
+    private const string RecordMedia = "application/json, multipart/form-data, application/x-www-form-urlencoded";
+
+    private static void SetAllowedMethods(TableDefinition table, UserAccount caller, HttpContext ctx, bool stream = false)
+    {
+        var item = ctx.Request.RouteValues.ContainsKey("rid");
+        string[] methods = stream
+            ? ["GET"] : item ? ["GET", "PATCH", "PUT", "DELETE"] : ["GET", "POST"];
+        var allowed = methods.Where(m => ApiMethods.Allows(table, caller, m)).ToList();
+        if (allowed.Contains("PATCH")) ctx.Response.Headers["Accept-Patch"] = RecordMedia;
+        if (!stream) allowed.Add("OPTIONS");
+        ctx.Response.Headers.Allow = string.Join(", ", allowed);
+    }
+
+    private static IResult? MethodGate(TableDefinition table, UserAccount caller, HttpContext ctx, bool stream = false)
     {
         if (ApiMethods.Allows(table, caller, ctx.Request.Method)) return null;
-
-        ctx.Response.Headers.Allow = string.Join(", ", ApiMethods.Parse(table.ApiMethods));
+        SetAllowedMethods(table, caller, ctx, stream);
         var reason = ApiMethods.Allows(table, ctx.Request.Method)
             ? "This API key is not enabled for this method."
             : $"{ctx.Request.Method} is not enabled for this endpoint.";
         return ApiError(ctx, ApiProblem.MethodNotAllowed, reason);
     }
 
-    private static IResult? AcceptGate(HttpContext ctx)
-    {
-        var accept = ctx.Request.Headers.Accept;
-        if (accept.Count == 0) return null;
-
-        foreach (var raw in accept)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) continue;
-            foreach (var part in raw.Split(','))
-            {
-                var media = part.Split(';')[0].Trim();
-                if (media.Length == 0) continue;
-                if (media is "*/*" or "application/*" ||
-                    media.Equals(ApiProblems.ContentType, StringComparison.OrdinalIgnoreCase) ||
-                    media.Contains("json", StringComparison.OrdinalIgnoreCase) ||
-                    media.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase))
-                    return null;
-            }
-        }
-        return ApiError(ctx, ApiProblem.NotAcceptable, "This API answers application/json only.");
-    }
-
     private static IResult? MediaTypeGate(HttpContext ctx)
     {
-        if (ctx.Request.HasFormContentType) return null;
-        var type = ctx.Request.ContentType;
-        if (string.IsNullOrWhiteSpace(type)) return null;
-        if (type.Contains("json", StringComparison.OrdinalIgnoreCase)) return null;
-        ctx.Response.Headers.Accept = "application/json, multipart/form-data";
-        return ApiError(ctx, ApiProblem.UnsupportedMediaType, $"'{type}' is not a content type this endpoint accepts.");
+        if (ctx.Request.HasFormContentType || ApiHttp.IsJson(ctx.Request)) return null;
+        ctx.Response.Headers.Accept = RecordMedia;
+        if (HttpMethods.IsPatch(ctx.Request.Method)) ctx.Response.Headers["Accept-Patch"] = RecordMedia;
+        return ApiError(ctx, ApiProblem.UnsupportedMediaType, "Send a JSON object or form data.");
     }
 }

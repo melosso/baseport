@@ -85,8 +85,9 @@ public static class ApiDtos
         var dto = new JsonObject
         {
             ["id"] = r.Id,
-            ["createdAt"] = JsonValue.Create(r.CreatedAt),
-            ["updatedAt"] = JsonValue.Create(r.UpdatedAt),
+            // SQLite drops DateTime.Kind. A fresh read must serialize like the write response.
+            ["createdAt"] = JsonValue.Create(DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc)),
+            ["updatedAt"] = JsonValue.Create(DateTime.SpecifyKind(r.UpdatedAt, DateTimeKind.Utc)),
             ["data"] = data
         };
         if (links is not null) dto["links"] = links;

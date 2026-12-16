@@ -34,13 +34,6 @@ public static class ConsoleEndpoints
         app.MapGet(Auth, (AppDbContext db, HttpContext ctx) => RenderAsync(db, ctx, webRoot, authPage: true));
 
         app.MapGet("/docs", () => Results.File(Path.Combine(webRoot, "docs.html"), "text/html; charset=utf-8"));
-
-        app.MapFallback(async (HttpContext ctx) =>
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            if (ctx.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
-                await ctx.Response.WriteAsJsonAsync(ApiProblems.Body(ctx, ApiProblem.NotFound, "No such endpoint."), options: null, contentType: ApiProblems.ContentType);
-        });
     }
 
     private static async Task<UserAccount?> ConsoleAccountAsync(AppDbContext db, HttpContext ctx) =>

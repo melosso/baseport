@@ -185,21 +185,7 @@ try
         : IsStaticAsset(ctx.Request.Path) ? Serilog.Events.LogEventLevel.Verbose
         : Serilog.Events.LogEventLevel.Debug);
 
-    app.UseExceptionHandler(errorApp => errorApp.Run(async ctx =>
-    {
-        var ex = ctx.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
-
-        var status = ex is BadHttpRequestException bad ? bad.StatusCode : StatusCodes.Status500InternalServerError;
-        if (ex != null && status >= 500) Log.Error(ex, "Unhandled exception on {Path}", ctx.Request.Path);
-
-        ctx.Response.StatusCode = status;
-        if (ctx.Request.Path.StartsWithSegments("/api"))
-        {
-            var problem = ApiProblem.ForStatus(status);
-            await ctx.Response.WriteAsJsonAsync(ApiProblems.Body(ctx, problem, status >= 500 ? "Internal server error." : problem.Title), options: null, contentType: ApiProblems.ContentType);
-        }
-    }));
-
+    app.UseApiHttp();
     app.UseBodyLimits();
     app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api/forms"), b => b.UseCors("embed"));
     app.UseSecurityHeaders();

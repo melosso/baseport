@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -9,6 +9,8 @@ public static class MultipartRecord
 
     public static bool Oversize(HttpContext ctx) =>
         ctx.Items.TryGetValue(OversizeKey, out var flag) && flag is true;
+
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
 
     private const string OversizeKey = "baseport.oversize";
 
@@ -30,17 +32,23 @@ public static class MultipartRecord
         {
             try
             {
-                using var doc = await JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
-                var node = doc.RootElement.ValueKind == JsonValueKind.Object ? JsonNode.Parse(doc.RootElement.GetRawText()) : null;
-                return (node as JsonObject ?? new JsonObject(), new List<string>());
+                // JsonNode otherwise delays UTF-8 decoding until a field is read.
+                using var reader = new StreamReader(ctx.Request.Body, StrictUtf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                var json = await reader.ReadToEndAsync(ctx.RequestAborted);
+                var node = JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false });
+                if (node is not JsonObject record)
+                    return (new JsonObject(), ["Send a JSON object."]);
+                return (record, []);
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
             {
                 return (new JsonObject(), new List<string> { "Request body is not valid JSON." });
             }
         }
 
-        var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
+        IFormCollection form;
+        try { form = await ctx.Request.ReadFormAsync(ctx.RequestAborted); }
+        catch (InvalidDataException) { return (new JsonObject(), ["Malformed form data."]); }
         var obj = new JsonObject();
         var errors = new List<string>();
         var pending = new List<(IFormFile File, string Name)>();

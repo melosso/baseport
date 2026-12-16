@@ -13,6 +13,9 @@ public readonly record struct ApiProblem(int Status, string Type, string Title)
     public static readonly ApiProblem TooLarge = new(413, Urn("content-too-large"), "Request body is too large");
     public static readonly ApiProblem UnsupportedMediaType = new(415, Urn("unsupported-media-type"), "Unsupported content type");
     public static readonly ApiProblem Unprocessable = new(422, Urn("validation-failed"), "Validation failed");
+    public static readonly ApiProblem RangeNotSatisfiable = new(416, Urn("range-not-satisfiable"), "Range not satisfiable");
+    public static readonly ApiProblem PreconditionRequired = new(428, Urn("precondition-required"), "Precondition required");
+    public static readonly ApiProblem HeadersTooLarge = new(431, Urn("request-header-fields-too-large"), "Request header fields too large");
     public static readonly ApiProblem TooManyRequests = new(429, Urn("too-many-requests"), "Rate limit exceeded");
     public static readonly ApiProblem InsufficientStorage = new(507, Urn("insufficient-storage"), "Storage is full");
     public static readonly ApiProblem Internal = new(500, Urn("internal-error"), "Internal server error");
@@ -23,7 +26,7 @@ public readonly record struct ApiProblem(int Status, string Type, string Title)
     public static readonly IReadOnlyList<ApiProblem> All =
     [
         BadRequest, Unauthorized, Forbidden, NotFound, MethodNotAllowed, NotAcceptable, Conflict,
-        PreconditionFailed, TooLarge, UnsupportedMediaType, Unprocessable, TooManyRequests, InsufficientStorage, Internal, BadGateway, ServiceUnavailable, GatewayTimeout
+        PreconditionFailed, TooLarge, UnsupportedMediaType, RangeNotSatisfiable, Unprocessable, PreconditionRequired, TooManyRequests, HeadersTooLarge, InsufficientStorage, Internal, BadGateway, ServiceUnavailable, GatewayTimeout
     ];
 
     public static ApiProblem ForStatus(int status)
@@ -46,8 +49,11 @@ public static class ApiProblems
         string detail,
         IReadOnlyList<string>? errors = null,
         IReadOnlyList<string>? invalid = null,
-        IReadOnlyDictionary<string, object?>? extensions = null) =>
-        Results.Json(Body(ctx, problem, detail, errors, invalid, extensions), statusCode: problem.Status, contentType: ContentType);
+        IReadOnlyDictionary<string, object?>? extensions = null)
+    {
+        if (problem.Status == 401) ctx.Response.Headers.WWWAuthenticate = "Bearer";
+        return Results.Json(Body(ctx, problem, detail, errors, invalid, extensions), statusCode: problem.Status, contentType: ContentType);
+    }
 
     public static Dictionary<string, object?> Body(
         HttpContext ctx,
@@ -63,10 +69,15 @@ public static class ApiProblems
             ["title"] = problem.Title,
             ["status"] = problem.Status,
             ["detail"] = detail,
-            ["instance"] = ctx.Request.Path.Value ?? "",
+            ["instance"] = (ctx.Request.PathBase + ctx.Request.Path).ToUriComponent(),
             ["errors"] = errors is { Count: > 0 } ? errors : [detail]
         };
-        if (invalid is { Count: > 0 }) body["invalid"] = invalid;
+        if (invalid is { Count: > 0 })
+        {
+            body["invalid"] = invalid;
+            if (ctx.Request.HasJsonContentType())
+                body["pointers"] = invalid.Select(field => "/" + field.Replace("~", "~0").Replace("/", "~1")).ToArray();
+        }
         if (extensions is not null)
             foreach (var (key, value) in extensions) body.TryAdd(key, value);
         return body;
