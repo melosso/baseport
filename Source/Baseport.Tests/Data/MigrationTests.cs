@@ -2,13 +2,20 @@ using Xunit;
 using Baseport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Baseport.Tests;
 
 public class MigrationTests
 {
-    private static AppDbContext Open(SqliteConnection conn) =>
-        TestDb.Open(conn);
+    private static AppDbContext Open(SqliteConnection conn)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        AppDbContext.Configure(options, conn).ConfigureWarnings(w => w.Throw(
+            SqliteEventId.TableRebuildPendingWarning,
+            RelationalEventId.NonTransactionalMigrationOperationWarning));
+        return new AppDbContext(options.Options);
+    }
 
     [Fact]
     public async Task AFreshDatabaseGetsTheWholeSchema()

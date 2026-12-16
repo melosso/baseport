@@ -11,13 +11,30 @@ public partial class _20261215203842_FormReleases : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropForeignKey(
-            name: "FK__form_receipts__forms_FormId",
-            table: "_form_receipts");
+        // Keep the rebuild and release backfill in one transaction. No table references
+        // receipts, so foreign keys can stay enabled while we remove the form cascade.
+        migrationBuilder.Sql("""
+            CREATE TABLE "_form_receipts_new" (
+                "Id" TEXT NOT NULL CONSTRAINT "PK__form_receipts" PRIMARY KEY,
+                "CreatedAt" TEXT NOT NULL,
+                "Digest" TEXT NOT NULL,
+                "FormId" TEXT NOT NULL,
+                "KeyHash" TEXT NOT NULL,
+                "PublishedRevision" TEXT NOT NULL,
+                "RecordId" TEXT NOT NULL,
+                "RowIdsJson" TEXT NOT NULL
+            );
+            INSERT INTO _form_receipts_new (Id, CreatedAt, Digest, FormId, KeyHash, PublishedRevision, RecordId, RowIdsJson)
+            SELECT Id, CreatedAt, Digest, FormId, KeyHash, PublishedRevision, RecordId, RowIdsJson FROM _form_receipts;
+            DROP TABLE _form_receipts;
+            ALTER TABLE _form_receipts_new RENAME TO _form_receipts;
+            """);
 
-        migrationBuilder.DropIndex(
-            name: "IX__form_receipts_FormId",
-            table: "_form_receipts");
+        migrationBuilder.CreateIndex(
+            name: "IX__form_receipts_KeyHash",
+            table: "_form_receipts",
+            column: "KeyHash",
+            unique: true);
 
         migrationBuilder.AddColumn<string>(
             name: "DraftAuthorId",
