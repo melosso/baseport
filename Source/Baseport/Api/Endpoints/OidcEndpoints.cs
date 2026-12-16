@@ -25,7 +25,7 @@ public static class OidcEndpoints
             try
             {
                 var start = await OidcFlow.BeginAsync(provider, RedirectUri(ctx, settings, provider.Slug),
-                    console ? "/_/admin" : "/auth/profile", console, ctx.RequestAborted);
+                    console ? "/_/admin" : FormAccess.ReturnPath(ctx.Request.Query) ?? "/auth/profile", console, ctx.RequestAborted);
                 OidcFlow.Bind(ctx, start.State);
                 return Results.Redirect(start.AuthorizeUrl);
             }

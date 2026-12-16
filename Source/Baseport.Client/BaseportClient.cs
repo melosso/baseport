@@ -11,6 +11,14 @@ public sealed record BaseportUser(string Sub, string? Email, string? Username, s
 
 public sealed record FormReceipt(string ReceiptId, string RecordId, string PublishedRevision);
 
+public sealed record FormLine(string Id, JsonElement Data);
+
+public sealed record FormRecord(string RecordId, string PublishedRevision, bool CanUpdate, JsonElement Parent,
+    IReadOnlyDictionary<string, IReadOnlyList<FormLine>> Children)
+{
+    public string ETag { get; internal init; } = "";
+}
+
 public sealed record FormUpload(string Field, string FileName, ReadOnlyMemory<byte> Content);
 
 public sealed record RecordOperation
@@ -238,9 +246,37 @@ public sealed class BaseportClient : IBaseportClient
             .ToList();
     }
 
-    public async Task<FormReceipt> SubmitFormAsync(string formId, string publishedRevision, object parent,
-        IReadOnlyDictionary<string, IReadOnlyList<object>> children, Guid idempotencyKey, Guid? publicSession = null,
+    public async Task<FormRecord> GetFormRecordAsync(string formId, string recordId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(formId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recordId);
+        using var response = await SendAsync(HttpMethod.Get, $"api/forms/{Uri.EscapeDataString(formId)}/form/{Uri.EscapeDataString(recordId)}",
+            null, cancellationToken, authenticate: Tokens is not null);
+        if (response.Headers.ETag is not { IsWeak: false } tag || tag.Tag == "*")
+            throw new JsonException("The form did not return a strong record ETag.");
+        var record = await response.Content.ReadFromJsonAsync<FormRecord>(Json, cancellationToken)
+            ?? throw new JsonException("The form did not return a record.");
+        return record with { ETag = tag.Tag };
+    }
+
+    public Task<FormReceipt> UpdateFormRecordAsync(string formId, FormRecord record, object parent,
+        IReadOnlyDictionary<string, IReadOnlyList<object>> children, Guid idempotencyKey,
         IReadOnlyList<FormUpload>? files = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentException.ThrowIfNullOrWhiteSpace(record.RecordId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(record.ETag);
+        return WriteFormAsync(formId, record.PublishedRevision, parent, children, idempotencyKey, null, files, record, cancellationToken);
+    }
+
+    public Task<FormReceipt> SubmitFormAsync(string formId, string publishedRevision, object parent,
+        IReadOnlyDictionary<string, IReadOnlyList<object>> children, Guid idempotencyKey, Guid? publicSession = null,
+        IReadOnlyList<FormUpload>? files = null, CancellationToken cancellationToken = default) =>
+        WriteFormAsync(formId, publishedRevision, parent, children, idempotencyKey, publicSession, files, null, cancellationToken);
+
+    private async Task<FormReceipt> WriteFormAsync(string formId, string publishedRevision, object parent,
+        IReadOnlyDictionary<string, IReadOnlyList<object>> children, Guid idempotencyKey, Guid? publicSession,
+        IReadOnlyList<FormUpload>? files, FormRecord? record, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(formId);
         ArgumentException.ThrowIfNullOrWhiteSpace(publishedRevision);
@@ -257,9 +293,10 @@ public sealed class BaseportClient : IBaseportClient
                 multipart.Add(new ReadOnlyMemoryContent(file.Content), file.Field, file.FileName);
         }
 
-        using var response = await SendAsync(HttpMethod.Post, $"api/forms/{Uri.EscapeDataString(formId)}/submissions",
+        var route = record == null ? "submissions" : $"form/{Uri.EscapeDataString(record.RecordId)}";
+        using var response = await SendAsync(record == null ? HttpMethod.Post : HttpMethod.Patch, $"api/forms/{Uri.EscapeDataString(formId)}/{route}",
             (HttpContent?)multipart ?? document, cancellationToken, authenticate: publicSession is null && Tokens is not null,
-            idempotencyKey: idempotencyKey, publicSession: publicSession);
+            ifMatch: record?.ETag, idempotencyKey: idempotencyKey, publicSession: publicSession);
         return await response.Content.ReadFromJsonAsync<FormReceipt>(Json, cancellationToken)
             ?? throw new JsonException("The form did not return a receipt.");
     }

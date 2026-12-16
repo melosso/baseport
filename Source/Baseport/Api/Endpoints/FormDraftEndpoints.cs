@@ -130,7 +130,7 @@ public static class FormDraftEndpoints
                     r.AuthorId,
                     r.PublisherId,
                     r.Summary,
-                    SubmissionCount = db.SubmissionReceipts.Count(s => s.FormId == fpid && s.PublishedRevision == r.PublishedRevision)
+                    SubmissionCount = db.SubmissionReceipts.Count(s => s.FormId == fpid && s.ResultTag == null && s.PublishedRevision == r.PublishedRevision)
                 }).ToListAsync(ct);
             return Results.Ok(new { rows, total, page = current, pageSize = size, totalPages = Math.Max(1, (int)Math.Ceiling((double)total / size)) });
         });
@@ -140,7 +140,7 @@ public static class FormDraftEndpoints
             ctx.Response.Headers.CacheControl = "no-store";
             var release = await ReleaseAsync(db, fpid, releaseId, ct);
             if (release is null) return Results.NotFound();
-            var count = await db.SubmissionReceipts.CountAsync(s => s.FormId == fpid && s.PublishedRevision == release.PublishedRevision, ct);
+            var count = await db.SubmissionReceipts.CountAsync(s => s.FormId == fpid && s.ResultTag == null && s.PublishedRevision == release.PublishedRevision, ct);
             return Results.Ok(new
             {
                 release.Id,

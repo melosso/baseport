@@ -164,6 +164,30 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
+    public async Task HostedFormLoginRequiresSameOriginAndReturnsOnlyALocalPath()
+    {
+        var (_, key) = await EnrolledAdminAsync("form-user");
+        var ctx = Request();
+        ctx.Request.Scheme = "https";
+        ctx.Request.QueryString = new("?form=testForm1234&record=record123456");
+        ctx.Request.Headers.Origin = "https://other.example";
+        var login = new LoginRequest("form-user", Password);
+        Assert.Equal(403, Status(await UserAuthEndpoints.LoginAsync(_db, ctx, login)));
+        ctx.Request.Headers.Origin = "https://localhost";
+        Assert.Equal(401, Status(await UserAuthEndpoints.LoginAsync(_db, ctx, login)));
+        Assert.Equal(0, ctx.Response.Headers.SetCookie.Count);
+        var ok = await UserAuthEndpoints.LoginAsync(_db, ctx, login with { TotpCode = Now(key) });
+        Assert.Equal(200, Status(ok));
+        var result = JsonNode.Parse(await BodyAsync(ok))!.AsObject();
+        Assert.Single(result);
+        Assert.Equal("/f/testForm1234?record=record123456", (string?)result["returnTo"]);
+        Assert.Equal(2, ctx.Response.Headers.SetCookie.Count);
+        Assert.All(ctx.Response.Headers.SetCookie, cookie => Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase));
+        ctx.Request.QueryString = new("?form=//other.example");
+        Assert.Equal(400, Status(await UserAuthEndpoints.LoginAsync(_db, ctx, login)));
+    }
+
+    [Fact]
     public async Task WrongPasswordHidesPrompt()
     {
         await EnrolledAdminAsync("totp-wrongpw");

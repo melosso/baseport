@@ -13,7 +13,11 @@ public static class PostgresConnection
     {
         socket.NoDelay = true;
         await using var stream = new NetworkStream(socket, ownsSocket: false);
+        await HandleAsync(stream, scopes, ct);
+    }
 
+    internal static async Task HandleAsync(Stream stream, IServiceScopeFactory scopes, CancellationToken ct)
+    {
         using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
         handshake.CancelAfter(NetStreamExtensions.HandshakeTimeout);
         var hs = handshake.Token;
@@ -203,7 +207,7 @@ public static class PostgresConnection
             : NameColumnsLikePostgres(result);
     }
 
-    private static async Task RunQueryAsync(NetworkStream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
+    private static async Task RunQueryAsync(Stream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
     {
         if (NoOpTag(sql) is { } noOpTag) { await WriteCommandCompleteAsync(stream, noOpTag, ct); return; }
 
@@ -394,7 +398,7 @@ public static class PostgresConnection
 
     private static readonly FrozenSet<string> TwoWordTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "varying", "precision" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    private static async Task HandleDescribeAsync(NetworkStream stream, byte[] payload, IServiceScopeFactory scopes, Dictionary<string, Portal> portals, UserAccount caller, CancellationToken ct)
+    private static async Task HandleDescribeAsync(Stream stream, byte[] payload, IServiceScopeFactory scopes, Dictionary<string, Portal> portals, UserAccount caller, CancellationToken ct)
     {
         var i = 0;
         var target = (char)payload[i++];
@@ -421,7 +425,7 @@ public static class PostgresConnection
             await WriteRowDescriptionAsync(stream, portal.Result.Columns, ct);
     }
 
-    private static async Task<bool> HandleExecuteAsync(NetworkStream stream, byte[] payload, IServiceScopeFactory scopes, Dictionary<string, Portal> portals, UserAccount caller, CancellationToken ct)
+    private static async Task<bool> HandleExecuteAsync(Stream stream, byte[] payload, IServiceScopeFactory scopes, Dictionary<string, Portal> portals, UserAccount caller, CancellationToken ct)
     {
         var i = 0;
         var name = ReadCString(payload, ref i);
@@ -473,7 +477,7 @@ public static class PostgresConnection
         return ms.ToArray();
     }
 
-    private static async Task<Dictionary<string, string>?> ReadStartupAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<Dictionary<string, string>?> ReadStartupAsync(Stream stream, CancellationToken ct)
     {
         while (true)
         {
@@ -502,7 +506,7 @@ public static class PostgresConnection
         }
     }
 
-    private static async Task<(char Type, byte[] Payload)?> ReadMessageAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<(char Type, byte[] Payload)?> ReadMessageAsync(Stream stream, CancellationToken ct)
     {
         var typeBuf = await stream.ReadExactAsync(1, ct);
         if (typeBuf is null) return null;
@@ -536,7 +540,7 @@ public static class PostgresConnection
         return v;
     }
 
-    private static async Task WriteMessageAsync(NetworkStream stream, byte type, byte[] payload, CancellationToken ct)
+    private static async Task WriteMessageAsync(Stream stream, byte type, byte[] payload, CancellationToken ct)
     {
         var header = new byte[5];
         header[0] = type;
@@ -566,14 +570,14 @@ public static class PostgresConnection
         ms.Write(buf);
     }
 
-    private static Task WriteAuthAsync(NetworkStream stream, int authType, CancellationToken ct)
+    private static Task WriteAuthAsync(Stream stream, int authType, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteI32(ms, authType);
         return WriteMessageAsync(stream, (byte)'R', ms.ToArray(), ct);
     }
 
-    private static Task WriteParameterStatusAsync(NetworkStream stream, string name, string value, CancellationToken ct)
+    private static Task WriteParameterStatusAsync(Stream stream, string name, string value, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteCStr(ms, name);
@@ -581,7 +585,7 @@ public static class PostgresConnection
         return WriteMessageAsync(stream, (byte)'S', ms.ToArray(), ct);
     }
 
-    private static Task WriteBackendKeyDataAsync(NetworkStream stream, CancellationToken ct)
+    private static Task WriteBackendKeyDataAsync(Stream stream, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteI32(ms, Environment.ProcessId);
@@ -589,10 +593,10 @@ public static class PostgresConnection
         return WriteMessageAsync(stream, (byte)'K', ms.ToArray(), ct);
     }
 
-    private static Task WriteReadyForQueryAsync(NetworkStream stream, CancellationToken ct) =>
+    private static Task WriteReadyForQueryAsync(Stream stream, CancellationToken ct) =>
         WriteMessageAsync(stream, (byte)'Z', (byte[])[(byte)'I'], ct);
 
-    private static Task WriteErrorAsync(NetworkStream stream, string severity, string sqlState, string message, CancellationToken ct)
+    private static Task WriteErrorAsync(Stream stream, string severity, string sqlState, string message, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         ms.WriteByte((byte)'S'); WriteCStr(ms, severity);
@@ -602,7 +606,7 @@ public static class PostgresConnection
         return WriteMessageAsync(stream, (byte)'E', ms.ToArray(), ct);
     }
 
-    private static Task WriteRowDescriptionAsync(NetworkStream stream, IReadOnlyList<string> columns, CancellationToken ct)
+    private static Task WriteRowDescriptionAsync(Stream stream, IReadOnlyList<string> columns, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteI16(ms, (short)columns.Count);
@@ -619,7 +623,7 @@ public static class PostgresConnection
         return WriteMessageAsync(stream, (byte)'T', ms.ToArray(), ct);
     }
 
-    private static Task WriteDataRowAsync(NetworkStream stream, IReadOnlyList<string?> row, CancellationToken ct)
+    private static Task WriteDataRowAsync(Stream stream, IReadOnlyList<string?> row, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteI16(ms, (short)row.Count);
@@ -633,7 +637,7 @@ public static class PostgresConnection
         return WriteMessageAsync(stream, (byte)'D', ms.ToArray(), ct);
     }
 
-    private static Task WriteCommandCompleteAsync(NetworkStream stream, string tag, CancellationToken ct)
+    private static Task WriteCommandCompleteAsync(Stream stream, string tag, CancellationToken ct)
     {
         using var ms = new MemoryStream();
         WriteCStr(ms, tag);

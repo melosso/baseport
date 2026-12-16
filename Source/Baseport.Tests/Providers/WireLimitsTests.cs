@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Sockets;
 using Baseport.Providers;
 using Baseport.Providers.Postgres;
+using Baseport.Providers.Tds;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Baseport.Tests;
@@ -36,12 +38,12 @@ public class WireLimitsTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
-    private static async Task<bool> ClosedByServerAsync(Socket client, TimeSpan within)
+    private static async Task<bool> ClosedByServerAsync(Stream client, TimeSpan within)
     {
         var buffer = new byte[1];
         using var cts = new CancellationTokenSource(within);
-        try { return await client.ReceiveAsync(buffer, SocketFlags.None, cts.Token) == 0; }
-        catch (SocketException) { return true; }
+        try { return await client.ReadAsync(buffer, cts.Token) == 0; }
+        catch (IOException ex) when (ex.InnerException is SocketException) { return true; }
         catch (OperationCanceledException) { return false; }
     }
 
@@ -50,23 +52,16 @@ public class WireLimitsTests : IAsyncLifetime
     {
         var saved = NetStreamExtensions.HandshakeTimeout;
         NetStreamExtensions.HandshakeTimeout = TimeSpan.FromMilliseconds(200);
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
         try
         {
-            using var client = new Socket(SocketType.Stream, ProtocolType.Tcp);
-            await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint, TestContext.Current.CancellationToken);
-            using var server = await listener.AcceptSocketAsync(TestContext.Current.CancellationToken);
             var scopes = _services.GetRequiredService<IServiceScopeFactory>();
-            var serving = Task.Run(async () =>
+            await using var connection = new TestConnection(async (stream, services, ct) =>
             {
-                using (server)
-                    try { await PostgresConnection.HandleAsync(server, scopes, CancellationToken.None); }
-                    catch (OperationCanceledException) { }
-            }, TestContext.Current.CancellationToken);
-
+                try { await PostgresConnection.HandleAsync(stream, services, ct); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            }, scopes);
+            var client = await connection.OpenAsync();
             Assert.True(await ClosedByServerAsync(client, TimeSpan.FromSeconds(5)));
-            await serving;
         }
         finally
         {
@@ -74,51 +69,48 @@ public class WireLimitsTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task ConnectionsOverCapClosed()
+    private async Task EnableListenersAsync(string address, int port)
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AppSettings.Add(new AppSettings
         {
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
+            PostgresEnabled = true,
+            PostgresPort = port,
+            PostgresBindAddress = address,
+            TdsEnabled = true,
+            TdsPort = port,
+            TdsBindAddress = address
+        });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
 
-        using (var scope = _services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.AppSettings.Add(new AppSettings { PostgresEnabled = true, PostgresPort = port, PostgresBindAddress = "127.0.0.1" });
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        var server = new PostgresServer(_services.GetRequiredService<IServiceScopeFactory>());
-        await server.StartAsync(TestContext.Current.CancellationToken);
-        var held = new List<Socket>();
+    [Theory]
+    [InlineData(WireDialect.Postgres)]
+    [InlineData(WireDialect.Tds)]
+    public async Task ConnectionsOverCapClosed(WireDialect dialect)
+    {
+        using var listener = new TestListener();
+        await EnableListenersAsync("127.0.0.1", listener.Port);
+        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
+        using BackgroundService server = dialect == WireDialect.Postgres
+            ? new PostgresServer(scopes) { Listen = _ => listener }
+            : new TdsServer(scopes) { Listen = _ => listener };
+        var ct = TestContext.Current.CancellationToken;
+        await server.StartAsync(ct);
+        var held = new List<Stream>();
         try
         {
-            for (var attempt = 0; attempt < 50 && held.Count == 0; attempt++)
-            {
-                var first = new Socket(SocketType.Stream, ProtocolType.Tcp);
-                try { await first.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken); held.Add(first); }
-                catch (SocketException) { first.Dispose(); await Task.Delay(100, TestContext.Current.CancellationToken); }
-            }
             while (held.Count < NetStreamExtensions.MaxConnections)
-            {
-                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-                await socket.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken);
-                held.Add(socket);
-            }
-            await Task.Delay(300, TestContext.Current.CancellationToken);
+                held.Add(await listener.ConnectAsync(ct));
 
-            using var extra = new Socket(SocketType.Stream, ProtocolType.Tcp);
-            await extra.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken);
-
+            using var extra = await listener.ConnectAsync(ct);
             Assert.True(await ClosedByServerAsync(extra, TimeSpan.FromSeconds(2)));
             Assert.False(await ClosedByServerAsync(held[0], TimeSpan.FromMilliseconds(200)));
         }
         finally
         {
-            foreach (var socket in held) socket.Dispose();
+            foreach (var stream in held) stream.Dispose();
             await server.StopAsync(CancellationToken.None);
         }
     }
@@ -126,32 +118,30 @@ public class WireLimitsTests : IAsyncLifetime
     [Fact]
     public async Task StoredPublicAddressNotBound()
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        await EnableListenersAsync("0.0.0.0", 5432);
+        // Observe the bind attempt itself. A machine denying every socket must not make this test pass.
+        var attempts = new List<IPEndPoint>();
+        IWireListener Observe(IPEndPoint endpoint)
         {
-            probe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            attempts.Add(endpoint);
+            throw new InvalidOperationException("Bind intercepted by test.");
         }
+        var ct = TestContext.Current.CancellationToken;
+        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
+        using var postgres = new PostgresServer(scopes) { Listen = Observe };
+        using var tds = new TdsServer(scopes) { Listen = Observe };
+        await postgres.ReconcileAsync(ct);
+        await tds.ReconcileAsync(ct);
+        Assert.Empty(attempts);
 
-        using (var scope = _services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.AppSettings.Add(new AppSettings { PostgresEnabled = true, PostgresPort = port, PostgresBindAddress = "0.0.0.0" });
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
-        var server = new PostgresServer(_services.GetRequiredService<IServiceScopeFactory>());
-        await server.StartAsync(TestContext.Current.CancellationToken);
-        try
-        {
-            await Task.Delay(500, TestContext.Current.CancellationToken);
-            using var client = new Socket(SocketType.Stream, ProtocolType.Tcp);
-            await Assert.ThrowsAsync<SocketException>(() => client.ConnectAsync(IPAddress.Loopback, port, TestContext.Current.CancellationToken).AsTask());
-        }
-        finally
-        {
-            await server.StopAsync(CancellationToken.None);
-        }
+        using var scope = _services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.AppSettings.ExecuteUpdateAsync(s => s.SetProperty(a => a.PostgresBindAddress, "127.0.0.1")
+            .SetProperty(a => a.TdsBindAddress, "127.0.0.1"), ct);
+        await postgres.ReconcileAsync(ct);
+        await tds.ReconcileAsync(ct);
+        Assert.Equal(2, attempts.Count);
+        Assert.All(attempts, endpoint => Assert.Equal(IPAddress.Loopback, endpoint.Address));
     }
 
     [Fact]

@@ -263,7 +263,7 @@ public static class RecordEngine
     }
 
     public static async Task<(JsonObject Merged, ValidationOutcome Outcome)> ApplyUpdateAsync(
-        AppDbContext db, TableDefinition table, List<FieldDefinition> fields, Record record, JsonObject patch, bool replace, string? scope = null)
+        AppDbContext db, TableDefinition table, List<FieldDefinition> fields, Record record, JsonObject patch, bool replace, string? scope = null, AccessCaller? referenceCaller = null)
     {
         JsonObject merged;
         if (replace)
@@ -287,7 +287,7 @@ public static class RecordEngine
             .Where(f => FieldValidation.NormalizeType(f.DataType) == "systemid")
             .ToDictionary(f => f.Name, f => stored.TryGetPropertyValue(f.Name, out var v) ? v?.DeepClone() : null);
 
-        var outcome = await PrepareAsync(db, table, fields, merged, record.Id, stored, scope);
+        var outcome = await PrepareAsync(db, table, fields, merged, record.Id, stored, scope, referenceCaller);
         if (outcome.HasErrors) return (merged, outcome);
 
         foreach (var (name, value) in systemIds)

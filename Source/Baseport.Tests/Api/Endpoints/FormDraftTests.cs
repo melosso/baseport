@@ -17,6 +17,8 @@ public sealed class FormDraftTests : IDisposable
 {
     private static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
     private readonly SqliteConnection _connection = new("Filename=:memory:");
+    private readonly Microsoft.AspNetCore.DataProtection.IDataProtectionProvider _proofs =
+        new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider();
     private readonly string _tableId = Ids.NewShortId(12);
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
@@ -53,12 +55,13 @@ public sealed class FormDraftTests : IDisposable
     }
 
     private async Task<Response> SendAsync(string method, string path, string? id = null, JsonNode? body = null, string? tag = null, string? token = null, string? cookie = null,
-        string? release = null, string? query = null, string? revision = null, Func<Task>? beforeRead = null, string? field = null)
+        string? release = null, string? query = null, string? revision = null, Func<Task>? beforeRead = null, string? field = null,
+        string? record = null, string? retry = null, string? child = null, string? proof = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
         await using var db = TestDb.Open(_connection);
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(db).AddHttpClient().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(db).AddSingleton(_proofs).AddHttpClient().BuildServiceProvider();
         var ctx = new DefaultHttpContext { RequestServices = services, RequestAborted = _ct };
         ctx.Request.Method = method;
         var key = path.Contains("{publicId}", StringComparison.Ordinal) ? "publicId" : "fpid";
@@ -68,6 +71,10 @@ public sealed class FormDraftTests : IDisposable
         if (path.Contains("{apid}", StringComparison.Ordinal)) ctx.Request.RouteValues["apid"] = id;
         foreach (var parameter in new[] { "childTable", "attachmentId", "fieldName" })
             if (path.Contains("{" + parameter + "}", StringComparison.Ordinal)) ctx.Request.RouteValues[parameter] = Ids.NewShortId(12);
+        if (record != null) ctx.Request.RouteValues["recordId"] = record;
+        if (retry != null) ctx.Request.Headers["Idempotency-Key"] = retry;
+        if (child != null) ctx.Request.RouteValues["childTable"] = child;
+        if (proof != null) ctx.Request.Headers["X-Form-Parent"] = proof;
         if (release != null) ctx.Request.RouteValues["releaseId"] = release;
         if (query != null) ctx.Request.QueryString = new QueryString(query);
         if (revision != null) ctx.Request.Headers["X-Form-Revision"] = revision;
@@ -390,7 +397,11 @@ public sealed class FormDraftTests : IDisposable
         var published = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
         Assert.Equal(200, published.Status);
         const string path = "/api/forms/{fpid}/form";
-        Assert.Equal(200, (await SendAsync("POST", path, id, new JsonObject { ["Subject"] = "Example" })).Status);
+        var posted = await SendAsync("POST", path, id, new JsonObject { ["Subject"] = "Example" });
+        Assert.Equal(200, posted.Status);
+        var record = (string)posted.Body!["recordId"]!;
+        Assert.Equal(404, (await SendAsync("GET", Item, id, record: record)).Status);
+        Assert.Equal(404, (await SendAsync("PATCH", Item, id, record: record)).Status);
         Assert.Equal(200, (await SendAsync("GET", path, id)).Status);
         Assert.Equal(200, (await SendAsync("POST", Admin + "/unpublish", id, tag: published.Tag)).Status);
         Assert.Equal(404, (await SendAsync("POST", path, id)).Status);
@@ -399,7 +410,7 @@ public sealed class FormDraftTests : IDisposable
         Assert.Equal(enabled, table.ApiEnabled);
         Assert.Equal(methods, table.ApiMethods);
         Assert.DoesNotContain(Routes, r => r.RoutePattern.RawText!.StartsWith("/api/forms/", StringComparison.Ordinal)
-            && r.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Any(m => m is "PUT" or "PATCH" or "DELETE"));
+            && r.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Any(m => m is "PUT" or "DELETE" || m == "PATCH" && r.RoutePattern.RawText != Item));
     }
 
     [Theory]
@@ -592,6 +603,41 @@ public sealed class FormDraftTests : IDisposable
         Assert.Equal(revision, (string?)snapshot.Body["publishedRevision"]);
         Assert.Equal(1, (int?)snapshot.Body["submissionCount"]);
         Assert.Equal(404, (await SendAsync("GET", detail, Ids.NewShortId(12), release: release)).Status);
+    }
+
+    [Fact]
+    public async Task FailedCommitPreservesTheDraftEditorTagAndLiveRelease()
+    {
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var first = await SendAsync("POST", Admin + "/publish", id, tag: created.Tag);
+        var live = (await SendAsync("GET", Schema, id)).Body;
+        var draft = first.Body!["document"]!;
+        draft["title"] = "Next edition";
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, first.Tag);
+
+        // A deferred constraint fails after the release, form and audit writes all succeeded.
+        await using var db = TestDb.Open(_connection);
+        await db.Database.ExecuteSqlRawAsync("""
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE commit_check (FormId TEXT REFERENCES _forms(Id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER reject_commit AFTER INSERT ON _form_releases
+            BEGIN INSERT INTO commit_check VALUES ('missing'); END;
+            """, _ct);
+        var rejected = await Assert.ThrowsAsync<SqliteException>(() => SendAsync("POST", Admin + "/publish", id, tag: saved.Tag));
+        Assert.Equal(787, rejected.SqliteExtendedErrorCode);
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_commit", _ct);
+
+        Assert.Single(db.FormReleases);
+        Assert.Single(db.AuditLogs);
+        Assert.True(JsonNode.DeepEquals(live, (await SendAsync("GET", Schema, id)).Body));
+        var retained = await SendAsync("GET", Admin + "/draft", id);
+        Assert.Equal(saved.Tag, retained.Tag);
+        Assert.Equal("Next edition", (string?)retained.Body!["document"]!["title"]);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag)).Status);
+        var versions = await db.FormReleases.OrderBy(r => r.Version).Select(r => r.Version).ToArrayAsync(_ct);
+        Assert.Equal([1, 2], versions);
+        Assert.Equal(2, await db.AuditLogs.CountAsync(_ct));
     }
 
     [Fact]
@@ -991,5 +1037,311 @@ public sealed class FormDraftTests : IDisposable
         foreach (var route in new[] { Submit, "/api/forms/{fpid}/child/{childTable}", "/api/forms/{fpid}/submissions" })
             Assert.Equal(404, (await SendAsync("POST", route, id, new JsonObject())).Status);
         Assert.Empty(db.Records);
+    }
+
+    private const string Item = Submit + "/{recordId}";
+
+    [Fact]
+    public async Task ViewOnlyRequiresSignedInOwnersAndNeverEnablesUpdates()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var account = await db.UserAccounts.SingleAsync(_ct);
+        var config = new JsonObject { ["ownerField"] = "Internal", ["audience"] = "public" };
+        Task<Response> Create(bool readOnly, params string[] actions) => SendAsync("POST", "/api/_admin/forms", body: new JsonObject
+        {
+            ["title"] = "Read record",
+            ["tableId"] = _tableId,
+            ["actions"] = new JsonArray(actions.Select(a => (JsonNode)a).ToArray()),
+            ["isReadOnly"] = readOnly,
+            ["layoutJson"] = """[["Subject"]]""",
+            ["configJson"] = config.ToJsonString()
+        });
+        Assert.Equal(400, (await Create(false, "view")).Status);
+        config["audience"] = "authenticated";
+        Assert.Equal(400, (await Create(false, "update")).Status);
+        Assert.Equal(400, (await Create(true, "view", "update")).Status);
+        config["ownerField"] = "Subject";
+        Assert.Equal(400, (await Create(false, "view")).Status);
+        config["ownerField"] = "Internal";
+        var created = await Create(true, "view");
+        Assert.True(created.Status == 200, created.Body?.ToString());
+        var id = (string)created.Body!["id"]!;
+        var record = Ids.NewShortId(12);
+        db.Records.Add(new Record
+        {
+            Id = record,
+            TableId = _tableId,
+            JsonData = $$"""{"Subject":"Example","Internal":"{{account.Id}}"}"""
+        });
+        await db.SaveChangesAsync(_ct);
+        var viewed = await SendAsync("GET", Item, id, cookie: token, record: record);
+        Assert.Equal(200, viewed.Status);
+        Assert.False((bool)viewed.Body!["canUpdate"]!);
+        Assert.Equal(404, (await SendAsync("PATCH", Item, id, tag: viewed.Tag, token: token, record: record)).Status);
+        Assert.DoesNotContain("ownerField", (await SendAsync("GET", Schema, id, token: token)).Body!.ToString());
+    }
+
+    [Fact]
+    public async Task EditsRecheckReferenceVisibilityAndThePublishedRevision()
+    {
+        await using var db = TestDb.Open(_connection);
+        var token = await SessionAsync(db);
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        var products = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Products",
+            ReadRule = "_ROW_.Name = 'Visible'",
+            Fields = [new() { Id = Ids.NewShortId(12), Name = "Name" }]
+        };
+        var hidden = new Record { Id = Ids.NewShortId(12), TableId = products.Id, JsonData = """{"Name":"Private"}""" };
+        db.AddRange(products, hidden);
+        table.Fields.Add(new()
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Product",
+            DataType = "reference",
+            OptionsJson = $$"""{"tableId":"{{products.Id}}"}"""
+        });
+        await db.SaveChangesAsync(_ct);
+        var created = await SendAsync("POST", "/api/_admin/forms", body: new JsonObject
+        {
+            ["title"] = "Order",
+            ["tableId"] = table.Id,
+            ["actions"] = new JsonArray("submit", "view", "update"),
+            ["configJson"] = """{"audience":"authenticated","ownerField":"Internal"}""",
+            ["layoutJson"] = """[["Subject","Product"]]"""
+        });
+        Assert.True(created.Status == 200, created.Body?.ToString());
+        var id = (string)created.Body!["id"]!;
+        var posted = await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Old" }, token: token);
+        var record = (string)posted.Body!["recordId"]!;
+        var view = await SendAsync("GET", Item, id, token: token, record: record);
+        var edit = new JsonObject
+        {
+            ["publishedRevision"] = (string?)view.Body!["publishedRevision"],
+            ["parent"] = new JsonObject { ["Product"] = hidden.Id },
+            ["children"] = new JsonObject()
+        };
+        Assert.Equal(422, (await SendAsync("PATCH", Item, id, edit, view.Tag, token, record: record, retry: Guid.NewGuid().ToString())).Status);
+        edit["parent"] = new JsonObject { ["Subject"] = "Changed" };
+        var current = await SendAsync("GET", Admin, id);
+        var conflict = await SendAsync("PATCH", Item, id, edit, view.Tag, token, record: record, retry: Guid.NewGuid().ToString(),
+            beforeRead: async () => Assert.Equal(200, (await SendAsync("PATCH", Admin, id, new JsonObject { ["title"] = "New" }, current.Tag)).Status));
+        Assert.Equal(409, conflict.Status);
+        Assert.Equal(view.Body["parent"]?.ToString(), (await SendAsync("GET", Item, id, token: token, record: record)).Body!["parent"]?.ToString());
+        Assert.Single(db.SubmissionReceipts);
+    }
+
+    [Fact]
+    public async Task WithdrawingAndRestoringAnOrderFormInvalidatesOpenEditsButKeepsTheOrder()
+    {
+        await using var db = TestDb.Open(_connection);
+        var owner = await SessionAsync(db);
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var draft = created.Body["document"]!;
+        draft["actions"] = new JsonArray("submit", "view", "update");
+        draft["config"] = new JsonObject { ["ownerField"] = "Internal", ["audience"] = "authenticated" };
+        var saved = await SendAsync("PUT", Admin + "/draft", id, draft, created.Tag);
+        var live = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        var release = Assert.Single(db.FormReleases);
+        var posted = await SendAsync("POST", Submit, id, new JsonObject { ["Subject"] = "Original" }, token: owner);
+        var record = (string)posted.Body!["recordId"]!;
+        Task<Response> View() => SendAsync("GET", Item, id, token: owner, record: record);
+        var initial = await View();
+        Task<Response> Edit(Response view) => SendAsync("PATCH", Item, id, new JsonObject
+        {
+            ["publishedRevision"] = (string?)view.Body!["publishedRevision"],
+            ["parent"] = new JsonObject { ["Subject"] = "Updated" },
+            ["children"] = new JsonObject()
+        }, view.Tag, owner, record: record, retry: Guid.NewGuid().ToString());
+
+        var withdrawn = await SendAsync("POST", Admin + "/unpublish", id, tag: live.Tag);
+        Assert.Equal(200, withdrawn.Status);
+        Assert.Equal(404, (await View()).Status);
+        Assert.Equal(404, (await Edit(initial)).Status);
+        var restored = await SendAsync("POST", Admin + "/releases/{releaseId}/restore", id, tag: withdrawn.Tag, release: release.Id);
+        Assert.Equal(200, restored.Status);
+        Assert.Equal(404, (await View()).Status);
+        Assert.Equal(200, (await SendAsync("POST", Admin + "/publish", id, tag: restored.Tag)).Status);
+        Assert.Equal(409, (await Edit(initial)).Status);
+        var reopened = await View();
+        Assert.NotEqual(initial.Tag, reopened.Tag);
+        Assert.Equal("Original", (string?)reopened.Body!["parent"]!["Subject"]);
+        Assert.Equal(200, (await Edit(reopened)).Status);
+        Assert.Single(db.Records);
+        var history = await SendAsync("GET", Admin + "/releases", id);
+        var versions = history.Body!["rows"]!.AsArray();
+        Assert.Equal(2, versions.Count);
+        Assert.Equal(0, (int?)versions[0]!["submissionCount"]);
+        Assert.Equal(1, (int?)versions[1]!["submissionCount"]);
+        Assert.Equal(release.Id, (string?)versions[1]!["id"]);
+    }
+
+    [Fact]
+    public async Task OnlyTheOwnerCanEditPendingOrdersAndTheirLines()
+    {
+        await using var db = TestDb.Open(_connection);
+        var owner = await SessionAsync(db);
+        var user = await db.UserAccounts.SingleAsync(_ct);
+        async Task<string> SignIn(string scope)
+        {
+            var account = new UserAccount { Id = Ids.NewShortId(12), Username = Ids.NewShortId(), Scope = scope, Role = user.Role };
+            db.UserAccounts.Add(account);
+            return (await UserTokens.IssueAsync(db, account, DateTime.UtcNow)).AuthToken;
+        }
+        var colleague = await SignIn("north");
+        var outsider = await SignIn("south");
+        var table = await db.Tables.Include(t => t.Fields).SingleAsync(_ct);
+        table.ScopeField = "Internal";
+        table.UpdateRule = "_USER_.role = 'user'";
+        db.Actions.Add(new ActionDef { Id = Ids.NewShortId(12), TableId = table.Id, Name = "Updated", TriggerKind = ActionTriggers.OnUpdate });
+        table.Fields.AddRange([
+            new() { Id = Ids.NewShortId(12), Name = "Owner", IsHidden = true },
+            new() { Id = Ids.NewShortId(12), Name = "Status", IsHidden = true, DefaultValue = "Pending" },
+            new() { Id = Ids.NewShortId(12), Name = "Restricted", ReadRule = "0", WriteRule = "0" }
+        ]);
+        var lines = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Lines",
+            Fields =
+            [
+                new() { Id = Ids.NewShortId(12), Name = "Parent", DataType = "reference", OptionsJson = $$"""{"tableId":"{{_tableId}}"}""" },
+                new() { Id = Ids.NewShortId(12), Name = "Sku", IsRequired = true },
+                new() { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number", DefaultValue = "1" },
+                new() { Id = Ids.NewShortId(12), Name = "Total", DataType = "calculated", Expression = "data.Qty * 3" }
+            ]
+        };
+        db.Tables.Add(lines);
+        await db.SaveChangesAsync(_ct);
+        await RecordIndexes.SyncAsync(db, table);
+        await RecordIndexes.SyncAsync(db, lines);
+        var created = await CreateAsync();
+        var id = (string)created.Body!["id"]!;
+        var doc = created.Body["document"]!;
+        doc["actions"] = new JsonArray("submit", "lookup", "view", "update");
+        var config = LookupConfig();
+        config["audience"] = "authenticated";
+        config["ownerField"] = "Owner";
+        config["statusField"] = "Status";
+        config["editableStatuses"] = new JsonArray("Pending");
+        doc["config"] = config;
+        const string component = "orderLines01";
+        doc["layout"]!["rows"]!.AsArray().Add(new JsonObject
+        {
+            ["t"] = "child_table",
+            ["id"] = component,
+            ["table"] = lines.Id,
+            ["refField"] = "Parent",
+            ["columns"] = new JsonArray("Sku", "Qty", "Total")
+        });
+        var saved = await SendAsync("PUT", Admin + "/draft", id, doc, created.Tag, query: "?rebind=true");
+        Assert.True(saved.Status == 200, saved.Body?.ToString());
+        var publication = await SendAsync("POST", Admin + "/publish", id, tag: saved.Tag);
+        Assert.True(publication.Status == 200, publication.Body?.ToString());
+        var revision = (string)publication.Body!["publishedRevision"]!;
+        JsonObject Body(string parent, string operations = "[]") => new()
+        {
+            ["publishedRevision"] = revision,
+            ["parent"] = JsonNode.Parse(parent),
+            ["children"] = new JsonObject { [component] = JsonNode.Parse(operations) }
+        };
+        var order = await SendAsync("POST", "/api/forms/{fpid}/submissions", id,
+            Body("""{"Subject":"Example","Owner":"forged","Status":"Accepted","Internal":"south"}""", """[{"Sku":"X"}]"""), token: owner);
+        Assert.True(order.Status == 200, order.Body?.ToString());
+        var record = (string)order.Body!["recordId"]!;
+        var stored = await db.Records.SingleAsync(r => r.Id == record, _ct);
+        var data = JsonNode.Parse(stored.JsonData)!;
+        Assert.Equal(user.Id, (string?)data["Owner"]);
+        Assert.Equal("north", (string?)data["Internal"]);
+        Assert.Equal("Pending", (string?)data["Status"]);
+        Task<Response> View(string? token) => SendAsync("GET", Item, id, token: token, record: record);
+        Task<Response> Patch(string? token, string? tag, JsonObject body, string? key = null) =>
+            SendAsync("PATCH", Item, id, body, tag, token, record: record, retry: key ?? Guid.NewGuid().ToString());
+        var lookup = await SendAsync("GET", Submit, id, token: owner);
+        var proof = (string)lookup.Body!["childToken"]!;
+        Task<Response> Children(string token) => SendAsync("GET", "/api/forms/{fpid}/child/{childTable}", id,
+            token: token, query: "?refId=" + record, child: lines.Id, proof: proof);
+        Assert.Equal(200, (await Children(owner)).Status);
+        Assert.Equal(404, (await Children(colleague)).Status);
+        Assert.Equal(404, (await Children(outsider)).Status);
+        var view = await View(owner);
+        Assert.Equal(200, view.Status);
+        Assert.True((bool)view.Body!["canUpdate"]!);
+        Assert.DoesNotContain("Restricted", view.Body["parent"]!.ToString());
+        Assert.DoesNotContain("Owner", view.Body["parent"]!.ToString());
+        var line = (string)view.Body["children"]![component]![0]!["id"]!;
+        var edit = Body("""{"Subject":"Edited"}""", $$$"""[{"op":"change","id":"{{{line}}}","values":{"Sku":"Y","Qty":2}},{"op":"add","values":{"Sku":"Z"}}]""");
+        foreach (var other in new string?[] { null, colleague, outsider })
+        {
+            Assert.Equal(404, (await View(other)).Status);
+            Assert.Equal(404, (await SendAsync("GET", Hosted, id, token: other, query: "?record=" + record)).Status);
+            Assert.Equal(404, (await Patch(other, view.Tag, edit)).Status);
+            Assert.Equal(404, (await SendAsync("GET", Submit, id, token: other)).Status);
+        }
+        foreach (var invalid in new string?[] { null, "*", "W/" + view.Tag, view.Tag + ", " + view.Tag })
+            Assert.Equal(400, (await Patch(owner, invalid, edit)).Status);
+        Assert.Equal(412, (await Patch(owner, publication.Tag, edit)).Status);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("""{"Restricted":"no"}"""))).Status);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("""{"Owner":"other"}"""))).Status);
+        Assert.Equal(404, (await Patch(owner, view.Tag, Body("{}", """[{"op":"remove","id":"unknown"}]"""))).Status);
+        Assert.Equal(422, (await Patch(owner, view.Tag, Body("""{"Subject":"lost"}""", """[{"op":"add","values":{}}]"""))).Status);
+        Assert.Equal(view.Tag, (await View(owner)).Tag);
+        Assert.Empty(db.PendingActionRuns);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("""{"Status":"Pending"}"""))).Status);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("""{"Internal":"south"}"""))).Status);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("{}", """[{"op":"add","values":{"Parent":"other","Sku":"X"}}]"""))).Status);
+        Assert.Equal(403, (await Patch(owner, view.Tag, Body("{}", """[{"op":"add","values":{"Total":0,"Sku":"X"}}]"""))).Status);
+        var unrelated = new Record { TableId = lines.Id, Id = Ids.NewShortId(12), JsonData = """{"Parent":"other","Sku":"Y"}""" };
+        db.Records.Add(unrelated);
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(404, (await Patch(owner, view.Tag, Body("{}", $$"""[{"op":"remove","id":"{{unrelated.Id}}"}]"""))).Status);
+        db.Records.Remove(unrelated);
+        await db.SaveChangesAsync(_ct);
+        var changed = await SendAsync("PATCH", Item, id, edit, view.Tag, owner, record: record, retry: Guid.NewGuid().ToString(),
+            beforeRead: async () => { user.Role = AccountRoles.Consumer; await db.SaveChangesAsync(_ct); });
+        Assert.Equal(404, changed.Status);
+        Assert.False((bool)(await View(owner)).Body!["canUpdate"]!);
+        user.Role = AccountRoles.User;
+        await db.SaveChangesAsync(_ct);
+        var key = Guid.NewGuid().ToString();
+        var success = await Patch(owner, view.Tag, edit, key);
+        Assert.True(success.Status == 200, success.Body?.ToString());
+        Assert.Equal(success.Tag, (await View(owner)).Tag);
+        Assert.NotEqual(view.Tag, success.Tag);
+        Assert.True(JsonNode.DeepEquals(success.Body, (await Patch(owner, view.Tag, edit, key)).Body));
+        Assert.Equal(409, (await Patch(owner, view.Tag, Body("{}"), key)).Status);
+        Assert.Equal(2, await db.Records.CountAsync(r => r.TableId == lines.Id, _ct));
+        var row = await db.Records.SingleAsync(r => r.Id == line, _ct);
+        var values = JsonNode.Parse(row.JsonData)!;
+        Assert.Equal("Y", (string?)values["Sku"]);
+        Assert.Equal(6d, (double?)values["Total"]);
+        values["Sku"] = "Intervening";
+        row.JsonData = values.ToJsonString();
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(412, (await Patch(owner, success.Tag, edit)).Status);
+        var remove = Body("{}", $$"""[{"op":"remove","id":"{{line}}"}]""");
+        Assert.Equal(200, (await Patch(owner, (await View(owner)).Tag, remove)).Status);
+        Assert.Single(await db.Records.Where(r => r.TableId == lines.Id).ToListAsync(_ct));
+        var before = await View(owner);
+        await db.Entry(stored).ReloadAsync(_ct);
+        data = JsonNode.Parse(stored.JsonData)!;
+        Assert.Equal("Edited", (string?)data["Subject"]);
+        data["Status"] = "Accepted";
+        stored.JsonData = data.ToJsonString();
+        await db.SaveChangesAsync(_ct);
+        Assert.Equal(412, (await Patch(owner, before.Tag, edit)).Status);
+        var locked = await View(owner);
+        Assert.False((bool)locked.Body!["canUpdate"]!);
+        Assert.Equal(403, (await Patch(owner, locked.Tag, Body("""{"Status":"Pending"}"""))).Status);
+        Assert.Equal(403, (await Patch(owner, locked.Tag, Body("""{"Subject":"no"}"""))).Status);
+        Assert.Equal(user.Id, Assert.Single(db.PendingActionRuns).ActorId);
+        await db.Entry(stored).ReloadAsync(_ct);
+        Assert.Equal("Accepted", (string?)JsonNode.Parse(stored.JsonData)!["Status"]);
+        Assert.Equal("Edited", (string?)JsonNode.Parse(stored.JsonData)!["Subject"]);
+        Assert.Equal(2, await db.SubmissionReceipts.CountAsync(r => r.ResultTag != null && r.ActorId == user.Id, _ct));
     }
 }

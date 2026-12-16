@@ -15,7 +15,7 @@ namespace Baseport.Data.Migrations
         // If you encounter a merge conflict in the line below, it means you need to
         // discard one of the migration branches and recreate its migrations on top of
         // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-        public override string LastMigrationId => "20261216083042_FormContracts";
+        public override string LastMigrationId => "20261216084708_FormEdits";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -847,6 +847,9 @@ namespace Baseport.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ActorId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Attempts")
                         .HasColumnType("INTEGER");
 
@@ -1005,6 +1008,9 @@ namespace Baseport.Data.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ActorId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -1026,6 +1032,9 @@ namespace Baseport.Data.Migrations
 
                     b.Property<string>("RecordId")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultTag")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("RowIdsJson")

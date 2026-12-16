@@ -45,11 +45,12 @@ public static class ActionTriggerGuard
 
 public static class ActionEngine
 {
-    internal static void Enqueue(AppDbContext db, string tableId, string recordId, string trigger, string actionId, string version)
+    internal static void Enqueue(AppDbContext db, string tableId, string recordId, string trigger, string actionId, string version, string? actorId = null)
     {
         db.PendingActionRuns.Add(new PendingActionRun
         {
             Id = Ids.NewShortId(12),
+            ActorId = actorId,
             ActionDefId = actionId,
             TableId = tableId,
             RecordId = recordId,

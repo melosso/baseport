@@ -84,21 +84,21 @@ public class ActionDefValidationTests
     [Fact]
     public void HttpStepRejectsUnknownMethod()
     {
-        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://example.com/hook","method":"TRACE"}]"""), Fields);
+        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://203.0.113.9/hook","method":"TRACE"}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("method must be one of"));
     }
 
     [Fact]
     public void HttpStepValidatesTemplate()
     {
-        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://example.com/hook","bodyTemplate":{"units":"data.Ghost"}}]"""), Fields);
+        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://203.0.113.9/hook","bodyTemplate":{"units":"data.Ghost"}}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("Ghost"));
     }
 
     [Fact]
     public void HttpStepAccepted()
     {
-        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://example.com/hook","method":"post","headers":{"X-Key":"abc"},"bodyTemplate":{"units":"Qty * 2"}}]"""), Fields);
+        var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://203.0.113.9/hook","method":"post","headers":{"X-Key":"abc"},"bodyTemplate":{"units":"Qty * 2"}}]"""), Fields);
         Assert.Empty(errs);
     }
 }

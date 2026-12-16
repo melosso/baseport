@@ -247,6 +247,15 @@ public static class UserAuthEndpoints
     {
         if (!await EnabledAsync(db)) return Results.NotFound();
 
+        var returnTo = FormAccess.ReturnPath(ctx.Request.Query);
+        if (ctx.Request.Query.ContainsKey("form"))
+        {
+            if (returnTo == null) return Error(ctx, ApiProblem.BadRequest, "Invalid form link.");
+            if (AdminAuth.NeedsHttps(ctx)) return Error(ctx, ApiProblem.Forbidden, AdminAuth.HttpsRequired);
+            if (!string.Equals(ctx.Request.Headers.Origin.ToString(), $"{ctx.Request.Scheme}://{ctx.Request.Host}", StringComparison.OrdinalIgnoreCase))
+                return Error(ctx, ApiProblem.Forbidden, "Sign in on this site.");
+        }
+
         var handle = (body.EmailOrUsername ?? "").Trim();
         var password = body.Password ?? "";
 
@@ -282,7 +291,10 @@ public static class UserAuthEndpoints
         await db.SaveChangesAsync();
 
         AuditLogMiddleware.Note(ctx, $"End-user sign-in as {user.Username} with a password");
-        return Results.Ok(TokenPairDto.From(await UserTokens.IssueAsync(db, user, now)));
+        var pair = await UserTokens.IssueAsync(db, user, now);
+        if (returnTo == null) return Results.Ok(TokenPairDto.From(pair));
+        AdminAuth.IssueCookies(ctx, pair);
+        return Results.Ok(new { returnTo });
     }
 
     internal static Task<bool> TakenAsync(AppDbContext db, string username, string email, string claimingId) =>

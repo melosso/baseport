@@ -23,7 +23,7 @@
         return /"t"\s*:\s*"(line_items|child_table)"/.test(layoutJson || '');
     }
 
-    function mountBaseportForm(container, formId, apiBase) {
+    function mountBaseportForm(container, formId, apiBase, recordId = '') {
         container.classList.add('baserow-embed');
 
         if (!document.getElementById('baserow-embed-style')) {
@@ -271,7 +271,23 @@
         let tableSchema = null;
         let formIsReadOnly = false;
         let formCurrency = 'EUR';
+        let editing = null;
         let readOnlyData = null;
+
+        function recordLink(parent, id) {
+            const link = document.createElement('a');
+            link.textContent = 'Open record';
+            link.href = `${apiBase}/f/${encodeURIComponent(formId)}?record=${encodeURIComponent(id)}`;
+            parent.appendChild(link);
+        }
+
+        function changedValues(data, before) {
+            return Object.fromEntries(
+                Object.entries(data).filter(
+                    ([key, value]) => value instanceof File || JSON.stringify(value) !== JSON.stringify(before[key])
+                )
+            );
+        }
         let pendingChildTables = [];
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
@@ -281,7 +297,7 @@
             .then((data) =>
                 (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
             )
-            .then((data) => {
+            .then(async (data) => {
                 tableSchema = data.table;
                 formIsReadOnly = !!data.form.isReadOnly;
                 formCurrency = data.currency || 'EUR';
@@ -289,13 +305,37 @@
                     renderList(data.form, data.table, container);
                 } else {
                     const actions = data.form.actions || ['submit'];
-                    if (actions.includes('lookup')) renderLookup(data.form, data.table, container);
-                    if (actions.includes('submit')) renderForm(data.form, data.table, container);
+                    if (recordId) {
+                        if (!actions.includes('view')) throw 404;
+                        const response = await fetch(
+                            `${apiBase}/api/forms/${formId}/form/${encodeURIComponent(recordId)}`
+                        );
+                        if (!response.ok) throw response.status;
+                        editing = await response.json();
+                        if (editing.publishedRevision !== data.form.publishedRevision) throw 409;
+                        editing.tag = response.headers.get('ETag');
+                        readOnlyData = editing.parent;
+                        formIsReadOnly = !editing.canUpdate || !editing.tag;
+                        renderForm(data.form, data.table, container);
+                    } else {
+                        if (actions.includes('lookup')) renderLookup(data.form, data.table, container);
+                        if (actions.includes('submit')) renderForm(data.form, data.table, container);
+                        if (!actions.includes('lookup') && !actions.includes('submit'))
+                            container.textContent = 'Open a record using its link.';
+                    }
                 }
                 document.getElementById('baseport-ssr')?.remove();
             })
-            .catch(() => {
+            .catch((status) => {
                 container.innerHTML = '<p>This form is not available.</p>';
+                if (status === 404) {
+                    const link = document.createElement('a');
+                    const query = new URLSearchParams({ form: formId });
+                    if (recordId) query.set('record', recordId);
+                    link.href = `${apiBase}/auth/login?${query}`;
+                    link.textContent = 'Sign in to try again';
+                    container.appendChild(link);
+                }
             });
 
         function parseConfig(json) {
@@ -470,6 +510,7 @@
                         }
                         result.innerHTML = '';
                         result.appendChild(renderRecordTable(table.fields, body.data));
+                        if (body.id && form.actions?.includes('view')) recordLink(result, body.id);
                         if (!body.proxy && body.id) renderChildRows(table, body.id, body.childToken, result);
                     })
                     .catch(() => {
@@ -770,7 +811,13 @@
             formEl = document.createElement('form');
             formEl.className = 'baserow-section';
 
-            const shownTitle = both ? cfg.submitTitle || 'Or create a new one' : formConfig.title;
+            const shownTitle = editing
+                ? formIsReadOnly
+                    ? 'View record'
+                    : 'Edit record'
+                : both
+                  ? cfg.submitTitle || 'Or create a new one'
+                  : formConfig.title;
             if (shownTitle) {
                 const title = document.createElement('h3');
                 title.className = 'baserow-head';
@@ -791,10 +838,20 @@
                 formEl.appendChild(node);
             });
 
+            if (editing && formIsReadOnly) {
+                formEl.querySelectorAll('button, input, select, textarea').forEach((el) => {
+                    el.disabled = true;
+                    if (el.tagName === 'BUTTON') el.hidden = true;
+                });
+                formEl.onsubmit = (e) => e.preventDefault();
+                triggerReactiveUpdate();
+                parent.append(formEl);
+                return;
+            }
             if (!hasSubmitButton) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
-                saveBtn.innerText = 'Submit Data';
+                saveBtn.innerText = editing ? 'Save changes' : 'Submit Data';
                 formEl.appendChild(saveBtn);
             }
 
@@ -807,6 +864,7 @@
             });
             triggerReactiveUpdate();
 
+            const original = editing ? extractFormData() : null;
             let pending = false;
             let session;
             let key;
@@ -819,8 +877,13 @@
                     toast(result.errors, 'error');
                     return;
                 }
-                const data = extractFormData();
-                const linked = table.childTables?.length > 0;
+                const values = extractFormData();
+                const data = editing ? changedValues(values, original) : values;
+                if (editing)
+                    formEl
+                        .querySelectorAll('[hidden][data-show-if] [data-name]')
+                        .forEach((el) => delete data[el.dataset.name]);
+                const linked = !!editing || formConfig.requiresSubmission || table.childTables?.length > 0;
                 const controls = formEl.querySelectorAll(
                     'button:enabled, input:enabled, select:enabled, textarea:enabled'
                 );
@@ -840,7 +903,8 @@
                         session ??= randomUuid();
                         key ??= randomUuid();
                         headers['Idempotency-Key'] = key;
-                        headers['X-Form-Session'] = session;
+                        if (editing) headers['If-Match'] = editing.tag;
+                        else headers['X-Form-Session'] = session;
                         const parent = { ...data };
                         files.forEach(([name]) => delete parent[name]);
                         const children = Object.fromEntries(
@@ -862,9 +926,13 @@
                     }
                     if (typeof body === 'string') headers['Content-Type'] = 'application/json';
 
-                    const route = linked ? 'submissions' : 'form';
+                    const route = editing
+                        ? 'form/' + encodeURIComponent(editing.recordId)
+                        : linked
+                          ? 'submissions'
+                          : 'form';
                     const response = await fetch(`${apiBase}/api/forms/${formId}/${route}`, {
-                        method: 'POST',
+                        method: editing ? 'PATCH' : 'POST',
                         headers,
                         body
                     });
@@ -872,6 +940,12 @@
                     const ok = response.ok && res.success && (!linked || res.receiptId);
                     if (ok) {
                         key = undefined;
+                        if (editing) {
+                            container.replaceChildren();
+                            mountBaseportForm(container, formId, apiBase, editing.recordId);
+                            toast('Changes saved.', 'success');
+                            return;
+                        }
                         if (cfg.onSuccessRedirect) {
                             const url = safeEval(cfg.onSuccessRedirect, data);
                             if (typeof url === 'string' && url && !isUnsafeUrl(url)) {
@@ -880,6 +954,7 @@
                             }
                         }
                         toast('Thanks, your submission was received.', 'success');
+                        if (res.recordId && formConfig.actions?.includes('view')) recordLink(formEl, res.recordId);
                         formEl.reset();
                         pendingChildTables.forEach((entry) => entry.reset());
                         triggerReactiveUpdate();
@@ -916,7 +991,11 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'baserow-btn-custom';
-            btn.innerText = row.label || 'Button';
+            if (editing && (formIsReadOnly || row.action === 'reset')) {
+                btn.hidden = true;
+                return btn;
+            }
+            btn.innerText = editing && row.action === 'submit' ? 'Save changes' : row.label || 'Button';
             btn.onclick = () => {
                 if (row.action === 'submit') formEl.requestSubmit();
                 else if (row.action === 'reset') {
@@ -982,7 +1061,12 @@
             hidden.dataset.kind = 'json';
             wrap.appendChild(hidden);
 
-            let rows = [];
+            if (editing && !Object.hasOwn(readOnlyData, field.name)) return null;
+            if (editing && field.isReadOnly) {
+                wrap.appendChild(renderRecordTable([field], readOnlyData));
+                return wrap;
+            }
+            let rows = Array.isArray(readOnlyData?.[field.name]) ? structuredClone(readOnlyData[field.name]) : [];
 
             function sync() {
                 hidden.value = JSON.stringify(rows);
@@ -1067,9 +1151,30 @@
             const mount = document.createElement('div');
             wrap.appendChild(mount);
 
-            let rows = [];
+            const existing = editing?.children[childDef.componentId] || [];
+            let rows = existing.map((line) => ({ ...line.data }));
+            const original = new Map(rows.map((row, i) => [row, existing[i]]));
+            let changedRows = [];
+
+            function operations() {
+                if (wrap.hidden) return [];
+                if (!editing) return rows;
+                const ops = [];
+                changedRows = [];
+                rows.forEach((row, index) => {
+                    const before = original.get(row);
+                    const values = before ? changedValues(row, before.data) : row;
+                    if (before && !Object.keys(values).length) return;
+                    changedRows.push(index);
+                    ops.push(before ? { op: 'change', id: before.id, values } : { op: 'add', values });
+                });
+                for (const [row, line] of original) if (!rows.includes(row)) ops.push({ op: 'remove', id: line.id });
+                return ops;
+            }
 
             function cellInput(r, c, index) {
+                if (formIsReadOnly || c.isReadOnly || (original.has(r) && !Object.hasOwn(r, c.name)))
+                    return displayValue(r[c.name]);
                 const label = `${childDef.name}, row ${index + 1}, ${c.label || c.name}`;
                 const type = lineItemInputType(c.dataType);
                 const onInput = (e) => {
@@ -1127,8 +1232,9 @@
             pendingChildTables.push({
                 id: childDef.componentId,
                 name: childDef.name,
-                rows: () => (wrap.hidden ? [] : rows),
+                rows: operations,
                 markInvalid: (index, invalid) => {
+                    if (editing) index = changedRows[index];
                     const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('input');
                     let first;
                     inputs?.forEach((input, i) => {
@@ -1235,7 +1341,19 @@
             if (field.isHidden || field.dataType === 'derived') return;
             field.options = parseOptions(field);
 
-            if (formIsReadOnly || field.isReadOnly) {
+            if (editing && !Object.hasOwn(readOnlyData, name)) return;
+            const current = readOnlyData?.[name];
+            let download;
+            if (editing && field.dataType === 'file' && current?.startsWith(`/api/forms/${formId}/attachments/`)) {
+                download = document.createElement('a');
+                download.href = apiBase + current;
+                download.textContent = 'Download current file';
+            }
+            if (
+                formIsReadOnly ||
+                field.isReadOnly ||
+                (editing && ['systemid', 'calculated'].includes(field.dataType))
+            ) {
                 const row = document.createElement('div');
                 row.className = 'baserow-readonly';
                 const label = document.createElement('span');
@@ -1250,12 +1368,12 @@
                         ? fmtCurrency(raw, field.currency)
                         : displayValue(raw);
                 row.appendChild(label);
-                row.appendChild(value);
+                row.appendChild(download || value);
                 parent.appendChild(row);
                 return;
             }
             const label = document.createElement('label');
-            label.innerText = fieldLabel(field) + (field.isRequired ? ' *' : '');
+            label.innerText = fieldLabel(field) + (download ? ' (replace file)' : field.isRequired ? ' *' : '');
             const input = createFieldInput(field);
 
             const help = field.helpText ? document.createElement('small') : null;
@@ -1272,6 +1390,7 @@
                 label.appendChild(input);
                 parent.appendChild(label);
             }
+            if (download) parent.appendChild(download);
             if (help) parent.appendChild(help);
         }
 
@@ -1349,6 +1468,7 @@
                     c.type = 'checkbox';
                     c.value = o;
                     c.dataset.name = field.name;
+                    c.checked = readOnlyData?.[field.name]?.includes(o) || false;
                     lab.appendChild(c);
                     lab.appendChild(document.createTextNode(' ' + o));
                     el.appendChild(lab);
@@ -1417,6 +1537,14 @@
             if (field.max !== null && field.max !== undefined) {
                 if (el.type === 'number') el.max = field.max;
                 else if (TEXT_LENGTH_TYPES.has(type)) el.maxLength = field.max;
+            }
+            if (editing) {
+                const value = readOnlyData[field.name];
+                if (el.type === 'checkbox') el.checked = !!value;
+                else if (el.type === 'file') el.required = field.isRequired && !value;
+                else if (el.dataset.kind === 'json' && value != null) el.value = JSON.stringify(value);
+                else el.value = value ?? '';
+                return el;
             }
             if (field.defaultValue && !el.value && el.type !== 'checkbox') el.value = field.defaultValue;
             if (field.defaultValue && el.type === 'checkbox') el.checked = field.defaultValue === 'true';
@@ -1490,6 +1618,10 @@
                 closeList();
             }
 
+            if (readOnlyData?.[field.name]) {
+                hidden.value = readOnlyData[field.name];
+                showChip(hidden.value);
+            }
             chipRemove.addEventListener('click', (e) => {
                 e.preventDefault();
                 hidden.value = '';
@@ -1599,7 +1731,7 @@
             const data = {};
             Object.keys(groups).forEach((name) => {
                 const els = groups[name];
-                if (els.length === 1) {
+                if (els.length === 1 && !els[0].closest('[data-multiselect]')) {
                     const el = els[0];
                     if (el.type === 'checkbox') data[name] = el.checked;
                     else if (el.type === 'file') data[name] = el.files[0] || null;
@@ -1675,7 +1807,7 @@
 
         function triggerReactiveUpdate() {
             if (!formEl) return;
-            const data = extractFormData();
+            const data = { ...readOnlyData, ...extractFormData() };
             formEl.querySelectorAll('[data-show-if]').forEach((el) => {
                 el.hidden = !safeEval(el.dataset.showIf, data);
             });
@@ -1726,6 +1858,7 @@
                 }
                 const empty = group.every((el) => (el.type === 'checkbox' ? !el.checked : el.value === ''));
                 if (empty) {
+                    if (field.dataType === 'file' && readOnlyData?.[field.name]) return;
                     const slugAutoFills = field.dataType === 'slug' && slugSourceField(field);
                     if (field.isRequired && !slugAutoFills) {
                         errors.push(field.name + ' is required.');
@@ -1811,6 +1944,6 @@
         const apiBase = urlParams.origin;
         const container = document.createElement('div');
         script.parentNode.insertBefore(container, script.nextSibling);
-        mountBaseportForm(container, formId, apiBase);
+        mountBaseportForm(container, formId, apiBase, script.dataset.record);
     }
 })();

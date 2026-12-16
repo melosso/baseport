@@ -66,7 +66,7 @@ internal sealed record FormDocument(
 
     internal bool IsWellFormed(string kind) =>
         Version == 1 && Title is not null && Description is not null && Actions is not null &&
-        (kind == FormKinds.List ? Actions.Count == 0 : Actions.Count is 1 or 2 && Actions.All(FormActions.All.Contains) && Actions.Distinct().Count() == Actions.Count) &&
+        (kind == FormKinds.List ? Actions.Count == 0 : Actions.Count is >= 1 and <= 4 && Actions.All(FormActions.All.Contains) && Actions.Distinct().Count() == Actions.Count) &&
         Config.ValueKind == JsonValueKind.Object && Layout.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
         Title.Length <= 1024 && Description.Length <= 4096 && Bounded(Layout, Config) &&
         (Layout.ValueKind == JsonValueKind.Array || Layout.ValueKind == JsonValueKind.Object &&

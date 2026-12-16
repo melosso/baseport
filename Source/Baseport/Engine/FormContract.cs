@@ -32,15 +32,15 @@ internal sealed record FormContract(
                 read ? table.IsProxy ? ActionRunner.Hash(table.ProxyReadUrl + "\n" + table.ProxyQueryJson) : "local" : null);
     }
 
-    internal sealed record Workflow(string TableId, string ActionId, string Version);
+    internal sealed record Workflow(string TableId, string ActionId, string Version, string Trigger = ActionTriggers.OnCreate);
 
-    internal static async Task<Workflow[]> WorkflowsAsync(AppDbContext db, IEnumerable<Destination> destinations, CancellationToken ct)
+    internal static async Task<Workflow[]> WorkflowsAsync(AppDbContext db, IEnumerable<Destination> destinations, bool updates, CancellationToken ct)
     {
         var ids = destinations.Where(d => d.WriteMethod == "local").Select(d => d.TableId).ToArray();
         if (ids.Length == 0) return [];
-        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && a.TriggerKind == ActionTriggers.OnCreate)
-            .OrderBy(a => a.Id).Select(a => new { a.Id, a.TableId, a.StepsJson }).ToListAsync(ct);
-        return actions.Select(a => new Workflow(a.TableId, a.Id, ActionRunner.Hash(a.StepsJson))).ToArray();
+        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && (updates || a.TriggerKind == ActionTriggers.OnCreate))
+            .OrderBy(a => a.Id).Select(a => new { a.Id, a.TableId, a.StepsJson, a.TriggerKind }).ToListAsync(ct);
+        return actions.Select(a => new Workflow(a.TableId, a.Id, ActionRunner.Hash(a.StepsJson), a.TriggerKind)).ToArray();
     }
 
     internal static FormContract? Read(string? json) => json == null ? null : JsonSerializer.Deserialize<FormContract>(json, JsonSerializerOptions.Web);
@@ -70,12 +70,12 @@ internal sealed record FormContract(
                 var field = table.Fields.Find(f => f.Id == binding.FieldId);
                 if (field == null || binding != Binding.From(field, binding.ComponentId, binding.Path)) return false;
                 if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
-                if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && Operations.Lookup && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
+                if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
             }
-            if (destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
-                !Bindings.Any(b => b.FieldId == f.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal)))) return false;
+            if ((Operations.Submit || table.Id != root.Id) && destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
+                !Bindings.Any(b => b.FieldId == f.Id && (b.Path == "config.ownerField" || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
         }
-        return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, ct));
+        return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, Operations.Update, ct));
     }
 
     internal static bool NeedsInput(FieldDefinition field) => field.IsRequired && !field.IsHidden &&

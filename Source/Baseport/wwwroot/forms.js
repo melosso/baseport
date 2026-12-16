@@ -105,6 +105,7 @@ function newForm() {
     document.getElementById('formTable').disabled = false;
     fillTableSelect();
     applyFormShape('form', ['submit']);
+    applyKindConfig({});
     onFormTableChange();
     document.getElementById('formEditor').scrollIntoView({
         behavior: 'smooth'
@@ -179,7 +180,9 @@ function applyFormShape(kind, actions) {
     document.getElementById('kindSubmit').classList.toggle('hidden', formKind !== 'form');
     document.getElementById('kindLookup').classList.toggle('hidden', formKind !== 'form' || !doesLookup);
     document.getElementById('kindList').classList.toggle('hidden', formKind !== 'list');
-    document.getElementById('submitInactiveHint').classList.toggle('hidden', formKind !== 'form' || doesSubmit);
+    document
+        .getElementById('submitInactiveHint')
+        .classList.toggle('hidden', formKind !== 'form' || doesSubmit || formActions.includes('view'));
 
     document
         .querySelectorAll('#formKinds .seg-btn')
@@ -189,18 +192,19 @@ function applyFormShape(kind, actions) {
     });
     document.getElementById('formActions').classList.toggle('hidden', formKind !== 'form');
 
-    document.getElementById('formKindHint').innerText =
-        formKind === 'list'
-            ? ACTION_HINTS.list
-            : doesSubmit && doesLookup
-              ? ACTION_HINTS.both
-              : ACTION_HINTS[formActions[0]] || '';
+    document.getElementById('formKindHint').innerText = formActions.includes('view')
+        ? 'The layout also controls which fields owners can see when they open a record.'
+        : formKind === 'list'
+          ? ACTION_HINTS.list
+          : doesSubmit && doesLookup
+            ? ACTION_HINTS.both
+            : ACTION_HINTS[formActions[0]] || '';
 
     if (formKind === 'form') renderCanvas();
 }
 
 function normalizeActions(actions) {
-    const valid = (actions || []).filter((a) => a === 'submit' || a === 'lookup');
+    const valid = (actions || []).filter((a) => ['submit', 'lookup', 'view', 'update'].includes(a));
     return valid.length ? valid : ['submit'];
 }
 
@@ -210,15 +214,13 @@ function chooseKind(kind) {
 
 function onActionsChange() {
     const picked = Array.from(document.querySelectorAll('#formActions input:checked')).map((cb) => cb.value);
+    if (picked.includes('update') && !picked.includes('view')) picked.push('view');
     if (!picked.length) {
         ui.toast('A form needs at least one action.', 'error');
         applyFormShape(formKind, formActions);
         return;
     }
-    formConfigDraft = {
-        ...formConfigDraft,
-        ...collectConfig()
-    };
+    formConfigDraft = editorConfig();
     applyFormShape(formKind, picked);
     applyKindConfig(formConfigDraft);
 }
@@ -228,7 +230,7 @@ async function onFormTableChange() {
     listActions = [];
     lookupResultOrder = [];
     await loadTableFields(document.getElementById('formTable').value);
-    applyKindConfig({});
+    applyKindConfig({ audience: document.getElementById('formAudience').value });
 }
 
 async function loadTableFields(tableId) {
@@ -311,7 +313,74 @@ function renderKindFieldPickers(config) {
             .join('');
 }
 
+function renderFormAccess(cfg) {
+    const panel = document.getElementById('formAccess');
+    const owned = formActions.includes('view') || !!cfg.ownerField;
+    panel.replaceChildren(
+        ui.field('Audience', {
+            id: 'formAudience',
+            type: 'select',
+            value: cfg.audience || 'public',
+            options: [
+                ['public', 'Public'],
+                ['authenticated', 'Sign-in required']
+            ]
+        })
+    );
+    if (!owned) return;
+    const choices = (types, selected) => {
+        const fields = formTableFields
+            .filter((f) => types.includes(f.dataType))
+            .map((f) => [f.name, f.label || f.name]);
+        if (selected && !fields.some(([name]) => name === selected))
+            fields.push([selected, selected + ' (unavailable)']);
+        return fields;
+    };
+    panel.append(
+        ui.field('Owner field', {
+            id: 'formOwner',
+            type: 'select',
+            value: cfg.ownerField,
+            options: [['', 'Choose a text field'], ...choices(['text'], cfg.ownerField)]
+        }),
+        ui.field('Status field', {
+            id: 'formStatus',
+            type: 'select',
+            value: cfg.statusField,
+            options: [['', 'No status restriction'], ...choices(['text', 'select'], cfg.statusField)]
+        }),
+        ui.field('Editable statuses', {
+            id: 'formStatuses',
+            value: (cfg.editableStatuses || []).join(', '),
+            placeholder: 'Pending, Draft'
+        }),
+        ui.el('span', 'field-help', {
+            textContent: 'Require sign-in and keep owner and status fields out of the layout.'
+        })
+    );
+}
+
+function collectFormAccess() {
+    const cfg = { audience: document.getElementById('formAudience')?.value || 'public' };
+    const owner = document.getElementById('formOwner')?.value;
+    const status = document.getElementById('formStatus')?.value;
+    if (owner) cfg.ownerField = owner;
+    if (status) {
+        cfg.statusField = status;
+        const values = document.getElementById('formStatuses').value;
+        cfg.editableStatuses =
+            values === formConfigDraft.editableStatuses?.join(', ')
+                ? formConfigDraft.editableStatuses
+                : values
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+    }
+    return cfg;
+}
+
 function applyKindConfig(cfg) {
+    renderFormAccess(cfg);
     formConfigDraft = cfg || {};
     resetListColumnsHistory();
     resetLookupResultHistory();
@@ -871,6 +940,11 @@ function parseConfig(json) {
 
 /* save */
 
+function editorConfig() {
+    const { ownerField, statusField, editableStatuses, ...other } = formConfigDraft;
+    return { ...other, ...collectConfig(), ...collectFormAccess() };
+}
+
 function formSnapshot() {
     return {
         tableId: document.getElementById('formTable').value,
@@ -879,10 +953,7 @@ function formSnapshot() {
         title: document.getElementById('formTitle').value.trim(),
         description: document.getElementById('formDescription').value.trim(),
         layoutJson: formKind === 'form' ? JSON.stringify(layout) : '[]',
-        configJson: JSON.stringify({
-            ...formConfigDraft,
-            ...collectConfig()
-        }),
+        configJson: JSON.stringify(editorConfig()),
         isPublished: document.getElementById('formPublished').checked
     };
 }

@@ -1,6 +1,4 @@
 using System.Buffers.Binary;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using Baseport.Providers.Tds;
 using Microsoft.Data.Sqlite;
@@ -16,9 +14,7 @@ public class TdsProviderTests : IAsyncLifetime
     private string _accountId = "";
     private SqliteConnection _connection = null!;
     private ServiceProvider _services = null!;
-    private TcpListener _listener = null!;
-    private Task _acceptLoop = null!;
-    private CancellationTokenSource _cts = null!;
+    private TestConnection _wire = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -45,43 +41,22 @@ public class TdsProviderTests : IAsyncLifetime
             });
             await db.SaveChangesAsync();
         }
-
-        _listener = new TcpListener(IPAddress.Loopback, 0);
-        _listener.Start();
-        _cts = new CancellationTokenSource();
-        _acceptLoop = AcceptLoopAsync();
-    }
-
-    private async Task AcceptLoopAsync()
-    {
-        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
-        try
-        {
-            while (true)
-            {
-                var socket = await _listener.AcceptSocketAsync(_cts.Token);
-                _ = TdsConnection.HandleAsync(socket, scopes, _cts.Token);
-            }
-        }
-        catch (OperationCanceledException) { }
+        _wire = new TestConnection(TdsConnection.HandleAsync, _services.GetRequiredService<IServiceScopeFactory>());
     }
 
     public async ValueTask DisposeAsync()
     {
-        await _cts.CancelAsync();
-        _listener.Stop();
-        try { await _acceptLoop; } catch { }
+        await _wire.DisposeAsync();
         await _services.DisposeAsync();
         await _connection.DisposeAsync();
-        _cts.Dispose();
     }
 
     [Fact]
     public async Task WireMatchesSqlEngine()
     {
         const string sql = "SELECT name FROM sys.tables";
-        using var client = await ConnectAsync(Token);
-        var (columns, rows) = await RunBatchAsync(client, sql);
+        var stream = await ConnectAsync(Token);
+        var (columns, rows) = await RunBatchAsync(stream, sql);
 
         using var scope = _services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -99,8 +74,7 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT name FROM sqlite_master")]
     public async Task SystemTableRefused(string sql)
     {
-        using var client = await ConnectAsync(Token);
-        var stream = client.GetStream();
+        var stream = await ConnectAsync(Token);
         await WriteTdsMessageAsync(stream, 0x01, Encoding.Unicode.GetBytes(sql));
         var (_, payload) = await ReadTdsMessageAsync(stream);
         Assert.Equal(0xAA, payload[0]);
@@ -109,9 +83,7 @@ public class TdsProviderTests : IAsyncLifetime
     [Fact]
     public async Task WrongTokenRefused()
     {
-        using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, Port, TestContext.Current.CancellationToken);
-        var stream = client.GetStream();
+        var stream = await _wire.OpenAsync();
 
         await WriteTdsMessageAsync(stream, 0x12, [0x00]);
         await ReadTdsMessageAsync(stream);
@@ -124,14 +96,13 @@ public class TdsProviderTests : IAsyncLifetime
     [Fact]
     public async Task BrokenQueryKeepsConnection()
     {
-        using var client = await ConnectAsync(Token);
-        var stream = client.GetStream();
+        var stream = await ConnectAsync(Token);
 
         await WriteTdsMessageAsync(stream, 0x01, Encoding.Unicode.GetBytes("SELECT NoSuchColumn FROM Orders"));
         var (_, errorPayload) = await ReadTdsMessageAsync(stream);
         Assert.Equal(0xAA, errorPayload[0]);
 
-        var (columns, rows) = await RunBatchAsync(client, "SELECT name FROM sys.tables");
+        var (columns, rows) = await RunBatchAsync(stream, "SELECT name FROM sys.tables");
         Assert.Equal(["name"], columns);
         Assert.Single(rows);
     }
@@ -142,8 +113,8 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES")]
     public async Task CatalogFindsTable(string sql)
     {
-        using var client = await ConnectAsync(Token);
-        var (_, rows) = await RunBatchAsync(client, sql);
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, sql);
         Assert.Equal("Orders", Assert.Single(Assert.Single(rows)));
     }
 
@@ -155,8 +126,8 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT SERVERPROPERTY('ProductVersion')", "15.0.0")]
     public async Task IdentityAnswersLikeSqlServer(string sql, string expected)
     {
-        using var client = await ConnectAsync(Token);
-        var (_, rows) = await RunBatchAsync(client, sql);
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, sql);
         Assert.Equal(expected, Assert.Single(Assert.Single(rows)));
     }
 
@@ -166,8 +137,8 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("select top 10 name from sys.tables;")]
     public async Task TopCapsResult(string sql)
     {
-        using var client = await ConnectAsync(Token);
-        var (columns, rows) = await RunBatchAsync(client, sql);
+        var stream = await ConnectAsync(Token);
+        var (columns, rows) = await RunBatchAsync(stream, sql);
         Assert.Equal(["name"], columns);
         Assert.Equal("Orders", Assert.Single(Assert.Single(rows)));
     }
@@ -175,23 +146,20 @@ public class TdsProviderTests : IAsyncLifetime
     [Fact]
     public async Task UnknownCatalogIsEmpty()
     {
-        using var client = await ConnectAsync(Token);
-        var (_, rows) = await RunBatchAsync(client, "SELECT * FROM sys.dm_os_wait_stats");
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, "SELECT * FROM sys.dm_os_wait_stats");
         Assert.Empty(rows);
     }
-
-    private int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
     [Fact]
     public async Task UnpublishedTableHidden()
     {
         await SeedTableAsync("Drafts", apiEnabled: false, readRule: "");
 
-        using var client = await ConnectAsync(Token);
-        var (_, rows) = await RunBatchAsync(client, "SELECT name FROM sys.tables");
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, "SELECT name FROM sys.tables");
         Assert.DoesNotContain("Drafts", rows.Select(r => r[0]));
 
-        var stream = client.GetStream();
         await WriteTdsMessageAsync(stream, 0x01, Encoding.Unicode.GetBytes("SELECT * FROM Drafts"));
         var (_, payload) = await ReadTdsMessageAsync(stream);
         Assert.Equal(0xAA, payload[0]);
@@ -204,8 +172,8 @@ public class TdsProviderTests : IAsyncLifetime
         await SeedRecordAsync(tableId, $$"""{"owner":"{{_accountId}}","subject":"mine"}""");
         await SeedRecordAsync(tableId, """{"owner":"somebody-else","subject":"theirs"}""");
 
-        using var client = await ConnectAsync(Token);
-        var (_, rows) = await RunBatchAsync(client, "SELECT subject FROM Tickets");
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, "SELECT subject FROM Tickets");
         Assert.Equal("mine", Assert.Single(Assert.Single(rows)));
     }
 
@@ -229,11 +197,9 @@ public class TdsProviderTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    private async Task<TcpClient> ConnectAsync(string token)
+    private async Task<Stream> ConnectAsync(string token)
     {
-        var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, Port, TestContext.Current.CancellationToken);
-        var stream = client.GetStream();
+        var stream = await _wire.OpenAsync();
 
         await WriteTdsMessageAsync(stream, 0x12, [0x00]);
         await ReadTdsMessageAsync(stream);
@@ -241,12 +207,11 @@ public class TdsProviderTests : IAsyncLifetime
         await WriteTdsMessageAsync(stream, 0x10, BuildLogin7("wire-test", token));
         var (_, loginReply) = await ReadTdsMessageAsync(stream);
         Assert.Equal(0xAD, loginReply[0]);
-        return client;
+        return stream;
     }
 
-    private static async Task<(List<string> Columns, List<List<string?>> Rows)> RunBatchAsync(TcpClient client, string sql)
+    private static async Task<(List<string> Columns, List<List<string?>> Rows)> RunBatchAsync(Stream stream, string sql)
     {
-        var stream = client.GetStream();
         await WriteTdsMessageAsync(stream, 0x01, Encoding.Unicode.GetBytes(sql));
         var (_, payload) = await ReadTdsMessageAsync(stream);
 
@@ -307,7 +272,7 @@ public class TdsProviderTests : IAsyncLifetime
         return bytes;
     }
 
-    private static async Task WriteTdsMessageAsync(NetworkStream stream, byte type, byte[] payload)
+    private static async Task WriteTdsMessageAsync(Stream stream, byte type, byte[] payload)
     {
         var header = new byte[8];
         header[0] = type;
@@ -318,7 +283,7 @@ public class TdsProviderTests : IAsyncLifetime
         await stream.WriteAsync(payload);
     }
 
-    private static async Task<(byte Type, byte[] Payload)> ReadTdsMessageAsync(NetworkStream stream)
+    private static async Task<(byte Type, byte[] Payload)> ReadTdsMessageAsync(Stream stream)
     {
         var header = await ReadExactAsync(stream, 8);
         var type = header[0];
@@ -327,7 +292,7 @@ public class TdsProviderTests : IAsyncLifetime
         return (type, payload);
     }
 
-    private static async Task<byte[]> ReadExactAsync(NetworkStream stream, int count)
+    private static async Task<byte[]> ReadExactAsync(Stream stream, int count)
     {
         var buf = new byte[count];
         var offset = 0;

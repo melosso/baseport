@@ -19,7 +19,11 @@ public static class TdsConnection
     {
         socket.NoDelay = true;
         await using var stream = new NetworkStream(socket, ownsSocket: false);
+        await HandleAsync(stream, scopes, ct);
+    }
 
+    internal static async Task HandleAsync(Stream stream, IServiceScopeFactory scopes, CancellationToken ct)
+    {
         using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
         handshake.CancelAfter(NetStreamExtensions.HandshakeTimeout);
         var hs = handshake.Token;
@@ -148,7 +152,7 @@ public static class TdsConnection
         _ => null,
     };
 
-    private static async Task RunQueryAsync(NetworkStream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
+    private static async Task RunQueryAsync(Stream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
     {
         if (NoOpStatement.IsMatch(sql))
         {
@@ -231,7 +235,7 @@ public static class TdsConnection
         return Encoding.Unicode.GetString(bytes);
     }
 
-    private static async Task<(byte Type, byte[] Payload)?> ReadTdsMessageAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<(byte Type, byte[] Payload)?> ReadTdsMessageAsync(Stream stream, CancellationToken ct)
     {
         byte? messageType = null;
         using var buffer = new MemoryStream();
@@ -254,7 +258,7 @@ public static class TdsConnection
         return (messageType!.Value, buffer.ToArray());
     }
 
-    private static async Task WriteTdsMessageAsync(NetworkStream stream, byte type, byte[] payload, CancellationToken ct)
+    private static async Task WriteTdsMessageAsync(Stream stream, byte type, byte[] payload, CancellationToken ct)
     {
         var offset = 0;
         byte packetId = 1;

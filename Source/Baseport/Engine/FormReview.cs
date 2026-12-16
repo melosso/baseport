@@ -61,7 +61,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         var tables = new Dictionary<string, TableDefinition> { [root.Id] = root };
         var destinations = new Dictionary<string, FormContract.Destination>
         {
-            [root.Id] = FormContract.Destination.From(root, methods.Submit, methods.Lookup || methods.List)
+            [root.Id] = FormContract.Destination.From(root, methods.Submit || methods.Update, methods.Lookup || methods.List || methods.View)
         };
         var layout = JsonNode.Parse(document.Layout.GetRawText())!;
         var rows = layout as JsonArray ?? layout["rows"]!.AsArray();
@@ -151,7 +151,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
                 continue;
             }
             tables[child.Id] = child;
-            destinations[child.Id] = FormContract.Destination.From(child, methods.Submit, methods.Lookup);
+            destinations[child.Id] = FormContract.Destination.From(child, methods.Submit || methods.Update, methods.Lookup || methods.View);
             var reference = row["refField"]?.ToString() ?? "";
             Bind(child, reference, id, path + ".refField");
             if (row["columns"] is null or JsonArray { Count: 0 })
@@ -163,12 +163,15 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
                         .OrderBy(f => f.Position).ThenBy(f => f.Id).Select(f => f.Name).ToArray());
             }
             BindArray(child, row["columns"], id, path + ".columns");
-            if (methods.Submit)
+            if (methods.Submit || methods.Update)
                 foreach (var field in child.Fields.Where(FormContract.NeedsInput))
                     if (field.Name != child.ScopeField && field.Name != reference && (!FormPlan.Editable(field) || !bindings.Any(b => b.FieldId == field.Id)))
                         issues.Add(new("child.required", id, path + ".columns", $"Include required field '{field.Name}' or provide a default."));
             if (legacy && !hadId) row.Remove("id");
         }
+        foreach (var key in new[] { "ownerField", "statusField" })
+            if (config[key] is JsonValue field && field.TryGetValue<string>(out var name))
+                Bind(root, name, form.Id, "config." + key);
         if (methods.Lookup)
             foreach (var key in new[] { "matchFields", "resultFields" }) BindArray(root, config[key], form.Id, "config." + key);
         if (methods.Submit) Expression(config["onSuccessRedirect"], form.Id, "config.onSuccessRedirect");
@@ -203,7 +206,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             }
             tables[target.Id] = target;
             destinations.TryAdd(target.Id, FormContract.Destination.From(target, false, true));
-            if (binding.TableId != root.Id || !methods.Submit || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
+            if (binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
             var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path.EndsWith(".label", StringComparison.Ordinal));
             var label = target.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
                 .OrderByDescending(f => f.IsIdentifier).ThenBy(f => f.Position).ThenBy(f => f.Id)
@@ -224,9 +227,12 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             Fields = t.Fields.Where(f => bindings.Any(b => b.FieldId == f.Id) && (f.ReadRule.Length > 0 || f.WriteRule.Length > 0))
                 .OrderBy(f => f.Id).Select(f => new { f.Id, f.ReadRule, f.WriteRule })
         });
-        var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, ct);
+        var policy = JsonSerializer.Serialize(permissions);
+        if (methods.Update)
+            policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
+        var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, methods.Update, ct);
         var contract = new FormContract(config["audience"]?.ToString() ?? "public", document.IsReadOnly, methods, bindings,
-            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(JsonSerializer.Serialize(permissions)));
+            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString()));
         if (prior != null)
         {
             foreach (var d in contract.Destinations)

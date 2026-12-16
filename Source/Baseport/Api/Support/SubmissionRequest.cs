@@ -17,7 +17,7 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
         Guid.TryParseExact(value, "D", out var id) && id.Version == 4 && id.Variant is >= 8 and <= 11;
 
     internal static async Task<(SubmissionRequest? Request, IResult? Error)> ReadAsync(
-        HttpContext ctx, AccessCaller caller, string formId, CancellationToken ct)
+        HttpContext ctx, AccessCaller caller, string formId, CancellationToken ct, string? recordId = null)
     {
         (SubmissionRequest?, IResult) Bad(string message) => (null, ApiProblems.Write(ctx, ApiProblem.BadRequest, message));
         var key = ctx.Request.Headers["Idempotency-Key"].ToString();
@@ -27,7 +27,7 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
         var keyHash = Hash(JsonSerializer.SerializeToUtf8Bytes(new
         {
             formId,
-            operation = "submit",
+            operation = recordId == null ? "submit" : "update:" + recordId,
             caller.Id,
             caller.Scope,
             session = caller.Id is null ? Guid.Parse(session) : (Guid?)null,
@@ -88,7 +88,7 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
         // The retry key stays out of storage so a digest cannot be used to guess a password input offline.
         var digest = Convert.ToHexString(HMACSHA256.HashData(Guid.Parse(key).ToByteArray(), JsonSerializer.SerializeToUtf8Bytes(new
         {
-            document = Canonical(root),
+            document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root)),
             files = files.Select(f => new { f.Field, f.Name, hash = Hash(f.Content) })
         })));
         return (new(revision, parent, children, files, keyHash, digest), null);

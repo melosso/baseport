@@ -68,14 +68,14 @@ To recover a previous version, fetch the current editor ETag and send it in `If-
 
 A form has one of two kinds, fixed at creation:
 
-- **form**: submits or looks up one record. Actions: `submit`, `lookup`, or both.
+- **form** supports `submit`, `lookup`, `view` and `update`. Enable each action explicitly.
 - **list**: a paged, searchable table over the configured columns.
 
 **Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
 
 ## Who can use a form
 
-Set the audience in the editor API before publishing. For example, a form restricted to signed-in users has this setting in its document.
+Choose **Public** or **Sign-in required** in the editor before publishing. For example, a form restricted to signed-in users has this setting in its document.
 
 ```json
 {
@@ -84,7 +84,7 @@ Set the audience in the editor API before publishing. For example, a form restri
 ```
 
 - `public` runs without a user, role or customer scope. This is the default when the setting is absent, including on existing forms. Even an operator visiting a public form acts as a visitor.
-- `authenticated` requires public authentication to be enabled and a current user session. Send the user access token as a Bearer token or use a same-origin session cookie. Anonymous accounts, disabled accounts, expired or revoked sessions, accounts requiring a password change and static API keys do not qualify. The script embed uses same-origin cookies and has no built-in sign-in flow.
+- `authenticated` requires public authentication to be enabled and a current user session. Send the user access token as a Bearer token or use a same-origin session cookie. Anonymous accounts, disabled accounts, expired or revoked sessions, accounts requiring a password change and static API keys do not qualify. The script embed uses same-origin cookies. A visitor without a session can follow the sign-in link to the hosted form. Keep tokens out of URLs.
 
 The audience applies to the whole form, including the hosted page, schema, references and child requests. Use separate forms for public intake and private lookup. A protected form returns 404 to an unauthenticated caller. Once you set an audience, include it in subsequent edits. Explicitly select `public` to reopen a protected form.
 
@@ -92,7 +92,7 @@ Table and field rules still apply. The server filters rows before lookup and pag
 
 ## Action methods
 
-Publishing a form leaves the records API and account token permissions unchanged. Under `/api/forms/{formId}`, submit uses `POST /form`, lookup uses `GET /form`, and list uses `GET /list`. A combined form accepts both methods on `/form`. Configured child routes follow the parent action. Reference search requires an editable input on a submission form.
+Publishing a form leaves the records API and account token permissions unchanged. Under `/api/forms/{formId}`, submit uses `POST /form`, lookup uses `GET /form`, and list uses `GET /list`. A combined form accepts both methods on `/form`. Configured child routes follow the parent action. Reference search requires an editable input on a form with submit or update enabled.
 
 A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. PUT and PATCH proxy targets require an authenticated audience. The upstream service receives the configured proxy credential. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
 
@@ -106,6 +106,48 @@ A **Child table** block lists rows of another table whose reference field points
 | Lookup | The found record's existing rows are listed below it, ordered by the block's first column, read-only |
 
 Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}`. Send the lookup response's `childToken` in the `X-Form-Parent` header. The embed sends it automatically. The proof expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
+
+## View and edit your own records
+
+For a local table, choose **Sign-in required** and **View own records**. Choose a text field for the owner. Enable **Edit own records** to accept changes. To restrict editing to pending orders, select a separate text or select field for the status, give it a table default of `Pending` and enter `Pending` under **Editable statuses**. Leave the status field unset to allow any status. Keep owner, scope and status out of the layout. The server stamps the signed-in account and customer scope on creation. Existing records need a matching owner before they become visible.
+
+For example, include these properties in the editor document.
+
+```json
+{
+    "actions": ["submit", "lookup", "view", "update"],
+    "config": {
+        "audience": "authenticated",
+        "ownerField": "Owner",
+        "statusField": "Status",
+        "editableStatuses": ["Pending"],
+        "matchFields": ["Reference"],
+        "resultFields": ["Reference"]
+    }
+}
+```
+
+Open `/f/{formId}?record={recordId}` or follow **Open record** after a submission or successful lookup. Sign-in returns to that hosted path. Password sign-in from the same origin uses `POST /api/auth/v1/login?form={formId}&record={recordId}` and returns a relative `returnTo` path with HTTP-only session cookies. The ordinary login endpoint continues to return tokens.
+
+1. Fetch `GET /api/forms/{formId}/form/{recordId}` with the signed-in session. The response includes `recordId`, `publishedRevision`, `canUpdate`, permitted `parent` values and `children` grouped by component ID. Each line contains `id` and `data`. Keep the quoted `ETag` response header.
+2. If `canUpdate` is true, send `PATCH` to the same URL with `If-Match` set to that exact tag and a new UUID v4 in `Idempotency-Key`. Include only changes. To replace a private attachment, send the document and file as multipart parts using the same format as a complete submission.
+3. Reuse the same headers and body after a lost response. Fetch the record again before the next edit. A changed record or line returns 412. A different published revision or reuse of a committed key with a different payload returns 409. Review current data before retrying.
+
+```json
+{
+    "publishedRevision": "R6Y4J9yMRj8D",
+    "parent": { "Reference": "Customer PO 7" },
+    "children": {
+        "orderLines01": [
+            { "op": "change", "id": "existing0001", "values": { "Quantity": 3 } },
+            { "op": "add", "values": { "Sku": "BLUE", "Quantity": 1 } },
+            { "op": "remove", "id": "existing0002" }
+        ]
+    }
+}
+```
+
+Omitted fields and lines keep their values. Use at most 127 line operations and keep at most 127 accessible lines across the order. The server checks the stored status, membership, references, field and row rules again in the transaction. A failed operation rolls back the entire edit. Ineligible owners can still read permitted fields. Other accounts receive 404. Visitor PUT and DELETE remain closed.
 
 ## Complete submissions
 
@@ -129,7 +171,7 @@ Send JSON or multipart with one text part named `document` containing the same J
 
 The database stores attachments privately until their record is deleted. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
 
-The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form`. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
+The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form` unless the schema specifies `form.requiresSubmission` for private files. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
 
 ### Workflow delivery
 

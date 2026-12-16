@@ -28,10 +28,12 @@ function ssoRender(surface) {
     block.hidden = providers.length === 0;
     host.innerHTML = '';
 
+    const destination = surface === 'public' ? formSignInQuery() : '';
     for (const provider of providers) {
         const link = document.createElement('a');
         link.className = 'sso-btn';
         link.href = `/api/auth/oidc/${encodeURIComponent(provider.slug)}/start?surface=${surface}`;
+        if (destination) link.href += '&' + destination;
         link.rel = 'nofollow';
 
         const label = document.createElement('span');

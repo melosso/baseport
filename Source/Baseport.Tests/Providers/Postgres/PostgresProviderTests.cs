@@ -1,6 +1,4 @@
 using System.Buffers.Binary;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using Baseport.Providers.Postgres;
 using Microsoft.Data.Sqlite;
@@ -16,9 +14,7 @@ public class PostgresProviderTests : IAsyncLifetime
     private string _accountId = "";
     private SqliteConnection _connection = null!;
     private ServiceProvider _services = null!;
-    private TcpListener _listener = null!;
-    private Task _acceptLoop = null!;
-    private CancellationTokenSource _cts = null!;
+    private TestConnection _wire = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -45,50 +41,22 @@ public class PostgresProviderTests : IAsyncLifetime
             });
             await db.SaveChangesAsync();
         }
-
-        _listener = new TcpListener(IPAddress.Loopback, 0);
-        _listener.Start();
-        _cts = new CancellationTokenSource();
-        _acceptLoop = AcceptLoopAsync();
-    }
-
-    private async Task AcceptLoopAsync()
-    {
-        var scopes = _services.GetRequiredService<IServiceScopeFactory>();
-        try
-        {
-            while (true)
-            {
-                var socket = await _listener.AcceptSocketAsync(_cts.Token);
-                _ = ServeAsync(socket, scopes);
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private async Task ServeAsync(Socket socket, IServiceScopeFactory scopes)
-    {
-        using (socket)
-            try { await PostgresConnection.HandleAsync(socket, scopes, _cts.Token); }
-            catch (Exception) { }
+        _wire = new TestConnection(PostgresConnection.HandleAsync, _services.GetRequiredService<IServiceScopeFactory>());
     }
 
     public async ValueTask DisposeAsync()
     {
-        await _cts.CancelAsync();
-        _listener.Stop();
-        try { await _acceptLoop; } catch { }
+        await _wire.DisposeAsync();
         await _services.DisposeAsync();
         await _connection.DisposeAsync();
-        _cts.Dispose();
     }
 
     [Fact]
     public async Task WireMatchesSqlEngine()
     {
         const string sql = "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'";
-        using var client = await ConnectAsync();
-        var (columns, rows) = await RunQueryAsync(client, sql);
+        var stream = await ConnectAsync();
+        var (columns, rows) = await RunQueryAsync(stream, sql);
 
         using var scope = _services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -106,8 +74,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT name FROM sqlite_master")]
     public async Task SystemTableRefused(string sql)
     {
-        using var client = await ConnectAsync();
-        var stream = client.GetStream();
+        var stream = await ConnectAsync();
         await SendQueryAsync(stream, sql);
         Assert.Equal('E', (await ReadMessageAsync(stream))!.Value.Type);
     }
@@ -115,9 +82,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [Fact]
     public async Task WrongTokenRefused()
     {
-        var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, Port, TestContext.Current.CancellationToken);
-        var stream = client.GetStream();
+        var stream = await _wire.OpenAsync();
         await SendStartupAsync(stream);
         var auth = await ReadMessageAsync(stream);
         Assert.Equal('R', auth!.Value.Type);
@@ -125,22 +90,20 @@ public class PostgresProviderTests : IAsyncLifetime
         await SendPasswordAsync(stream, "not-the-token");
         var reply = await ReadMessageAsync(stream);
         Assert.Equal('E', reply!.Value.Type);
-        client.Dispose();
     }
 
     [Fact]
     public async Task BrokenQueryKeepsConnection()
     {
-        using var client = await ConnectAsync();
+        var stream = await ConnectAsync();
 
-        var stream = client.GetStream();
         await SendQueryAsync(stream, "SELECT NoSuchColumn FROM \"Orders\"");
         var errorMsg = await ReadMessageAsync(stream);
         Assert.Equal('E', errorMsg!.Value.Type);
         var ready = await ReadMessageAsync(stream);
         Assert.Equal('Z', ready!.Value.Type);
 
-        var (columns, rows) = await RunQueryAsync(client, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
+        var (columns, rows) = await RunQueryAsync(stream, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
         Assert.Equal(new[] { "tablename" }, columns);
         Assert.Single(rows);
     }
@@ -153,8 +116,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("commit")]
     public async Task SessionStatementIsNoOp(string sql)
     {
-        using var client = await ConnectAsync();
-        var stream = client.GetStream();
+        var stream = await ConnectAsync();
         await SendQueryAsync(stream, sql);
 
         var reply = await ReadMessageAsync(stream);
@@ -168,16 +130,16 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'")]
     public async Task CatalogFindsTable(string sql)
     {
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client, sql);
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream, sql);
         Assert.Equal("Orders", Assert.Single(Assert.Single(rows)));
     }
 
     [Fact]
     public async Task ColumnProbeReportsFields()
     {
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client,
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream,
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'Orders' ORDER BY ordinal_position");
         Assert.Equal(new[] { "id", "created_at", "updated_at" }, rows.Select(r => r[0]));
     }
@@ -187,8 +149,8 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT * FROM pg_catalog.pg_largeobject")]
     public async Task UnknownCatalogIsEmpty(string sql)
     {
-        using var client = await ConnectAsync();
-        var (columns, rows) = await RunQueryAsync(client, sql);
+        var stream = await ConnectAsync();
+        var (columns, rows) = await RunQueryAsync(stream, sql);
         Assert.Single(columns);
         Assert.Empty(rows);
     }
@@ -199,8 +161,8 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT current_database()", "current_database", "baseport")]
     public async Task IdentityAnswersLikePostgres(string sql, string column, string value)
     {
-        using var client = await ConnectAsync();
-        var (columns, rows) = await RunQueryAsync(client, sql);
+        var stream = await ConnectAsync();
+        var (columns, rows) = await RunQueryAsync(stream, sql);
         Assert.Equal(column, Assert.Single(columns));
         Assert.Equal(value, Assert.Single(Assert.Single(rows)));
     }
@@ -211,8 +173,8 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SHOW nonsense_setting", "nonsense_setting", "")]
     public async Task ShowStatementAnswers(string sql, string column, string value)
     {
-        using var client = await ConnectAsync();
-        var (columns, rows) = await RunQueryAsync(client, sql);
+        var stream = await ConnectAsync();
+        var (columns, rows) = await RunQueryAsync(stream, sql);
         Assert.Equal(column, Assert.Single(columns));
         Assert.Equal(value, Assert.Single(Assert.Single(rows)));
     }
@@ -222,11 +184,10 @@ public class PostgresProviderTests : IAsyncLifetime
     {
         await SeedTableAsync("Drafts", apiEnabled: false, readRule: "");
 
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
         Assert.DoesNotContain("Drafts", rows.Select(r => r[0]));
 
-        var stream = client.GetStream();
         await SendQueryAsync(stream, "SELECT * FROM \"Drafts\"");
         Assert.Equal('E', (await ReadMessageAsync(stream))!.Value.Type);
     }
@@ -238,17 +199,15 @@ public class PostgresProviderTests : IAsyncLifetime
         await SeedRecordAsync(tableId, $$"""{"owner":"{{_accountId}}","subject":"mine"}""");
         await SeedRecordAsync(tableId, """{"owner":"somebody-else","subject":"theirs"}""");
 
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client, "SELECT subject FROM \"Tickets\" ORDER BY subject");
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream, "SELECT subject FROM \"Tickets\" ORDER BY subject");
         Assert.Equal("mine", Assert.Single(Assert.Single(rows)));
     }
 
     [Fact]
     public async Task OversizedMessageCloses()
     {
-        using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, Port, TestContext.Current.CancellationToken);
-        var stream = client.GetStream();
+        var stream = await _wire.OpenAsync();
         var header = new byte[4];
         BinaryPrimitives.WriteInt32BigEndian(header, (1 << 20) + 5);
         await stream.WriteAsync(header, TestContext.Current.CancellationToken);
@@ -261,10 +220,9 @@ public class PostgresProviderTests : IAsyncLifetime
     [Fact]
     public async Task RevokedTokenRefused()
     {
-        using var client = await ConnectAsync();
+        var stream = await ConnectAsync();
         await UpdateAccountAsync(a => a.ApiEnabled = false);
 
-        var stream = client.GetStream();
         await SendQueryAsync(stream, "SELECT 1");
         Assert.Equal('E', (await ReadMessageAsync(stream))!.Value.Type);
     }
@@ -280,8 +238,8 @@ public class PostgresProviderTests : IAsyncLifetime
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
         Assert.Equal(new[] { "Orders" }, rows.Select(r => r[0]));
     }
 
@@ -290,16 +248,15 @@ public class PostgresProviderTests : IAsyncLifetime
     {
         await UpdateAccountAsync(a => a.ApiTokenMethods = "POST");
 
-        using var client = await ConnectAsync();
-        var (_, rows) = await RunQueryAsync(client, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
+        var stream = await ConnectAsync();
+        var (_, rows) = await RunQueryAsync(stream, "SELECT tablename FROM pg_catalog.pg_tables WHERE schemaname = 'public'");
         Assert.Empty(rows);
     }
 
     [Fact]
     public async Task WirePragmaRefused()
     {
-        using var client = await ConnectAsync();
-        var stream = client.GetStream();
+        var stream = await ConnectAsync();
         await SendQueryAsync(stream, "PRAGMA locking_mode = EXCLUSIVE");
         Assert.Equal('E', (await ReadMessageAsync(stream))!.Value.Type);
     }
@@ -332,13 +289,9 @@ public class PostgresProviderTests : IAsyncLifetime
         await db.SaveChangesAsync();
     }
 
-    private int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
-
-    private async Task<TcpClient> ConnectAsync()
+    private async Task<Stream> ConnectAsync()
     {
-        var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, Port, TestContext.Current.CancellationToken);
-        var stream = client.GetStream();
+        var stream = await _wire.OpenAsync();
         await SendStartupAsync(stream);
         Assert.Equal('R', (await ReadMessageAsync(stream))!.Value.Type);
 
@@ -349,12 +302,11 @@ public class PostgresProviderTests : IAsyncLifetime
             var msg = (await ReadMessageAsync(stream))!.Value;
             if (msg.Type == 'Z') break;
         }
-        return client;
+        return stream;
     }
 
-    private static async Task<(List<string> Columns, List<List<string?>> Rows)> RunQueryAsync(TcpClient client, string sql)
+    private static async Task<(List<string> Columns, List<List<string?>> Rows)> RunQueryAsync(Stream stream, string sql)
     {
-        var stream = client.GetStream();
         await SendQueryAsync(stream, sql);
 
         var rowDesc = (await ReadMessageAsync(stream))!.Value;
@@ -394,7 +346,7 @@ public class PostgresProviderTests : IAsyncLifetime
         return (columns, rows);
     }
 
-    private static async Task SendStartupAsync(NetworkStream stream)
+    private static async Task SendStartupAsync(Stream stream)
     {
         using var ms = new MemoryStream();
         WriteI32(ms, 0);
@@ -407,21 +359,21 @@ public class PostgresProviderTests : IAsyncLifetime
         await stream.WriteAsync(bytes);
     }
 
-    private static Task SendPasswordAsync(NetworkStream stream, string password)
+    private static Task SendPasswordAsync(Stream stream, string password)
     {
         using var ms = new MemoryStream();
         WriteCString(ms, password);
         return WriteMessageAsync(stream, (byte)'p', ms.ToArray());
     }
 
-    private static Task SendQueryAsync(NetworkStream stream, string sql)
+    private static Task SendQueryAsync(Stream stream, string sql)
     {
         using var ms = new MemoryStream();
         WriteCString(ms, sql);
         return WriteMessageAsync(stream, (byte)'Q', ms.ToArray());
     }
 
-    private static async Task WriteMessageAsync(NetworkStream stream, byte type, byte[] payload)
+    private static async Task WriteMessageAsync(Stream stream, byte type, byte[] payload)
     {
         var header = new byte[5];
         header[0] = type;
@@ -430,7 +382,7 @@ public class PostgresProviderTests : IAsyncLifetime
         await stream.WriteAsync(payload);
     }
 
-    private static async Task<(char Type, byte[] Payload)?> ReadMessageAsync(NetworkStream stream)
+    private static async Task<(char Type, byte[] Payload)?> ReadMessageAsync(Stream stream)
     {
         var typeBuf = await ReadExactAsync(stream, 1);
         if (typeBuf is null) return null;
@@ -441,7 +393,7 @@ public class PostgresProviderTests : IAsyncLifetime
         return ((char)typeBuf[0], payload);
     }
 
-    private static async Task<byte[]?> ReadExactAsync(NetworkStream stream, int count)
+    private static async Task<byte[]?> ReadExactAsync(Stream stream, int count)
     {
         if (count <= 0) return Array.Empty<byte>();
         var buf = new byte[count];

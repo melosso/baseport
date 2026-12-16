@@ -80,7 +80,7 @@ public class ScheduledQueriesTests : IDisposable
     public async Task RunPostsGrid()
     {
         var stub = Answering(System.Net.HttpStatusCode.Accepted);
-        var query = Save("SELECT 7 AS n", webhook: "https://example.com/hook");
+        var query = Save("SELECT 7 AS n", webhook: "https://203.0.113.9/hook");
 
         await ScheduledQueries.RunAsync(_db, query, stub, DateTime.UtcNow, TestContext.Current.CancellationToken);
 
@@ -93,7 +93,7 @@ public class ScheduledQueriesTests : IDisposable
     [Fact]
     public async Task RefusingDestinationRecorded()
     {
-        var query = Save("SELECT 1 AS n", webhook: "https://example.com/hook");
+        var query = Save("SELECT 1 AS n", webhook: "https://203.0.113.9/hook");
 
         await ScheduledQueries.RunAsync(_db, query, Answering(System.Net.HttpStatusCode.InternalServerError),
             DateTime.UtcNow, TestContext.Current.CancellationToken);
@@ -105,7 +105,7 @@ public class ScheduledQueriesTests : IDisposable
     public async Task WriteQueryNeverPosted()
     {
         var stub = Answering(System.Net.HttpStatusCode.OK);
-        var query = Save("DELETE FROM _records", webhook: "https://example.com/hook");
+        var query = Save("DELETE FROM _records", webhook: "https://203.0.113.9/hook");
 
         await ScheduledQueries.RunAsync(_db, query, stub, DateTime.UtcNow, TestContext.Current.CancellationToken);
 
@@ -160,7 +160,7 @@ public class ScheduledQueriesTests : IDisposable
 
     [Theory]
     [InlineData("", null)]
-    [InlineData("https://example.com/hook", null)]
+    [InlineData("https://203.0.113.9/hook", null)]
     [InlineData("ftp://example.com/hook", "The URL must be")]
     [InlineData("http://169.254.169.254/latest", "That address is on a private")]
     public void DestinationCheckedOnSave(string url, string? expected)

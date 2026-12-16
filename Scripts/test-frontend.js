@@ -79,6 +79,7 @@ function loadFormsModule() {
         'kindList',
         'formKinds',
         'formActions',
+        'formAccess',
         'formKindHint',
         'formKindBadge',
         'formProxyNote',
@@ -114,6 +115,12 @@ function loadFormsModule() {
     const dom = install(ids);
     global.ui = {
         toast() {},
+        field(label, { id, value }) {
+            const input = dom.element('input');
+            input.value = value || '';
+            dom.byId[id] = input;
+            return input;
+        },
         el: (t, c) => {
             const e = dom.element(t);
             if (c) e.className = c;
@@ -262,7 +269,19 @@ test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
         global.loadTables = async () => {};
         global.ui.busy = (button, fn) => fn();
         global.ui.handle = async (response) => response.body;
-        const form = { id: 'contact12345', title: 'Contact', tableId: 'contacts', actions: ['submit'] };
+        const config = {
+            audience: 'authenticated',
+            ownerField: 'Owner',
+            statusField: 'Status',
+            editableStatuses: ['Pending']
+        };
+        const form = {
+            id: 'contact12345',
+            title: 'Contact',
+            tableId: 'contacts',
+            actions: ['view', 'update'],
+            configJson: JSON.stringify(config)
+        };
         global.currentTables = [{ id: 'contacts', name: 'Contacts', fields: [] }];
         global.fetch = async (url, init) => {
             calls.push({ url, init });
@@ -271,6 +290,9 @@ test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
         await module.editForm(form.id);
         dom.byId.formTitle.value = 'New title';
         await module.saveForm(dom.byId.saveFormBtn);
+        const body = JSON.parse(calls[1].init.body);
+        assert.deepEqual(body.actions, form.actions);
+        assert.deepEqual(JSON.parse(body.configJson), config);
         assert.equal(calls[1].init.method, 'PATCH');
         assert.equal(calls[1].init.headers['If-Match'], '"v1"');
         module.deleteCurrentForm();
@@ -518,6 +540,10 @@ test('ReadIdsExist', () => {
         'pwCurrent',
         'pwNew',
         'fieldEditError',
+        'formAudience',
+        'formOwner',
+        'formStatus',
+        'formStatuses',
         'bootstrap',
         'fieldType'
     ]);
@@ -1763,12 +1789,23 @@ function loadUserAuth(stored, statusAuthenticated) {
         })
     });
     const module = {};
-    eval(read('js/userauth.js') + '\n;module.bpGuestOnly = bpGuestOnly;');
+    eval(read('js/userauth.js') + '\n;module.bpGuestOnly = bpGuestOnly;module.formSignInQuery = formSignInQuery;');
     return {
         module,
         replaced
     };
 }
+
+test('FormSignInKeepsOnlyOpaqueIdsAndDoesNotRedirectToProfile', async () => {
+    const { module, replaced } = loadUserAuth(null, true);
+    global.location.pathname = '/auth/login';
+    global.location.search = '?form=testForm1234&record=record123456&token=secret&next=https://other.example';
+    assert.equal(module.formSignInQuery(), 'form=testForm1234&record=record123456');
+    await module.bpGuestOnly();
+    assert.deepEqual(replaced, []);
+    global.location.search = '?form=//other.example';
+    assert.equal(module.formSignInQuery(), '');
+});
 
 test('TokenHolderNotAskedToSignIn', async () => {
     const { module, replaced } = loadUserAuth(
@@ -2000,7 +2037,7 @@ test('LinkedSubmissionRetriesAfterLostResponse', async () => {
         'formEl',
         'fetch',
         'File',
-        `const apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
+        `const editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
         validate = () => ({errors:[]}), extractFormData = () => ({Reference:'X'}),

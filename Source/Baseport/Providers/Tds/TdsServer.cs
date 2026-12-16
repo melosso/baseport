@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 
 namespace Baseport.Providers.Tds;
 
@@ -7,7 +6,8 @@ public sealed class TdsServer(IServiceScopeFactory scopes) : BackgroundService
 {
     private static readonly Serilog.ILogger Log = Serilog.Log.ForContext<TdsServer>();
 
-    private TcpListener? _listener;
+    internal Func<IPEndPoint, IWireListener> Listen { get; init; } = endpoint => new WireListener(endpoint);
+    private IWireListener? _listener;
     private readonly SemaphoreSlim _slots = new(NetStreamExtensions.MaxConnections);
     private CancellationTokenSource? _acceptCts;
     private (bool Enabled, int Port, string BindAddress) _running;
@@ -31,7 +31,7 @@ public sealed class TdsServer(IServiceScopeFactory scopes) : BackgroundService
         }
     }
 
-    private async Task ReconcileAsync(CancellationToken ct)
+    internal async Task ReconcileAsync(CancellationToken ct)
     {
         (bool Enabled, int Port, string BindAddress) desired;
         try
@@ -66,8 +66,7 @@ public sealed class TdsServer(IServiceScopeFactory scopes) : BackgroundService
 
         try
         {
-            _listener = new TcpListener(IPAddress.Parse(desired.BindAddress), desired.Port);
-            _listener.Start();
+            _listener = Listen(new IPEndPoint(IPAddress.Parse(desired.BindAddress), desired.Port));
         }
         catch (Exception ex)
         {
@@ -86,27 +85,27 @@ public sealed class TdsServer(IServiceScopeFactory scopes) : BackgroundService
     {
         if (_listener is null) return;
         _acceptCts?.Cancel();
-        _listener.Stop();
+        _listener.Dispose();
         _listener = null;
         _acceptCts = null;
         _running = default;
     }
 
-    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    private async Task AcceptLoopAsync(IWireListener listener, CancellationToken ct)
     {
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                Socket socket;
-                try { socket = await listener.AcceptSocketAsync(ct); }
+                Stream stream;
+                try { stream = await listener.AcceptAsync(ct); }
                 catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { break; }
                 if (!_slots.Wait(0))
                 {
-                    socket.Dispose();
+                    stream.Dispose();
                     continue;
                 }
-                _ = HandleClientAsync(socket, ct);
+                _ = HandleClientAsync(stream, ct);
             }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -115,12 +114,12 @@ public sealed class TdsServer(IServiceScopeFactory scopes) : BackgroundService
         }
     }
 
-    private async Task HandleClientAsync(Socket socket, CancellationToken ct)
+    private async Task HandleClientAsync(Stream stream, CancellationToken ct)
     {
         try
         {
-            using (socket)
-                await TdsConnection.HandleAsync(socket, scopes, ct);
+            using (stream)
+                await TdsConnection.HandleAsync(stream, scopes, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

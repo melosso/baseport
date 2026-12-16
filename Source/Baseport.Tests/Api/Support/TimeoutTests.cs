@@ -39,6 +39,7 @@ public sealed class TimeoutTests
     [InlineData("PATCH", "/api/v1/{apiName}/records/{rid}")]
     [InlineData("POST", "/api/forms/{fpid}/form")]
     [InlineData("POST", "/api/forms/{fpid}/submissions")]
+    [InlineData("PATCH", "/api/forms/{fpid}/form/{recordId}")]
     [InlineData("POST", "/api/_admin/backups")]
     [InlineData("GET", "/api/_admin/backups/{name}")]
     [InlineData("POST", "/api/_admin/imports")]

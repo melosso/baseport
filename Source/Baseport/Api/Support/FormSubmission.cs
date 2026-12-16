@@ -8,15 +8,15 @@ internal static class FormSubmission
 {
     internal sealed record Result(SubmissionReceipt? Receipt, IResult? Error, long AddedBytes = 0);
 
-    internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct)
+    internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct, string? actorId = null)
     {
         db.Records.Add(new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow });
         // Use the versions rechecked inside this transaction, even during an action cache reload.
         var contract = FormContract.Read(form.ContractJson);
         using var guard = contract == null ? null : ActionTriggerGuard.Suppress();
         if (contract != null)
-            foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id))
-                ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version);
+            foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id && w.Trigger == ActionTriggers.OnCreate))
+                ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version, actorId);
         await db.SaveChangesAsync(ct);
     }
 
@@ -56,6 +56,8 @@ internal static class FormSubmission
         var previous = await db.SubmissionReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.KeyHash == request.KeyHash, ct);
         if (previous is not null && previous.Digest != request.Digest)
             return Fail(ApiProblem.Conflict, "This key already belongs to a different submission.");
+        if (previous != null && published.Policy != null &&
+            !await RecordAccess.AllowsAsync(db, table, fields, Permission.Read, caller, previous.RecordId)) return new(null, Results.NotFound());
         if (request.Children.Any(p => !plan.Children.Any(c => c.ComponentId == p.Key)))
             return Fail(ApiProblem.BadRequest, "Unknown child component.");
 
@@ -90,6 +92,7 @@ internal static class FormSubmission
         }
 
         if (!plan.ApplyConditions(parent, inputs)) return new(null, Results.NotFound());
+        published.Policy?.Stamp(parent, caller);
         attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.FieldId).Name]?.ToString() != a.Path);
         var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
         if (bytes > 0)
@@ -104,7 +107,7 @@ internal static class FormSubmission
         if (previous is null)
         {
             db.FormAttachments.AddRange(attachments);
-            await SaveRecordAsync(db, form, table, parentId, parent, ct);
+            await SaveRecordAsync(db, form, table, parentId, parent, ct, caller.Id);
         }
 
         var rowIds = previous is null ? new List<string>() : JsonSerializer.Deserialize<List<string>>(previous.RowIdsJson)!;
@@ -139,7 +142,7 @@ internal static class FormSubmission
                     replayId, columns, component.ComponentId, index) is { } error) return new(null, error);
                 if (previous is not null) continue;
                 var id = Ids.NewShortId(12);
-                await SaveRecordAsync(db, form, child, id, values, ct);
+                await SaveRecordAsync(db, form, child, id, values, ct, caller.Id);
                 rowIds.Add(id);
             }
         }
@@ -150,6 +153,7 @@ internal static class FormSubmission
             FormId = form.Id,
             PublishedRevision = request.Revision,
             RecordId = parentId,
+            ActorId = caller.Id,
             KeyHash = request.KeyHash,
             Digest = request.Digest,
             RowIdsJson = JsonSerializer.Serialize(rowIds)

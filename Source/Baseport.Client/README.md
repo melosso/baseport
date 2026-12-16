@@ -44,6 +44,24 @@ var receipt = await client.SubmitFormAsync("Kf3nQ8xR2vLm", "R6Y4J9yMRj8D",
     files: [new FormUpload("Document", "order.txt", "Example"u8.ToArray())]);
 ```
 
+### Edit an owned record
+
+Sign in with a user session. Keep the returned `FormRecord` for its ETag and published revision. Reuse the same record, payload and key for a retry after a lost response. On 412, reload the order and review the changes.
+
+```csharp
+var order = await client.GetFormRecordAsync("Kf3nQ8xR2vLm", "order0000001");
+if (order.CanUpdate)
+{
+    var editKey = Guid.NewGuid();
+    var lines = new Dictionary<string, IReadOnlyList<object>>
+    {
+        ["orderLines01"] = [new { op = "add", values = new { Sku = "BLUE", Quantity = 1 } }]
+    };
+    var saved = await client.UpdateFormRecordAsync("Kf3nQ8xR2vLm", order,
+        new { Reference = "Customer PO 7" }, lines, editKey);
+}
+```
+
 ### With dependency injection
 
 ```csharp

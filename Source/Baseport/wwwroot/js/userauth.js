@@ -59,6 +59,12 @@ const bpAuth = (() => {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+            if (data.totp && !document.getElementById('authTotp')) {
+                const code = ui.field('Authenticator code', { id: 'authTotp' });
+                document.getElementById('authPassword').closest('label').after(code);
+                code.ctrl.autocomplete = 'one-time-code';
+                code.ctrl.focus();
+            }
             ui.toast((data.errors || ['Something went wrong.']).join(' '), 'error');
             return null;
         }
@@ -75,13 +81,28 @@ const bpAuth = (() => {
     };
 })();
 
+function formSignInQuery() {
+    const query = new URLSearchParams(location.search);
+    const valid = (id) => /^[a-zA-Z0-9_-]{12}$/.test(id || '');
+    const form = query.get('form');
+    const record = query.get('record');
+    return valid(form) ? 'form=' + form + (valid(record) ? '&record=' + record : '') : '';
+}
+
 async function bpSignIn(event) {
     event.preventDefault();
-    const tokens = await bpAuth.post('/login', {
+    const destination = formSignInQuery();
+    const tokens = await bpAuth.post('/login' + (destination ? '?' + destination : ''), {
+        totp_code: document.getElementById('authTotp')?.value,
         email_or_username: document.getElementById('authHandle').value.trim(),
         password: document.getElementById('authPassword').value
     });
     if (!tokens) return false;
+    if (destination && tokens.returnTo) {
+        bpAuth.store(null);
+        location.replace(tokens.returnTo);
+        return false;
+    }
     bpAuth.store(tokens);
     location.href = '/auth/profile';
     return false;
@@ -101,6 +122,7 @@ async function bpRegister(event) {
 }
 
 async function bpGuestOnly() {
+    if (location.pathname === '/auth/login' && formSignInQuery()) return;
     if (bpAuth.signedIn()) {
         location.replace('/auth/profile');
         return;

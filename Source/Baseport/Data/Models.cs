@@ -95,7 +95,10 @@ public static class FormActions
     public const string Submit = "submit";
     public const string Lookup = "lookup";
 
-    public static readonly string[] All = { Submit, Lookup };
+    public const string View = "view";
+    public const string Update = "update";
+
+    public static readonly string[] All = { Submit, Lookup, View, Update };
 
     public static IReadOnlyList<string> Parse(string? stored)
     {
@@ -177,6 +180,8 @@ internal sealed class SubmissionReceipt
     public required string FormId { get; set; }
     public required string PublishedRevision { get; set; }
     public required string RecordId { get; set; }
+    public string? ActorId { get; set; }
+    public string? ResultTag { get; set; }
     public required string KeyHash { get; set; }
     public required string Digest { get; set; }
     public required string RowIdsJson { get; set; }
@@ -250,6 +255,7 @@ public static class ActionTriggers
 public sealed class PendingActionRun
 {
     public string Id { get; set; } = "";
+    public string? ActorId { get; set; }
     public string ActionDefId { get; set; } = "";
     public string TableId { get; set; } = "";
     public string RecordId { get; set; } = "";

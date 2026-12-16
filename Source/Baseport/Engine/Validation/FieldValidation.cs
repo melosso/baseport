@@ -796,7 +796,7 @@ public static class FieldValidation
         if (form.IsReadOnly && actions.Contains(FormActions.Submit))
             errs.Add("A read-only form cannot also submit. Turn off submit, or turn off read-only.");
 
-        if (actions.Contains(FormActions.Submit))
+        if (actions.Contains(FormActions.Submit) || actions.Contains(FormActions.View))
         {
             errs.AddRange(ValidateLayout(form, fields));
 
@@ -813,8 +813,8 @@ public static class FieldValidation
                 {
                     if (plan.Bindings.ContainsKey(field.Name) && !plan.Renders(field))
                         errs.Add($"'{DisplayName(field)}' cannot be displayed on this form.");
-                    if (!field.IsRequired || field.IsHidden || FieldTypes.Of(field).Computed ||
-                        !string.IsNullOrWhiteSpace(field.DefaultValue) || NormalizeType(field.DataType) == "slug") continue;
+                    if (!actions.Contains(FormActions.Submit) || !FormContract.NeedsInput(field) ||
+                        config.TryGetProperty("ownerField", out var owner) && owner.ValueKind == JsonValueKind.String && owner.GetString() == field.Name) continue;
                     if (!plan.Bindings.TryGetValue(field.Name, out var condition) || condition != null || field.IsReadOnly)
                         errs.Add($"Required field '{DisplayName(field)}' needs an unconditional input or a table default.");
                 }

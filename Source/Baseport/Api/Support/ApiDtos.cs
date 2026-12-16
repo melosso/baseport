@@ -110,6 +110,7 @@ public static class ApiDtos
     {
         r.Id,
         r.RecordId,
+        r.ActorId,
         r.TriggerKind,
         r.Status,
         r.Attempts,
@@ -143,7 +144,19 @@ public static class ApiDtos
         Currency = currency,
 
         TimeZone = timeZone,
-        Form = new { form.Id, form.PublishedRevision, form.Kind, Actions = FormActions.Parse(form.Actions), form.IsReadOnly, form.Title, form.Description, form.LayoutJson, form.ConfigJson },
+        Form = new
+        {
+            form.Id,
+            form.PublishedRevision,
+            form.Kind,
+            Actions = FormActions.Parse(form.Actions),
+            form.IsReadOnly,
+            form.Title,
+            form.Description,
+            form.LayoutJson,
+            ConfigJson = RecordPolicy.PublicConfig(form),
+            RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields)
+        },
         Table = new
         {
             table.Id,

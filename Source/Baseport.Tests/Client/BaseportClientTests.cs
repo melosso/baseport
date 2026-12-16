@@ -14,10 +14,11 @@ public class BaseportClientTests
         public List<HttpRequestMessage> Requests { get; } = new();
         public List<string> Bodies { get; } = new();
 
-        public Recorder Reply(HttpStatusCode status, string body)
+        public Recorder Reply(HttpStatusCode status, string body, string? tag = null)
         {
             _responses.Enqueue(new HttpResponseMessage(status)
             {
+                Headers = { ETag = tag == null ? null : new(tag) },
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
             });
             return this;
@@ -48,6 +49,29 @@ public class BaseportClientTests
 
     private static string TokenResponse(string authToken, string refreshToken, long expiresAt) =>
         $$"""{"auth_token":"{{authToken}}","refresh_token":"{{refreshToken}}","expires_at":{{expiresAt}}}""";
+
+    [Fact]
+    public async Task FormEditUsesTheRecordTagAndNeverSendsServiceCredentials()
+    {
+        var (client, handler) = Build();
+        client.UseApiToken("service-token");
+        handler.Reply(HttpStatusCode.OK, """{"recordId":"order","publishedRevision":"revision","parent":{},"canUpdate":true,"children":{"lines":[{"id":"line","data":{"Sku":"X"}}]}}""", "\"tag\"")
+            .Reply(HttpStatusCode.OK, """{"success":true,"recordId":"order","receiptId":"receipt","publishedRevision":"revision"}""");
+        var ct = TestContext.Current.CancellationToken;
+        var order = await client.GetFormRecordAsync("orders", "order", ct);
+        var line = Assert.Single(order.Children["lines"]);
+        Assert.Equal("X", line.Data.GetProperty("Sku").GetString());
+        var key = Guid.NewGuid();
+        await client.UpdateFormRecordAsync("orders", order, new { Reference = "New" },
+            new Dictionary<string, IReadOnlyList<object>> { ["lines"] = [new { op = "remove", id = line.Id }] }, key, cancellationToken: ct);
+        Assert.All(handler.Requests, r => Assert.Null(r.Headers.Authorization));
+        var request = handler.Requests[1];
+        Assert.Equal(HttpMethod.Patch, request.Method);
+        Assert.Equal("/api/forms/orders/form/order", request.RequestUri!.AbsolutePath);
+        Assert.Equal("\"tag\"", Assert.Single(request.Headers.IfMatch).Tag);
+        Assert.Equal(key.ToString(), Assert.Single(request.Headers.GetValues("Idempotency-Key")));
+        Assert.Contains("""parent":{"Reference":"New"}""", handler.Bodies[1]);
+    }
 
     [Theory]
     [InlineData(true)]

@@ -93,8 +93,23 @@
                         ><span class="thumb"></span></span
                     ><span>Look up a record</span></label
                 >
+                <label class="switch-row"
+                    ><span class="switch"
+                        ><input type="checkbox" value="view" data-change="onActionsChange" /><span class="track"></span
+                        ><span class="thumb"></span></span
+                    ><span>View own records</span></label
+                >
+                <label class="switch-row"
+                    ><span class="switch"
+                        ><input type="checkbox" value="update" data-change="onActionsChange" /><span
+                            class="track"
+                        ></span
+                        ><span class="thumb"></span></span
+                    ><span>Edit own records</span></label
+                >
             </div>
         </div>
+        <div class="form-shape" id="formAccess"></div>
         <p class="muted field-hint" id="formKindHint"></p>
         <p class="muted field-hint hidden" id="formProxyNote"></p>
 
@@ -102,7 +117,7 @@
                          since the layout belongs to the form and takes effect the moment that switch is turned on. -->
         <div id="kindSubmit">
             <p class="muted field-hint" id="submitInactiveHint">
-                This layout is saved but has no effect until "Create records" is turned on.
+                Turn on “Create records” or “View own records” to use this layout.
             </p>
             <div class="builder">
                 <div class="builder-palette">

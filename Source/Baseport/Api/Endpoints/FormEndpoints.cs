@@ -155,7 +155,7 @@ $$"""
         {
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, _, fields, plan) = loaded;
-            if (!loaded.Methods.Submit)
+            if (!loaded.Methods.Submit && !loaded.Methods.Update)
                 return Results.NotFound();
             var field = fields.FirstOrDefault(f => f.Name == fieldName && plan.Renders(f) && FormPlan.Editable(f));
             if (field is null || FieldValidation.NormalizeType(field.DataType) != "reference") return Results.NotFound();
@@ -168,6 +168,8 @@ $$"""
             return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted, loaded.Caller, label?.FieldId) });
         }).RequireRateLimiting(RateLimit.Schema);
 
+        app.MapGet("/api/forms/{fpid}/form/{recordId}", FormEdits.ViewAsync).RequireRateLimiting(RateLimit.Lookup);
+        app.MapPatch("/api/forms/{fpid}/form/{recordId}", FormEdits.UpdateAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
         app.MapPost("/api/forms/{fpid}/submissions", CompleteAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
         app.MapGet("/api/forms/{fpid}/attachments/{attachmentId}", AttachmentAsync).RequireRateLimiting(RateLimit.Lookup);
         app.MapGet("/api/_admin/attachments/{attachmentId}", DownloadAsync);
@@ -179,7 +181,8 @@ $$"""
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             if (StaleRevision(ctx, loaded.Form) is { } stale) return stale;
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
-            if (loaded.Plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
+            if (loaded.Plan.RequiresSubmission || RecordPolicy.NeedsSubmission(loaded.Form, loaded.Fields.Where(loaded.Plan.Renders)))
+                return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
 
             var inputs = loaded.Fields.Where(f => loaded.Plan.Renders(f) && FormPlan.Editable(f)).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, inputs);
@@ -195,6 +198,7 @@ $$"""
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
 
+            current.Policy?.Stamp(obj, current.Caller);
             if (await FormSubmission.PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
 
             if (table.IsProxy)
@@ -207,11 +211,12 @@ $$"""
                 FormId = fpid,
                 PublishedRevision = current.Form.PublishedRevision,
                 RecordId = id,
+                ActorId = current.Caller.Id,
                 KeyHash = "flat:" + id,
                 Digest = "",
                 RowIdsJson = "[]"
             });
-            await FormSubmission.SaveRecordAsync(db, current.Form, table, id, obj, ct);
+            await FormSubmission.SaveRecordAsync(db, current.Form, table, id, obj, ct, current.Caller.Id);
             await tx!.CommitAsync(ct);
             return Results.Ok(new
             {
@@ -252,7 +257,7 @@ $$"""
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
-            if (plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
+            if (loaded.Policy != null || plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
             if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();
@@ -280,7 +285,7 @@ $$"""
             if (await FormSubmission.PrepareSubmissionAsync(db, ctx, child, childFields, obj, current.Caller) is { } refusal) return refusal;
 
             var id = Ids.NewShortId(12);
-            await FormSubmission.SaveRecordAsync(db, current.Form, child, id, obj, ctx.RequestAborted);
+            await FormSubmission.SaveRecordAsync(db, current.Form, child, id, obj, ctx.RequestAborted, current.Caller.Id);
             await tx.CommitAsync(ctx.RequestAborted);
             return Results.Ok(new { success = true, recordId = id });
         }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
@@ -332,7 +337,23 @@ $$"""
 
         static async Task<IResult> PageAsync(AppDbContext db, HttpContext ctx, string fpid, string? q, int? page)
         {
-            if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
+            var record = ctx.Request.Query["record"].ToString();
+            if (record.Length > 0 && !FormAccess.IsId(record)) return Results.NotFound();
+            if (await LoadAsync(db, fpid, ctx) is not { } loaded)
+            {
+                // Missing and private forms have the same sign-in page and status.
+                if (!FormAccess.IsId(fpid) || !ctx.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)
+                    || await db.SettingsAsync() is not { PublicAuthEnabled: true }) return Results.NotFound();
+                var href = $"/auth/login?form={fpid}" + (record.Length == 0 ? "" : $"&record={record}");
+                return Results.Content($"""
+                    <!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>Form unavailable</title><link rel="stylesheet" href="/ui.css">
+                    <main><h1>Form unavailable</h1><a href="{Html.Text(href)}">Sign in to try again</a></main></html>
+                    """, "text/html; charset=utf-8", statusCode: 404);
+            }
+            if (record.Length > 0 && (!loaded.Methods.View ||
+                !await RecordAccess.AllowsAsync(db, loaded.Table, loaded.Fields, Permission.Read, loaded.Caller, record)))
+                return Results.NotFound();
             var (form, table, fields, _) = loaded;
 
             var body = new System.Text.StringBuilder();
@@ -356,7 +377,7 @@ $$"""
 </head>
 <body style="font-family:system-ui; margin:0; padding:1rem;">
 <div id='baseport-ssr'>{{body}}</div>
-<script src="{{origin}}/embed.js?id={{Html.Text(fpid)}}"></script>
+<script src="{{origin}}/embed.js?id={{Html.Text(fpid)}}" data-record="{{Html.Text(record)}}"></script>
 </body>
 </html>
 """, "text/html; charset=utf-8");
@@ -476,7 +497,7 @@ $$"""
         {
             var methods = FormMethods.For(form);
             var shown = new List<FieldDefinition>();
-            if (methods.Submit)
+            if (methods.Submit || methods.View)
                 shown.AddRange(fields.Where(plan.Renders));
             if (methods.Lookup)
                 shown.AddRange(LookupResultFields(form, fields).Where(f => !shown.Contains(f)));
@@ -494,7 +515,7 @@ $$"""
                 child.Id,
                 child.Name,
                 RefField = block.RefField.Name,
-                Columns = visibleChild.Select(f => new { f.Name, f.Label, f.DataType, f.Currency })
+                Columns = visibleChild.Select(f => new { f.Name, f.Label, f.DataType, f.Currency, IsReadOnly = !FormPlan.Editable(f) || f.Name == child.ScopeField })
             });
         }
 
@@ -503,7 +524,7 @@ $$"""
             settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
     }
 
-    private static IResult RevisionConflict(HttpContext ctx) =>
+    internal static IResult RevisionConflict(HttpContext ctx) =>
         ApiProblems.Write(ctx, ApiProblem.Conflict, "This form changed. Reload it and review your answers.");
 
     private static IResult? StaleRevision(HttpContext ctx, FormConfig form) =>
@@ -552,7 +573,7 @@ $$"""
         if (record is null || !await RecordAccess.AllowsAsync(db, form.Table, form.Fields, Permission.Read, form.Caller, record.Id))
             return Results.NotFound();
         var visible = await RecordAccess.RedactRowAsync(db, form.Table, form.Fields, form.Caller, JsonNode.Parse(record.JsonData)!.AsObject());
-        if (visible[field.Name]?.ToString() != FormAttachment.PathFor(fpid, attachmentId)) return Results.NotFound();
+        if (!form.Plan.ApplyConditions(visible, []) || visible[field.Name]?.ToString() != FormAttachment.PathFor(fpid, attachmentId)) return Results.NotFound();
         return await DownloadAsync(db, ctx, attachmentId, ct);
     }
 
@@ -629,7 +650,7 @@ $$"""
     {
         // Check before normalizing legacy actions, since an empty parsed set defaults to submit.
         if (form.Kind == FormKinds.Form && FormMethods.For(form) == default)
-            return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Select a supported form action. Read-only forms require lookup.");
+            return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Select a supported form action. Read-only forms require lookup or view.");
         FormDocument document;
         try { document = FormDocument.Published(form); }
         catch (JsonException) { return FormDraftEndpoints.InvalidDocument(ctx); }
@@ -645,7 +666,7 @@ $$"""
     {
         var methods = FormMethods.For(form);
         if (methods == default)
-            return [new("actions.invalid", form.Id, "actions", "Select a supported form action. Read-only forms require lookup.")];
+            return [new("actions.invalid", form.Id, "actions", "Select a supported form action. Read-only forms require lookup or view.")];
         IReadOnlyList<string> errors;
         try { errors = FieldValidation.ValidateForm(form, table.Fields); }
         catch (InvalidOperationException ex) when (ex.Source == "System.Text.Json")
@@ -669,12 +690,16 @@ $$"""
                 return [new("child.condition", child.ComponentId, "showIf", "Use only fields from this form in the child table condition.")];
             if (table.IsProxy)
                 return [new("child.proxy", child.ComponentId, "table", "A proxy submission cannot create a local parent for child rows.")];
-            var (target, _, block) = await ChildTableBlockAsync(db, table, child, ct);
+            var (target, targetFields, block) = await ChildTableBlockAsync(db, table, child, ct);
             if (target is null || block is null)
                 return [new("child.invalid", child.ComponentId, "refField", "Check the child table, its reference to this table and the selected columns.")];
+            if (RecordPolicy.For(form) != null && VisibleChildColumns(targetFields, block).Any(f =>
+                FormPlan.Editable(f) && FieldValidation.NormalizeType(f.DataType) == "reference" &&
+                FieldValidation.RefTableId(f.OptionsJson) is { } id && (id == table.Id || plan.Children.Any(c => c.TableId == id))))
+                return [new("child.reference", child.ComponentId, "columns", "An owned form cannot offer its own records or lines as reference choices.")];
             if (!authenticated && target.ScopeField.Length > 0)
                 return [new("child.scope", child.ComponentId, "config.audience", "Customer-scoped child rows require an authenticated form.")];
-            if (methods.Lookup && !string.IsNullOrWhiteSpace(block.RefField.ReadRule))
+            if ((methods.Lookup || methods.View) && !string.IsNullOrWhiteSpace(block.RefField.ReadRule))
                 return [new("child.readRule", child.ComponentId, "refField", "Child lookup cannot filter on a reference with a read rule.")];
         }
         return [];
@@ -684,9 +709,10 @@ $$"""
     {
         internal AccessCaller Caller { get; init; }
         internal FormMethods Methods { get; } = FormMethods.For(Form);
+        internal RecordPolicy? Policy { get; } = RecordPolicy.For(Form);
     }
 
-    private static async Task<PublishedForm?> LoadAsync(AppDbContext db, string fpid, HttpContext ctx)
+    internal static async Task<PublishedForm?> LoadAsync(AppDbContext db, string fpid, HttpContext ctx)
     {
         var ct = ctx.RequestAborted;
         ctx.Response.Headers.CacheControl = "no-store";
@@ -697,9 +723,9 @@ $$"""
         if (table is null) return null;
         var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
 
+        if (FormAccess.Problem(form, table, out var authenticated) is not null) return null;
         var loaded = new PublishedForm(form, table, fields, plan);
-        if (loaded.Methods == default || loaded.Methods.ProxyProblem(table) is not null ||
-            FormAccess.Problem(form, table, out var authenticated) is not null) return null;
+        if (loaded.Methods == default || loaded.Methods.ProxyProblem(table) is not null) return null;
         if (form.ContractJson != null)
         {
             try
@@ -712,7 +738,7 @@ $$"""
         }
         else if (await db.FormReleases.AnyAsync(r => r.FormId == fpid && r.PublishedRevision == form.PublishedRevision, ct))
             return null;
-        if (loaded.Methods.Submit && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
+        if ((loaded.Methods.Submit || loaded.Methods.View) && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
         if (loaded.Methods.List)
         {
             // A missing filter must never silently turn a filtered list into an unrestricted one.
@@ -728,6 +754,11 @@ $$"""
             if (!Resolved("matchFields") || !Resolved("resultFields")) return null;
         }
         if (await FormAccess.ResolveAsync(db, ctx, authenticated) is not { } caller) return null;
+        if (loaded.Policy != null)
+        {
+            if (caller.Id == null || form.ContractJson == null) return null;
+            loaded.Policy.Restrict(table);
+        }
         return loaded with { Caller = caller };
     }
 

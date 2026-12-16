@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Baseport;
 
 // Visitor methods are independent of /api/v1 record access and of the upstream write verb.
-internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List)
+internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List, bool View = false, bool Update = false)
 {
     internal static FormMethods For(FormConfig form)
     {
@@ -12,7 +12,8 @@ internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List)
         if (form.Kind != FormKinds.Form) return default;
         var actions = form.Actions.Split(',', StringSplitOptions.TrimEntries);
         if (!actions.All(FormActions.All.Contains)) return default;
-        return new(!form.IsReadOnly && actions.Contains(FormActions.Submit), actions.Contains(FormActions.Lookup), false);
+        return new(!form.IsReadOnly && actions.Contains(FormActions.Submit), actions.Contains(FormActions.Lookup), false,
+            actions.Contains(FormActions.View), !form.IsReadOnly && actions.Contains(FormActions.Update));
     }
 
     internal string? ProxyProblem(TableDefinition table)
