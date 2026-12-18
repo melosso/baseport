@@ -1,6 +1,6 @@
 let formsAll = [];
 let formEditingId = null;
-let formEditorTag = '';
+let formSession = null;
 let formKind = 'form';
 let formActions = ['submit'];
 let formConfigDraft = {};
@@ -13,7 +13,7 @@ let formOriginalSnapshot = null; // set once the editor finishes loading; hasUns
 let blockDragFrom = null; // { array, index } of the canvas block currently being dragged, same-array reorder only
 
 const ACTION_HINTS = {
-    submit: 'Collects a new record. Design the matrix below.',
+    submit: 'Select a field to edit its settings or move it to another column.',
     lookup: 'Finds one record by an identifier the visitor already has. An unknown value returns the same not-found message every time.',
     both: 'Does both: the visitor can look an existing record up, or create a new one, from the same embed.',
     list: 'A paged overview of records. Choose the columns, what the search box matches, and how many rows a page holds.'
@@ -22,7 +22,7 @@ const ACTION_HINTS = {
 /* listing */
 
 async function loadForms() {
-    formsAll = await fetch('/api/_admin/forms').then((r) => r.json());
+    formsAll = (await ui.send('/api/_admin/forms', { failure: 'Could not load forms.' })) || [];
     renderFormsList();
     refreshSidebar('forms');
 }
@@ -47,109 +47,90 @@ async function renderFormsList() {
         : 'No forms yet. Create one to get started.';
 }
 
-function openPreview(id) {
-    fetch(`/api/_admin/forms/${id}/preview-token`)
-        .then((r) => r.json())
-        .then((d) => {
-            if (d && d.url) window.open(d.url, '_blank');
-        });
-}
-
-function deleteForm(id) {
-    const f = formsAll.find((x) => x.id === id);
+function deleteCurrentForm() {
+    const session = formSession;
+    if (!session?.editor || session.conflict) return;
     openModal({
         title: 'Delete form',
-        message: `Are you sure you want to delete the form "${f ? f.title : id}"? Its embed code and preview link stop working immediately. This will not affect your saved records.`,
+        message: 'Delete this form and draft? Live links will stop working. Submitted records will remain.',
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {
-            const res = await fetch(`/api/_admin/forms/${id}?confirm=true`, {
-                method: 'DELETE',
-                headers: { 'If-Match': formEditorTag }
-            });
-            if (
-                !(await ui.handle(res, {
-                    success: 'Form deleted.',
-                    failure: 'The form could not be deleted.'
-                }))
-            )
-                return;
-            if (formEditingId === id) return navigate('/forms');
-            await loadForms();
+            if (session !== formSession) return;
+            if (await changeForm('?confirm=true', 'Form deleted.', 'DELETE')) {
+                closeFormEditor();
+                formsAll = [];
+                await navigate('/forms');
+            }
         }
     });
-}
-
-function deleteCurrentForm() {
-    if (formEditingId) deleteForm(formEditingId);
 }
 
 /* editor shell */
 
 function newForm() {
-    formEditingId = null;
-    document.getElementById('formPreviewBtn').classList.add('hidden');
+    closeFormEditor();
+    formSession = {};
     document.getElementById('formDeleteBtn').classList.add('hidden');
-    layout = {
-        rows: []
-    };
-    resetLayoutHistory();
     document.getElementById('formEditorTitle').innerText = 'New form';
+    document.getElementById('formEditorHint').innerText =
+        'Choose a source. The draft starts with fields from this table.';
     document.getElementById('formTitle').value = '';
     document.getElementById('formDescription').value = '';
-    document.getElementById('formPublished').checked = true;
-    document.getElementById('saveFormBtn').innerText = 'Publish form';
     document.getElementById('formEditor').classList.remove('hidden');
     document.getElementById('formKinds').classList.remove('hidden');
     document.getElementById('formKindBadge').classList.add('hidden');
     document.getElementById('formTable').disabled = false;
     fillTableSelect();
+    layout = { rows: [] };
     applyFormShape('form', ['submit']);
-    applyKindConfig({});
-    onFormTableChange();
-    document.getElementById('formEditor').scrollIntoView({
-        behavior: 'smooth'
-    });
+    updateFormState();
     formOriginalSnapshot = JSON.stringify(formSnapshot());
 }
 
 async function editForm(id) {
-    const response = await fetch(`/api/_admin/forms/${id}`);
-    const f = await ui.handle(response, { failure: 'Failed to load the form.' });
-    if (!f || !f.id)
-        return navigate('/forms', {
-            replace: true
-        });
+    closeFormEditor();
+    const session = (formSession = {});
+    const response = await fetch(`/api/_admin/forms/${id}/draft`);
+    const editor = await ui.handle(response, { failure: 'Failed to load the draft.' });
+    if (session !== formSession) return;
+    if (!editor?.id) return navigate('/forms', { replace: true });
+    showDraft(editor, response.headers.get('ETag'));
+}
 
-    formEditingId = f.id;
-    formEditorTag = response.headers.get('ETag') || '';
-    document.getElementById('formPreviewBtn').classList.remove('hidden');
+function showDraft(editor, tag) {
+    const doc = editor.document;
+    formSession = { editor, tag };
+    formEditingId = editor.id;
     document.getElementById('formDeleteBtn').classList.remove('hidden');
-    refreshSidebar('forms');
-    document.getElementById('formEditorTitle').innerText = 'Edit form';
-    document.getElementById('formTitle').value = f.title || '';
-    document.getElementById('formDescription').value = f.description || '';
-    document.getElementById('formPublished').checked = !!f.isPublished;
-    document.getElementById('saveFormBtn').innerText = 'Save changes';
-    document.getElementById('formEditor').classList.remove('hidden');
-
+    const item = formsAll.find((f) => f.id === editor.id);
+    if (item) {
+        if (!editor.isPublished || !editor.hasDraft) item.title = doc.title;
+        item.isPublished = editor.isPublished;
+        refreshSidebar('forms');
+        renderBreadcrumb(parseRoute());
+    }
+    document.getElementById('formEditorTitle').innerText = editor.kind === 'list' ? 'Edit list' : 'Edit form';
+    document.getElementById('formTitle').value = doc.title;
+    document.getElementById('formDescription').value = doc.description || '';
     document.getElementById('formKinds').classList.add('hidden');
     document.getElementById('formKindBadge').classList.remove('hidden');
-    document.getElementById('formKindBadge').innerText = f.kind === 'list' ? 'List' : 'Form';
-    fillTableSelect(f.tableId);
+    document.getElementById('formKindBadge').innerText = editor.kind === 'list' ? 'List' : 'Form';
+    fillTableSelect(editor.tableId);
     document.getElementById('formTable').disabled = true;
-    layout = parseLayout(f.layoutJson);
+    layout = structuredClone(doc.layout);
     resetLayoutHistory();
-    applyFormShape(f.kind, f.actions);
-    await loadTableFields(f.tableId);
-    applyKindConfig(parseConfig(f.configJson));
-    document.getElementById('formEditor').scrollIntoView({
-        behavior: 'smooth'
-    });
+    loadTableFields(editor.tableId);
+    applyFormShape(editor.kind, doc.actions);
+    applyKindConfig(doc.config);
+    document.getElementById('formEditor').classList.remove('hidden');
     formOriginalSnapshot = JSON.stringify(formSnapshot());
+    updateFormState();
 }
 
 function closeFormEditor() {
+    clearTimeout(formSession?.timer);
+    formSession = null;
     formEditingId = null;
     formOriginalSnapshot = null;
     refreshSidebar('forms');
@@ -158,10 +139,6 @@ function closeFormEditor() {
 
 function cancelFormEditor() {
     navigate('/forms');
-}
-
-function previewCurrentForm() {
-    if (formEditingId) openPreview(formEditingId);
 }
 
 function fillTableSelect(selected) {
@@ -210,6 +187,7 @@ function normalizeActions(actions) {
 
 function chooseKind(kind) {
     applyFormShape(kind, formActions);
+    updateFormState();
 }
 
 function onActionsChange() {
@@ -225,18 +203,8 @@ function onActionsChange() {
     applyKindConfig(formConfigDraft);
 }
 
-async function onFormTableChange() {
-    listColumns = [];
-    listActions = [];
-    lookupResultOrder = [];
-    await loadTableFields(document.getElementById('formTable').value);
-    applyKindConfig({ audience: document.getElementById('formAudience').value });
-}
-
-async function loadTableFields(tableId) {
-    const table =
-        currentTables.find((t) => t.id === tableId) ||
-        (await fetch('/api/_admin/tables').then((r) => r.json())).find((t) => t.id === tableId);
+function loadTableFields(tableId) {
+    const table = currentTables.find((t) => t.id === tableId);
     formTableFields = table ? table.fields || [] : [];
     formTableIsProxy = !!(table && table.isProxy);
     renderPalette();
@@ -461,13 +429,20 @@ function renderLookupResultPalette() {
     if (!ul) return;
     ul.innerHTML = '';
     selectableFields()
-        .filter((f) => !lookupResultOrder.includes(f.name))
+        .filter((f) => f.dataType !== 'password' && !lookupResultOrder.includes(f.name))
         .forEach((f) => {
             const li = document.createElement('li');
             li.className = 'palette-item';
             li.draggable = true;
             li.innerText = `${f.name} · ${f.dataType}`;
             li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/lookup-result', f.name));
+            paletteChoice(li, () => {
+                insertLookupResultField(f.name);
+                document
+                    .getElementById('lookupResultCanvas')
+                    .lastElementChild?.querySelector('button:enabled')
+                    ?.focus();
+            });
             ul.appendChild(li);
         });
     if (!ul.children.length) {
@@ -485,7 +460,7 @@ function renderLookupResultCanvas() {
     if (!lookupResultOrder.length) {
         const empty = document.createElement('div');
         empty.className = 'canvas-empty';
-        empty.innerText = 'Drag fields here to show them when a record is found.';
+        empty.innerText = 'Select the fields to show when a record is found.';
         canvas.appendChild(empty);
     }
 
@@ -504,14 +479,19 @@ function renderLookupResultCanvas() {
         const actions = document.createElement('div');
         actions.className = 'brow-actions';
 
+        moveControls(actions, lookupResultOrder, index, (to) => {
+            renderLookupResultBuilder();
+            canvas.children[to].querySelector('button:enabled')?.focus();
+        });
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'btn btn-outline btn-sm';
         remove.innerText = '✕';
-        remove.title = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + name);
         remove.onclick = () => {
             lookupResultOrder.splice(index, 1);
             renderLookupResultBuilder();
+            document.querySelector('#lookupResultPalette li[role=button]')?.focus();
         };
         actions.appendChild(remove);
         head.appendChild(label);
@@ -581,13 +561,17 @@ function renderListPalette() {
     if (!ul) return;
     ul.innerHTML = '';
     selectableFields()
-        .filter((f) => !listColumns.some((c) => c.name === f.name))
+        .filter((f) => f.dataType !== 'password' && !listColumns.some((c) => c.name === f.name))
         .forEach((f) => {
             const li = document.createElement('li');
             li.className = 'palette-item';
             li.draggable = true;
             li.innerText = `${f.name} · ${f.dataType}`;
             li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/column', f.name));
+            paletteChoice(li, () => {
+                insertColumn(f.name);
+                document.getElementById('listCanvas').lastElementChild?.querySelector('button:enabled')?.focus();
+            });
             ul.appendChild(li);
         });
     if (!ul.children.length) {
@@ -606,7 +590,7 @@ function renderListCanvas() {
     if (!listColumns.length) {
         const empty = document.createElement('div');
         empty.className = 'canvas-empty';
-        empty.innerText = 'Drag fields here to make them columns.';
+        empty.innerText = 'Select fields to add columns.';
         canvas.appendChild(empty);
     }
 
@@ -629,10 +613,15 @@ function renderListCanvas() {
         remove.type = 'button';
         remove.className = 'btn btn-outline btn-sm';
         remove.innerText = '✕';
-        remove.title = 'Remove column';
+        moveControls(actions, listColumns, index, (to) => {
+            renderListBuilder();
+            canvas.children[to].querySelector('button:enabled')?.focus();
+        });
+        remove.setAttribute('aria-label', 'Remove ' + col.name);
         remove.onclick = () => {
             listColumns.splice(index, 1);
             renderListBuilder();
+            document.querySelector('#listPalette li[role=button]')?.focus();
         };
         actions.appendChild(remove);
         head.appendChild(label);
@@ -646,7 +635,7 @@ function renderListCanvas() {
         input.className = 'input input-sm mono';
         input.value = col.render || '';
         input.placeholder = `'<strong>' + data.${col.name} + '</strong>'`;
-        input.onchange = () => {
+        input.oninput = () => {
             col.render = input.value.trim();
         };
         renderRow.appendChild(input);
@@ -842,7 +831,7 @@ function filterRow(f, index) {
     op.value = f.op || 'eq';
     syncToField();
     op.value = f.op || op.value;
-    loadFilterSuggestions(field.value, suggestions);
+    value.addEventListener('focus', () => loadFilterSuggestions(field.value, suggestions), { once: true });
     return row;
 }
 
@@ -858,9 +847,9 @@ function parseFieldOptions(field) {
 async function loadFilterSuggestions(fieldName, datalist) {
     const table = document.getElementById('formTable').value;
     if (!table || !fieldName) return;
-    const data = await fetch(`/api/_admin/tables/${table}/records?pageSize=50`)
-        .then((r) => r.json())
-        .catch(() => null);
+    const data = await ui.send(`/api/_admin/tables/${table}/records?pageSize=50`, {
+        failure: 'Could not load filter suggestions.'
+    });
     if (!data || !data.rows) return;
     const seen = [
         ...new Set(
@@ -919,7 +908,7 @@ function collectConfig() {
         return {
             columns: listColumns.map((c) => c.name),
             renderers,
-            actions: listActions.filter((a) => a.label.trim() && a.hrefExpr.trim()),
+            actions: listActions,
             searchFields: checkedValues('listSearchFields'),
             filters: collectListFilters().filter((f) => f.field),
             sortField: document.getElementById('listSortField').value,
@@ -930,14 +919,6 @@ function collectConfig() {
     return {};
 }
 
-function parseConfig(json) {
-    try {
-        return JSON.parse(json || '{}') || {};
-    } catch (e) {
-        return {};
-    }
-}
-
 /* save */
 
 function editorConfig() {
@@ -946,63 +927,337 @@ function editorConfig() {
 }
 
 function formSnapshot() {
+    const title = document.getElementById('formTitle').value;
+    if (!formEditingId) return { tableId: document.getElementById('formTable').value, title, kind: formKind };
     return {
-        tableId: document.getElementById('formTable').value,
-        kind: formKind,
+        version: 1,
+        title,
+        description: document.getElementById('formDescription').value,
         actions: formActions,
-        title: document.getElementById('formTitle').value.trim(),
-        description: document.getElementById('formDescription').value.trim(),
-        layoutJson: formKind === 'form' ? JSON.stringify(layout) : '[]',
-        configJson: JSON.stringify(editorConfig()),
-        isPublished: document.getElementById('formPublished').checked
+        isReadOnly: formSession.editor.document.isReadOnly,
+        layout: formKind === 'form' ? layout : formSession.editor.document.layout,
+        config: editorConfig()
     };
 }
 
 function hasUnsavedFormChanges() {
-    const editor = document.getElementById('formEditor');
-    if (!editor || editor.classList.contains('hidden')) return false;
-    return formOriginalSnapshot !== null && JSON.stringify(formSnapshot()) !== formOriginalSnapshot;
+    return (
+        formOriginalSnapshot !== null &&
+        (formSession.invalidLayout || JSON.stringify(formSnapshot()) !== formOriginalSnapshot)
+    );
 }
 
-async function saveForm(btn) {
-    await ui.busy(btn, async () => {
-        const body = formSnapshot();
+function updateFormState() {
+    const { editor, conflict, failed, saving, busy } = formSession;
+    const creating = !editor;
+    const dirty = hasUnsavedFormChanges();
+    const toggle = (id, show) => document.getElementById(id).classList.toggle('hidden', !show);
+    toggle('formSettings', !creating);
+    toggle('formDescription', !creating);
+    toggle('formActions', !creating && formKind === 'form');
+    toggle('formConflict', conflict);
+    document.querySelector('#formLive [data-click=withdrawForm]')?.toggleAttribute('disabled', !!conflict);
+    toggle('formLive', editor?.isPublished);
+    toggle('formReviewBtn', !creating && !conflict);
+    toggle('formPreviewBtn', !creating);
+    toggle('formHistoryBtn', editor?.latestVersion);
+    toggle('saveFormBtn', !conflict && (creating || dirty || saving || failed));
+    const save = document.getElementById('saveFormBtn');
+    save.innerText = creating ? 'Create draft' : failed ? 'Retry save' : 'Save draft';
+    save.disabled = !!(saving || busy);
+    document.getElementById('formDeleteBtn').disabled = !!conflict;
+    document.getElementById('formEditor').inert = !!busy;
+    document.getElementById('formSaveState').innerText = creating
+        ? ''
+        : conflict
+          ? 'Changed elsewhere'
+          : failed
+            ? 'Save failed'
+            : saving
+              ? 'Saving…'
+              : dirty
+                ? 'Unsaved changes'
+                : editor.hasDraft
+                  ? 'Draft saved'
+                  : '';
+    if (creating) return;
+    document.getElementById('formEditorHint').innerText = editor.isPublished
+        ? `Published v${editor.latestVersion}${editor.hasDraft ? ' · Unpublished changes' : ''}`
+        : editor.latestVersion
+          ? 'Unpublished'
+          : 'Draft';
+    document.getElementById('formReviewBtn').innerText =
+        !dirty && editor.diagnostics?.length ? `Review issues (${editor.diagnostics.length})` : 'Review and publish';
+    document.getElementById('formReviewBtn').disabled =
+        !dirty && editor.isPublished && !editor.hasDraft && !editor.diagnostics?.length;
+    document.getElementById('formPreviewBtn').disabled = !dirty && !!editor.diagnostics?.length;
+}
 
-        if (!body.title) {
-            ui.toast('Form title is required.', 'error');
-            return;
-        }
+function scheduleDraftSave() {
+    const session = formSession;
+    if (!session?.editor || session.busy || session.conflict) return;
+    clearTimeout(session.timer);
+    updateFormState();
+    if (hasUnsavedFormChanges() && !session.invalidLayout && !session.failed && !session.saving)
+        session.timer = setTimeout(saveForm, 750);
+}
 
-        const res = formEditingId
-            ? await fetch(`/api/_admin/forms/${formEditingId}`, {
-                  method: 'PATCH',
-                  headers: {
-                      'If-Match': formEditorTag,
-                      'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify(body)
-              })
-            : await fetch('/api/_admin/forms', {
-                  method: 'POST',
-                  headers: {
-                      'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify(body)
-              });
+for (const event of ['input', 'change', 'click', 'drop']) {
+    document.getElementById('formEditor').addEventListener(
+        event,
+        (e) => {
+            if (event === 'click' && !e.target.closest('#formSettings, #formActions')) return;
+            queueMicrotask(scheduleDraftSave);
+        },
+        true
+    );
+}
 
-        const saved = await ui.handle(res, {
-            success: formEditingId ? 'Form saved.' : 'Form published.',
-            failure: 'Failed to save the form.'
-        });
-        if (!saved) return;
-        formEditorTag = res.headers.get('ETag') || '';
-        formOriginalSnapshot = JSON.stringify(body); // just persisted; navigate() below must not think this is still unsaved
-        await loadTables();
-        await navigate(`/forms/${saved.id}`);
+window.addEventListener('beforeunload', (event) => {
+    if (!hasUnsavedFormChanges()) return;
+    event.preventDefault();
+    event.returnValue = true;
+});
+
+async function changeForm(path, success, method = 'POST', body, headers = {}) {
+    const session = formSession;
+    const response = await fetch(`/api/_admin/forms/${formEditingId}${path}`, {
+        method,
+        body,
+        headers: { 'If-Match': session.tag, ...headers, ...(body ? { 'Content-Type': 'application/json' } : {}) }
     });
+    const data = await ui.handle(response, { success, failure: 'Could not change the form.' });
+    if (session !== formSession) return null;
+    if (response.status === 412) {
+        session.conflict = true;
+        updateFormState();
+    }
+    if (!data) return null;
+    session.tag = response.headers.get('ETag');
+    if (data.document) session.editor = data;
+    return data;
+}
+
+async function saveForm() {
+    const session = formSession;
+    if (!session || session.conflict || session.busy) return false;
+    if (session.invalidLayout) {
+        ui.toast('Fix the layout JSON before saving.', 'error');
+        return false;
+    }
+    clearTimeout(session.timer);
+    if (!session.editor) {
+        session.busy = true;
+        updateFormState();
+        try {
+            const body = formSnapshot();
+            body.title = body.title.trim() || null;
+            const result = await ui.send('/api/_admin/forms/drafts', {
+                method: 'POST',
+                body,
+                failure: 'Could not create the draft.'
+            });
+            if (result && session === formSession) {
+                formOriginalSnapshot = null;
+                formsAll = [];
+                await navigate(`/forms/${result.id}`, { replace: true });
+            }
+        } finally {
+            if (session === formSession) {
+                session.busy = false;
+                updateFormState();
+            }
+        }
+        return;
+    }
+    if (session.saving) return session.saving;
+    session.failed = false;
+    session.saving = (async () => {
+        while (session === formSession && hasUnsavedFormChanges()) {
+            if (session.invalidLayout) return false;
+            const body = JSON.stringify(formSnapshot());
+            const saved = await changeForm('/draft', null, 'PUT', body);
+            if (!saved || session !== formSession) return false;
+            formOriginalSnapshot = body;
+        }
+        return session === formSession;
+    })().catch(() => {
+        ui.toast('Could not save the draft. Check your connection and retry.', 'error');
+        return false;
+    });
+    updateFormState();
+    try {
+        session.failed = !(await session.saving);
+    } finally {
+        session.saving = null;
+        if (session === formSession) updateFormState();
+    }
+    return !session.failed && session === formSession;
 }
 
 /* SUBMIT kind: the matrix layout designer. */
+function formColumns() {
+    return layout.rows.flatMap((block, i) =>
+        (block.rows || [block]).flatMap((row, j) =>
+            (row.cols || []).map((column, k) => ({
+                column,
+                row,
+                label: [block.title || 'Row ' + (i + 1), block.rows && 'Row ' + (j + 1), 'Column ' + (k + 1)]
+                    .filter(Boolean)
+                    .join(' · ')
+            }))
+        )
+    );
+}
+
+function focusFormField(name) {
+    const button = [...document.querySelectorAll('#layoutCanvas [data-field-name]')].find(
+        (el) => el.dataset.fieldName === name
+    );
+    button?.focus();
+    return button;
+}
+
+function addFormField(name) {
+    if (focusFormField(name)) return;
+    layout.rows.push({ t: 'row', cols: [{ ...emptyCol(), items: [name] }] });
+    renderCanvas();
+    focusFormField(name);
+}
+
+function removeFieldFrom(column, index) {
+    column.items.splice(index, 1);
+    // Keep deliberately configured groups, conditions and multi-column layouts.
+    if (column.items.length) return;
+    const at = layout.rows.findIndex((r) => r.t === 'row' && !r.showIf && r.cols?.length === 1 && r.cols[0] === column);
+    if (at >= 0) layout.rows.splice(at, 1);
+}
+
+function fieldProperties(name, column, row) {
+    const session = formSession;
+    const field = formTableFields.find((f) => f.name === name);
+    if (!field) return ui.toast('Remove this unavailable field and choose a replacement.', 'error');
+    const settings = Object.hasOwn(layout.fieldSettings || {}, name) ? layout.fieldSettings[name] || {} : {};
+    const body = ui.el('div');
+    const label = ui.field('Label', { value: settings.label, placeholder: field.label || name });
+    const help = ui.field('Help text', { value: settings.helpText, placeholder: field.helpText });
+    const columns = formColumns();
+    const location = ui.field('Move to', {
+        type: 'select',
+        value: columns.findIndex((c) => c.column === column),
+        options: [...columns.map((c, i) => [i, c.label]), ['new', 'New row']]
+    });
+    body.append(label, help, location);
+    const controlled = field.isReadOnly || COMPUTED_TYPES.includes(field.dataType);
+    let required, readOnly, initial, reference;
+    if (controlled)
+        body.append(ui.el('p', 'muted', { textContent: 'The table controls this value. Visitors cannot change it.' }));
+    else {
+        if (field.dataType === 'reference') {
+            const target = currentTables.find((t) => t.id === refTargetId(field.optionsJson));
+            const labels = (target?.fields || []).filter(
+                (f) => !f.isHidden && !f.readRule && f.dataType !== 'password'
+            );
+            reference = ui.field('Reference label', {
+                type: 'select',
+                value: settings.referenceLabel,
+                options: [['', 'Use the current label'], ...labels.map((f) => [f.name, f.label || f.name])],
+                help: target?.name
+            });
+            body.append(reference);
+        } else if (
+            !['array', 'json', 'multiselect', 'file', 'password', 'slug'].includes(field.dataType) &&
+            !field.writeRule &&
+            (!row.showIf || settings.defaultValue)
+        ) {
+            const options =
+                field.dataType === 'boolean'
+                    ? [
+                          ['true', 'True'],
+                          ['false', 'False']
+                      ]
+                    : field.dataType === 'select'
+                      ? parseFieldOptions(field).map((v) => [v, v])
+                      : null;
+            initial = ui.field('Default value', {
+                value: settings.defaultValue,
+                placeholder: field.defaultValue || 'Use table default',
+                ...(options && { type: 'select', options: [['', 'Use table default'], ...options] })
+            });
+            body.append(initial);
+        }
+        required = ui.field('Required', {
+            type: 'checkbox',
+            value: field.isRequired || settings.required,
+            help: field.isRequired
+                ? 'Required by the table.'
+                : row.showIf
+                  ? 'Conditional inputs must remain optional.'
+                  : ''
+        });
+        required.ctrl.disabled = field.isRequired || (!!row.showIf && !settings.required);
+        readOnly = ui.field('Read only', { type: 'checkbox', value: settings.readOnly });
+        body.append(required, readOnly);
+    }
+    const actions = ui.el('div', 'row');
+    actions.append(
+        ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }),
+        ui.button('Apply', () => {
+            if (session !== formSession) return;
+            const next = {};
+            if (label.ctrl.value) next.label = label.ctrl.value;
+            if (help.ctrl.value) next.helpText = help.ctrl.value;
+            if (initial?.ctrl.value) next.defaultValue = initial.ctrl.value;
+            if (reference?.ctrl.value) next.referenceLabel = reference.ctrl.value;
+            if (required?.ctrl.checked && !field.isRequired) next.required = true;
+            if (readOnly?.ctrl.checked) next.readOnly = true;
+            if (Object.keys(next).length) layout.fieldSettings = { ...layout.fieldSettings, [name]: next };
+            else if (layout.fieldSettings) delete layout.fieldSettings[name];
+            const destination = columns[location.ctrl.value]?.column;
+            if (destination !== column) {
+                removeFieldFrom(column, column.items.indexOf(name));
+                if (destination) destination.items.push(name);
+                else layout.rows.push({ t: 'row', cols: [{ ...emptyCol(), items: [name] }] });
+            }
+            ui.closeSheet();
+            renderCanvas();
+            focusFormField(name);
+            scheduleDraftSave();
+        })
+    );
+    ui.sheet('Field · ' + name, body, actions);
+}
+
+function paletteChoice(li, activate) {
+    li.setAttribute('role', 'button');
+    li.tabIndex = 0;
+    li.addEventListener('keydown', (event) => {
+        if (!['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
+        li.click();
+    });
+    li.addEventListener('click', activate);
+}
+
+function moveControls(actions, items, index, refresh) {
+    for (const [offset, label] of [
+        [-1, 'Up'],
+        [1, 'Down']
+    ]) {
+        const to = index + offset;
+        const button = ui.button(
+            label,
+            () => {
+                items.splice(to, 0, items.splice(index, 1)[0]);
+                refresh(to);
+            },
+            { variant: 'btn-outline', size: 'btn-sm' }
+        );
+        button.disabled = to < 0 || to >= items.length;
+        actions.append(button);
+    }
+}
+
 function renderPalette() {
     const ul = document.getElementById('paletteFields');
     if (!ul) return;
@@ -1013,31 +1268,9 @@ function renderPalette() {
         li.draggable = true;
         li.innerText = `${f.name} · ${f.dataType}`;
         li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/field', f.name));
+        paletteChoice(li, () => addFormField(f.name));
         ul.appendChild(li);
     });
-}
-
-function parseLayout(layoutJson) {
-    try {
-        const p = JSON.parse(layoutJson || '[]');
-        if (p && Array.isArray(p.rows)) return p;
-        if (Array.isArray(p))
-            return {
-                rows: p.map((r) => ({
-                    t: 'row',
-                    cols: [
-                        {
-                            t: 'col',
-                            w: 12,
-                            items: r.filter((x) => x !== 'spacer')
-                        }
-                    ]
-                }))
-            };
-    } catch (e) {}
-    return {
-        rows: []
-    };
 }
 
 function emptyCol() {
@@ -1111,6 +1344,7 @@ function addRow(type, atIndex) {
     if (!row) return;
     layout.rows.splice(atIndex, 0, row);
     renderCanvas();
+    focusRow(row.id, '.brow-head button');
 }
 
 function moveRowIn(arr, ri, dir) {
@@ -1119,6 +1353,7 @@ function moveRowIn(arr, ri, dir) {
     const r = arr.splice(ri, 1)[0];
     arr.splice(to, 0, r);
     renderCanvas();
+    focusRow(r.id, `button[title="Move ${dir < 0 ? 'up' : 'down'}"]`);
 }
 
 function labeledInput(label, row, prop, ph) {
@@ -1129,8 +1364,11 @@ function labeledInput(label, row, prop, ph) {
     inp.className = 'input input-sm';
     inp.value = row[prop] || '';
     inp.placeholder = ph || '';
-    inp.onchange = () => {
+    inp.oninput = () => {
         row[prop] = inp.value;
+    };
+    inp.onchange = () => {
+        if (inp.closest('#layoutCanvas')) saveLayoutSnapshot();
     };
     lab.appendChild(inp);
     return lab;
@@ -1143,53 +1381,121 @@ function testExprButton(getExpr) {
     btn.type = 'button';
     btn.className = 'btn btn-outline btn-sm';
     btn.innerText = 'Test';
-    const hint = document.createElement('span');
-    hint.className = 'muted field-hint';
     btn.onclick = async () => {
         const expr = (getExpr() || '').trim();
-        if (!expr) {
-            hint.innerText = 'Enter an expression to test.';
-            hint.style.color = '#d63d3d';
-            return;
-        }
-        const original = btn.innerText;
-        btn.disabled = true;
-        btn.innerText = '…';
-        const r = await fetch('/api/_admin/validate-expression', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                expression: expr,
-                fieldNames: formTableFields.map((f) => f.name),
-                tableId: document.getElementById('formTable').value
+        if (!expr) return ui.toast('Enter an expression to test.', 'error');
+        const result = await ui.busy(btn, () =>
+            ui.send('/api/_admin/validate-expression', {
+                method: 'POST',
+                body: {
+                    expression: expr,
+                    fieldNames: formTableFields.map((f) => f.name),
+                    tableId: document.getElementById('formTable').value
+                },
+                failure: 'Could not test the expression.'
             })
-        }).then((res) => res.json());
-        btn.disabled = false;
-        btn.innerText = original;
-        if (r.valid) {
-            const refs = (r.referencedFields || []).join(', ') || 'no field references';
-            hint.innerText = '✓ Valid, ' + refs + (r.sampleOutput ? ` · example: ${r.sampleOutput}` : '');
-            hint.style.color = '#2d9d5f';
-        } else {
-            hint.innerText = '✕ ' + (r.errors || []).join('; ');
-            hint.style.color = '#d63d3d';
-        }
+        );
+        if (result)
+            ui.toast(
+                result.valid
+                    ? 'Valid expression' + (result.sampleOutput ? ' · ' + result.sampleOutput : '')
+                    : result.errors,
+                result.valid ? 'success' : 'error'
+            );
     };
     wrap.appendChild(btn);
-    wrap.appendChild(hint);
     return wrap;
+}
+
+function simpleCondition(expr) {
+    const match = /^data\.([A-Za-z_]\w*) === ("(?:[^"\\]|\\.)*")$/.exec(expr);
+    if (!match) return null;
+    try {
+        return { name: match[1], value: JSON.parse(match[2]) };
+    } catch {
+        return null;
+    }
+}
+
+function editCondition(row) {
+    const session = formSession;
+    const available = new Set(
+        formColumns()
+            .filter((c) => c.row !== row)
+            .flatMap((c) => c.column.items)
+    );
+    const choices = selectableFields().filter(
+        (f) =>
+            available.has(f.name) &&
+            !f.isReadOnly &&
+            !layout.fieldSettings?.[f.name]?.readOnly &&
+            ['text', 'longtext', 'email', 'select', 'url', 'date', 'time'].includes(f.dataType)
+    );
+    const current = simpleCondition(row.showIf);
+    const selected = choices.some((f) => f.name === current?.name)
+        ? 'field:' + current.name
+        : row.showIf
+          ? 'advanced'
+          : '';
+    const source = ui.field('Show row when', {
+        type: 'select',
+        value: selected,
+        options: [
+            ['', 'Always'],
+            ...choices.map((f) => ['field:' + f.name, layout.fieldSettings?.[f.name]?.label || f.label || f.name]),
+            ['advanced', 'Expression']
+        ]
+    });
+    const expected = ui.field('Equals', { value: current?.value });
+    const draft = { showIf: row.showIf };
+    const expression = labeledInput('Expression', draft, 'showIf', "data.Country === 'NL'");
+    expression.appendChild(testExprButton(() => draft.showIf));
+    attachFieldExprAutocomplete(expression.querySelector('input'), () => formTableFields.map((f) => f.name));
+    const update = () => {
+        expected.hidden = !source.ctrl.value.startsWith('field:');
+        expression.hidden = source.ctrl.value !== 'advanced';
+    };
+    source.ctrl.onchange = update;
+    update();
+    const body = ui.el('div');
+    body.append(source, expected, expression);
+    const actions = ui.el('div', 'row');
+    actions.append(
+        ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }),
+        ui.button('Apply', () => {
+            if (session !== formSession) return;
+            const key = source.ctrl.value;
+            row.showIf =
+                key === 'advanced'
+                    ? draft.showIf
+                    : key
+                      ? 'data.' + key.slice(6) + ' === ' + JSON.stringify(expected.ctrl.value)
+                      : '';
+            ui.closeSheet();
+            renderCanvas();
+            focusRow(row.id, '[data-condition]');
+            scheduleDraftSave();
+        })
+    );
+    ui.sheet('Row visibility', body, actions);
+}
+
+function focusRow(id, selector) {
+    document.querySelector(`#layoutCanvas [data-component-id="${CSS.escape(id)}"] ${selector}`)?.focus();
 }
 
 function rowFields(row) {
     const div = document.createElement('div');
     div.className = 'brow-fields';
-
-    const showIfLab = labeledInput('Show if (optional)', row, 'showIf', "data.Country === 'NL'");
-    showIfLab.appendChild(testExprButton(() => row.showIf));
-    attachFieldExprAutocomplete(showIfLab.querySelector('input'), () => formTableFields.map((f) => f.name));
-    div.appendChild(showIfLab);
+    const condition = simpleCondition(row.showIf);
+    const label = condition
+        ? 'Show if ' + condition.name + ' equals ' + condition.value
+        : row.showIf
+          ? 'Edit condition'
+          : 'Show when';
+    const visibility = ui.button(label, () => editCondition(row), { variant: 'btn-outline', size: 'btn-sm' });
+    visibility.dataset.condition = '';
+    div.appendChild(visibility);
 
     const dropdown = (label, prop, options, fallback) => {
         const sel = document.createElement('select');
@@ -1512,24 +1818,41 @@ function buttonBarEditor(row) {
     return wrap;
 }
 
-function renderCanvas() {
+function newComponentId() {
+    return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(9))))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_');
+}
+
+function renderCanvas(pruneSettings = false) {
     const canvas = document.getElementById('layoutCanvas');
     if (!canvas) return;
     canvas.innerHTML = '';
+    if (pruneSettings && layout.fieldSettings) {
+        const names = new Set(formColumns().flatMap((c) => c.column.items));
+        for (const key of Object.keys(layout.fieldSettings)) if (!names.has(key)) delete layout.fieldSettings[key];
+        if (!Object.keys(layout.fieldSettings).length) delete layout.fieldSettings;
+    }
     if (!layout.rows.length) {
         const empty = document.createElement('div');
         empty.className = 'canvas-empty';
-        empty.innerText = 'Drag fields into columns, or drop a block here to start.';
+        empty.innerText = 'Select a field or block to start. You can also drag it here.';
         canvas.appendChild(empty);
     }
 
     layout.rows.forEach((row, ri) => canvas.appendChild(buildRowElement(row, ri, layout.rows, [ri])));
+    saveLayoutSnapshot();
+}
+
+function saveLayoutSnapshot() {
     document.getElementById('formLayout').value = JSON.stringify(layout);
     layoutHistory.push();
 }
 
 function buildRowElement(row, index, ownerArray, path) {
+    row.id ??= newComponentId();
     const el = document.createElement('div');
+    el.dataset.componentId = row.id;
     el.className = 'brow' + (row.t === 'group' ? ' brow-group' : '');
     el.draggable = true;
 
@@ -1584,14 +1907,24 @@ function buildRowElement(row, index, ownerArray, path) {
         b.type = 'button';
         b.className = 'btn btn-outline btn-sm';
         b.innerText = label;
-        if (title) b.title = title;
+        if (title) {
+            b.title = title;
+            b.setAttribute('aria-label', title);
+        }
         b.onclick = fn;
         actions.appendChild(b);
     };
+    if (path.length === 1 && (row.t === 'row' || row.t === 'group'))
+        mkBtn(row.t === 'row' ? 'Group' : 'Ungroup', () => {
+            row.t = row.t === 'row' ? 'group' : 'row';
+            if (row.t === 'group') row.title ||= 'Group';
+            renderCanvas();
+            focusRow(row.id, row.t === 'group' ? '.brow-fields input' : '.brow-head button');
+        });
     if (row.t === 'row' || row.t === 'group') {
         const presetSel = document.createElement('select');
         presetSel.className = 'input input-sm';
-        presetSel.title = 'Apply a column layout preset';
+        presetSel.setAttribute('aria-label', 'Column layout');
         presetSel.innerHTML = [
             ['', 'Preset…'],
             ['12', '1 column'],
@@ -1610,6 +1943,7 @@ function buildRowElement(row, index, ownerArray, path) {
         mkBtn('+ col', () => {
             row.cols.push(emptyCol());
             renderCanvas();
+            focusRow(row.id, '.bcol:last-child .bcol-controls select');
         });
     }
     if (row.t === 'container')
@@ -1619,6 +1953,7 @@ function buildRowElement(row, index, ownerArray, path) {
                 cols: [emptyCol()]
             });
             renderCanvas();
+            focusRow(row.rows.at(-1).id, '.brow-head button');
         });
     mkBtn('↑', () => moveRowIn(ownerArray, index, -1), 'Move up');
     mkBtn('↓', () => moveRowIn(ownerArray, index, 1), 'Move down');
@@ -1626,7 +1961,10 @@ function buildRowElement(row, index, ownerArray, path) {
         '✕',
         () => {
             ownerArray.splice(index, 1);
-            renderCanvas();
+            renderCanvas(true);
+            const next = ownerArray[index] || ownerArray[index - 1];
+            if (next) focusRow(next.id, '.brow-head button');
+            else document.querySelector('#paletteFields li')?.focus();
         },
         'Remove'
     );
@@ -1669,6 +2007,7 @@ function applyRowPreset(row, preset) {
         items: idx === 0 ? allFields : []
     }));
     renderCanvas();
+    focusRow(row.id, '.brow-actions select');
 }
 
 function setBuilderViewport(size, btn) {
@@ -1815,6 +2154,7 @@ function renderColumn(row, path, col, ci) {
             moved = JSON.parse(ev.dataTransfer.getData('text/movefield') || 'null');
         } catch (e) {}
 
+        if (!moved && focusFormField(field)) return;
         if (moved && JSON.stringify(moved.path) === JSON.stringify(path)) {
             const fromIdx = col.items.indexOf(field);
             if (fromIdx === -1) {
@@ -1833,7 +2173,7 @@ function renderColumn(row, path, col, ci) {
             const src = colAtPath(moved.path);
             if (src) {
                 const idx = src.items.indexOf(field);
-                if (idx >= 0) src.items.splice(idx, 1);
+                if (idx >= 0) removeFieldFrom(src, idx);
             }
         }
         col.items.splice(targetIndex === undefined ? col.items.length : targetIndex, 0, field);
@@ -1859,7 +2199,18 @@ function renderColumn(row, path, col, ci) {
     col.items.forEach((item, itemIdx) => {
         const chip = document.createElement('span');
         chip.className = 'chip';
-        chip.innerText = item;
+        const edit = ui.button(layout.fieldSettings?.[item]?.label || item, () => fieldProperties(item, col, row), {
+            variant: 'btn-ghost',
+            size: 'btn-sm'
+        });
+        edit.dataset.fieldName = item;
+        edit.setAttribute('aria-label', 'Edit ' + item);
+        chip.append(edit);
+        if (col.items.length > 1)
+            moveControls(chip, col.items, itemIdx, () => {
+                renderCanvas();
+                focusFormField(item);
+            });
         chip.draggable = true;
         chip.addEventListener('dragstart', (ev) => {
             ev.stopPropagation();
@@ -1892,13 +2243,21 @@ function renderColumn(row, path, col, ci) {
             colEl.classList.remove('drop-hover');
             dropFieldAt(ev, itemIdx);
         });
-        const x = document.createElement('span');
-        x.className = 'chip-x';
-        x.innerText = '×';
-        x.onclick = () => {
-            col.items = col.items.filter((i) => i !== item);
-            renderCanvas();
-        };
+        const x = ui.button(
+            'Remove',
+            () => {
+                const at = formColumns().findIndex((c) => c.column === col);
+                removeFieldFrom(col, itemIdx);
+                renderCanvas(true);
+                const columns = document.querySelectorAll('#layoutCanvas .bcol');
+                (
+                    columns[Math.min(at, columns.length - 1)]?.querySelector('button,select') ||
+                    document.querySelector('#paletteFields li')
+                )?.focus();
+            },
+            { variant: 'btn-ghost', size: 'btn-sm' }
+        );
+        x.setAttribute('aria-label', 'Remove ' + item);
         chip.appendChild(x);
         colEl.appendChild(chip);
     });
@@ -1914,23 +2273,25 @@ function renderColumn(row, path, col, ci) {
     controls.className = 'bcol-controls';
     const widthSel = document.createElement('select');
     widthSel.className = 'input input-sm';
-    widthSel.title = 'Column width';
+    widthSel.setAttribute('aria-label', 'Column width');
     widthSel.innerHTML = COL_WIDTHS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
     widthSel.value = col.w || 12;
     widthSel.onchange = () => {
         col.w = Number(widthSel.value);
-        renderCanvas();
+        colEl.style.flexGrow = col.w;
+        saveLayoutSnapshot();
     };
     controls.appendChild(widthSel);
     if (row.cols.length > 1) {
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'btn btn-ghost btn-sm';
-        rm.title = 'Remove column';
+        rm.setAttribute('aria-label', 'Remove column');
         rm.innerText = '−';
         rm.onclick = () => {
             row.cols.splice(ci, 1);
-            renderCanvas();
+            renderCanvas(true);
+            focusRow(row.id, '.bcol-controls select');
         };
         controls.appendChild(rm);
     }
@@ -1940,18 +2301,30 @@ function renderColumn(row, path, col, ci) {
 
 /* designer wiring */
 
+document.getElementById('formLayout').addEventListener('input', () => {
+    formSession.invalidLayout = true;
+});
 document.getElementById('formLayout').addEventListener('change', (ev) => {
+    const previous = layout;
     try {
         const p = JSON.parse(ev.target.value);
-        if (!p || !Array.isArray(p.rows)) return;
+        if (!p || !Array.isArray(p.rows)) throw new Error();
         layout = p;
         renderCanvas();
-    } catch (e) {}
+        formSession.invalidLayout = false;
+    } catch {
+        const text = ev.target.value;
+        layout = previous;
+        renderCanvas();
+        ev.target.value = text;
+        formSession.invalidLayout = true;
+        ui.toast('Fix the layout JSON before saving.', 'error');
+    }
 });
 
 document.querySelectorAll('.builder-palette [data-block]').forEach((li) => {
     li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/block', li.dataset.block));
-    li.addEventListener('click', () => addRow(li.dataset.block, layout.rows.length));
+    paletteChoice(li, () => addRow(li.dataset.block, layout.rows.length));
 });
 
 (function wireCanvasDrops() {
@@ -1965,19 +2338,7 @@ document.querySelectorAll('.builder-palette [data-block]').forEach((li) => {
             return;
         }
         const field = ev.dataTransfer.getData('text/field');
-        if (field) {
-            layout.rows.push({
-                t: 'row',
-                cols: [
-                    {
-                        t: 'col',
-                        w: 12,
-                        items: [field]
-                    }
-                ]
-            });
-            renderCanvas();
-        }
+        if (field) addFormField(field);
     });
 })();
 

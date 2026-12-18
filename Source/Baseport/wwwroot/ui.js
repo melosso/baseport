@@ -737,7 +737,7 @@ const ui = (() => {
         closeSheet();
     }
 
-    function sheet(title, bodyEl, actionsEl) {
+    function sheet(title, bodyEl, actionsEl, { trackChanges = true } = {}) {
         closeSheet();
         sheetDirty = false;
         sheetTrigger = document.activeElement;
@@ -765,8 +765,8 @@ const ui = (() => {
 
         const body = el('div', 'sheet-body');
         body.append(bodyEl);
-        body.addEventListener('input', markSheetDirty);
-        body.addEventListener('change', markSheetDirty);
+        if (trackChanges) body.addEventListener('input', markSheetDirty);
+        if (trackChanges) body.addEventListener('change', markSheetDirty);
 
         panel.append(head, body);
         if (actionsEl) {

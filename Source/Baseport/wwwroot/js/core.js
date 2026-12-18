@@ -251,8 +251,8 @@ const SECTION_ROUTES = {
         applyView(parseRoute().view || 'builder');
     },
     forms: async (id) => {
-        if (!formsAll.length) await loadForms();
-        else renderFormsList();
+        if (!id || !formsAll.length) await loadForms();
+        if (currentSection !== 'forms' || parseRoute().id !== id) return;
         const overview = !id;
         document.getElementById('formsOverview').classList.toggle('hidden', !overview);
         document.getElementById('formEditor').classList.toggle('hidden', overview);
@@ -312,6 +312,7 @@ function reloadTables() {
 async function render() {
     closeNavDrawer();
     const route = parseRoute();
+    if (currentSection === 'forms') closeFormEditor();
     currentSection = route.section;
 
     const isTables = route.section === 'tables';

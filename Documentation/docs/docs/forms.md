@@ -7,7 +7,7 @@ description: "Public pages and script-tag embeds over a table"
 
 A form gives its audience access to selected operations on a table. Forms are managed under **Forms**, separately from tables, and served from `/api/forms/{formId}`.
 
-The console generates an embed tag for each form:
+The console generates an embed tag for each published form.
 
 ```html
 <script src="https://baseport.example.com/embed.js?id=Kf3nQ8xR2vLm"></script>
@@ -16,6 +16,12 @@ The console generates an embed tag for each form:
 The form renders at the tag's position.
 
 ## Drafts and publication
+
+Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Autosave updates only the draft. **Preview** renders the open editor with sample results. File selection, live references, redirects and submission are disabled. The preview sends sample inputs for expression evaluation, so use fictitious values.
+
+Choose **Review and publish** to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
+
+If saving fails, keep the tab open and choose **Retry save**. If another editor saved first, use **Compare drafts** and copy any changes you need before choosing **Reload saved draft**. Reloading discards local edits.
 
 The editor API requires an administrator session. All paths below start with `/api/_admin/forms`. Use the same form ID for the lifetime of a link or embed.
 
@@ -28,7 +34,7 @@ The editor API requires an administrator session. All paths below start with `/a
 | `POST /{id}/publish`   | Validate the saved revision against the current tables and make it live atomically.                                                                                               |
 | `POST /{id}/unpublish` | Close public routes immediately and keep the draft.                                                                                                                               |
 
-Creation, draft reads and saves return `document`, `diagnostics`, `comparison` and an `ETag` response header. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
+Creation, draft reads and saves return `document`, `diagnostics`, `comparison`, `latestVersion`, `reviewHash` and an `ETag` response header. The latest version is zero before first publication. The console sends the reviewed hash in the optional `X-Form-Review` header on publication. If the proposed contract changed since review, the server returns 412 even when the editor ETag still matches. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
 
 ```json
 {
@@ -45,6 +51,16 @@ Creation, draft reads and saves return `document`, `diagnostics`, `comparison` a
 ```
 
 Send the latest editor ETag, including its quotes, in `If-Match` on save, publish and unpublish. Retain the new ETag after each successful change. A missing header returns 400. A stale revision returns 412. Reload the draft and reconcile local edits before retrying. A failed publication returns 422 and leaves the previous public definition in place. For the older editor, read the ETag from `GET /{id}`. Send it in `If-Match` on `PATCH /{id}` and `DELETE /{id}?confirm=true`. PATCH returns 409 while an editor draft exists. Deletion requires explicit confirmation. It closes the form and removes its draft while retaining submitted records, receipts, release history and audit entries.
+
+### Arrange fields
+
+Select a field in the palette to add it or jump to its current position. Enter and Space work from the keyboard. Select the field on the canvas to change its label, help text, default or input rules. **Move to** places it in another column or a new row. Choose **Group** to add a heading, then choose a column layout and width. Use the arrows to reorder rows. **Undo** and **Redo** apply to layout edits.
+
+For a contact form, remove the internal Status input and give Status a table default of Pending. Add a Details row. Choose **Show when**, select the question that controls visibility and enter the answer under **Equals**. The server checks the condition on submission. With **Preview**, check the form at phone, tablet and desktop widths before publishing.
+
+The editor stores overrides by field name in `layout.fieldSettings`. A field can have `label`, `helpText`, `defaultValue`, `required`, `readOnly` and, for references, `referenceLabel`. For example, a reference can display a product code while another reference to the same table displays the product name. Labels must be readable without a field rule. Choose lookup results and list columns separately.
+
+Table requirements and read-only rules still apply. A form can require an optional, unconditional input or make an editable field read-only. A required read-only field needs a default. Use table defaults for fields outside the layout. Form defaults are public and belong only on ordinary, unconditional inputs. The server ignores submitted values for removed or read-only fields.
 
 ### Review before publication
 
@@ -195,7 +211,7 @@ For a submit form, the page contains the heading and description only.
 
 ## Styling
 
-The embed exposes CSS variables on `.baserow-embed`. Its styles are added once per page; overrides need higher specificity.
+The embed exposes CSS variables such as `--baseport-accent` and `--baseport-border` on `.baseport-embed`. Update existing theme overrides to use this prefix. The script adds styles once per page, so overrides need higher specificity.
 
 ## Allowed sites
 

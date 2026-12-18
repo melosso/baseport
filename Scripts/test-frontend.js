@@ -25,6 +25,7 @@ const ADMIN_SCRIPTS = [
     'js/actions.js',
     'js/settings.js',
     'forms.js',
+    'js/form-releases.js',
     'js/auth.js'
 ];
 const readAll = () => ADMIN_SCRIPTS.map(read).join('\n');
@@ -70,7 +71,13 @@ function loadFormsModule() {
         'formEditorTitle',
         'formTitle',
         'formDescription',
-        'formPublished',
+        'formEditorHint',
+        'formSettings',
+        'formLive',
+        'formHistoryBtn',
+        'formReviewBtn',
+        'formConflict',
+        'formSaveState',
         'formPreviewBtn',
         'formDeleteBtn',
         'saveFormBtn',
@@ -115,6 +122,12 @@ function loadFormsModule() {
     const dom = install(ids);
     global.ui = {
         toast() {},
+        button(label, handler) {
+            const button = dom.element('button');
+            button.textContent = label;
+            button.onclick = handler;
+            return button;
+        },
         field(label, { id, value }) {
             const input = dom.element('input');
             input.value = value || '';
@@ -146,9 +159,17 @@ function loadFormsModule() {
     };
     eval(
         src +
+            '\n' +
+            read('js/form-releases.js') +
             `
-;module.editForm = editForm;
+;module.paletteChoice = paletteChoice;
+module.simpleCondition = simpleCondition;
+module.moveControls = moveControls;
+module.editForm = editForm;
 module.saveForm = saveForm;
+module.changed = hasUnsavedFormChanges;
+module.newForm = newForm;
+module.preview = previewCurrentForm;
 module.deleteCurrentForm = deleteCurrentForm;
 module.applyFormShape = applyFormShape;
 module.normalizeActions = normalizeActions;
@@ -277,10 +298,10 @@ test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
         };
         const form = {
             id: 'contact12345',
-            title: 'Contact',
             tableId: 'contacts',
-            actions: ['view', 'update'],
-            configJson: JSON.stringify(config)
+            kind: 'form',
+            hasDraft: true,
+            document: { title: 'Contact', actions: ['view', 'update'], config, layout: { rows: [] }, isReadOnly: false }
         };
         global.currentTables = [{ id: 'contacts', name: 'Contacts', fields: [] }];
         global.fetch = async (url, init) => {
@@ -291,9 +312,12 @@ test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
         dom.byId.formTitle.value = 'New title';
         await module.saveForm(dom.byId.saveFormBtn);
         const body = JSON.parse(calls[1].init.body);
-        assert.deepEqual(body.actions, form.actions);
-        assert.deepEqual(JSON.parse(body.configJson), config);
-        assert.equal(calls[1].init.method, 'PATCH');
+        assert.equal(calls[0].url, '/api/_admin/forms/contact12345/draft');
+        assert.equal(calls[1].url, calls[0].url);
+        assert.equal(body.version, 1);
+        assert.deepEqual(body.actions, form.document.actions);
+        assert.deepEqual(body.config, config);
+        assert.equal(calls[1].init.method, 'PUT');
         assert.equal(calls[1].init.headers['If-Match'], '"v1"');
         module.deleteCurrentForm();
         assert.equal(calls.length, 2);
@@ -304,6 +328,150 @@ test('FormWritesUseTheLatestEditorTagAndConfirmDeletion', async () => {
     } finally {
         Object.assign(global, previous);
     }
+});
+
+test('NewFormsUseGeneratedDraftsAndPreviewUsesUnsavedInputs', async () => {
+    const { dom, module } = loadFormsModule();
+    const previous = global.fetch;
+    try {
+        const calls = [];
+        global.currentTables = [{ id: 'contacts', name: 'Contacts', fields: [] }];
+        global.ui.send = async (url, init) => {
+            calls.push([url, init]);
+            return null;
+        };
+        module.newForm();
+        dom.byId.formTitle.value = 'Enquiry';
+        dom.byId.formTable.value = 'contacts';
+        await module.saveForm();
+        assert.equal(calls[0][0], '/api/_admin/forms/drafts');
+        assert.deepEqual(calls[0][1].body, { tableId: 'contacts', title: 'Enquiry', kind: 'form' });
+        const form = {
+            id: 'contact12345',
+            tableId: 'contacts',
+            kind: 'form',
+            hasDraft: true,
+            document: { title: 'Saved', actions: ['submit'], config: {}, layout: { rows: [] }, isReadOnly: false }
+        };
+        global.ui.handle = async () => form;
+        global.fetch = async () => ({ headers: new Headers({ ETag: 'one' }) });
+        await module.editForm(form.id);
+        dom.byId.formTitle.value = 'Unsaved';
+        await module.preview();
+        assert.equal(calls.length, 2);
+        assert.equal(calls[1][0], '/api/_admin/forms/contact12345/preview');
+        assert.equal(calls[1][1].body.title, 'Unsaved');
+        assert.ok(module.changed());
+    } finally {
+        global.fetch = previous;
+    }
+});
+
+test('DraftSavesSerializeRetainFailedEditsAndStopOnConflict', async () => {
+    const { dom, module } = loadFormsModule();
+    const previous = global.fetch;
+    try {
+        const form = {
+            id: 'contact12345',
+            tableId: 'contacts',
+            kind: 'form',
+            hasDraft: true,
+            document: { title: 'A', actions: ['lookup'], config: {}, layout: { rows: [] }, isReadOnly: true }
+        };
+        global.currentTables = [{ id: 'contacts', name: 'Contacts', fields: [] }];
+        const calls = [];
+        const response = (tag, status = 200) => ({
+            headers: new Headers({ ETag: tag }),
+            status,
+            body: status === 200 ? form : null
+        });
+        global.ui.handle = async (res) => res.body;
+        global.fetch = async () => response('one');
+        await module.editForm(form.id);
+        let release;
+        global.fetch = async (url, init) => {
+            calls.push([init.headers['If-Match'], JSON.parse(init.body)]);
+            if (calls.length === 1) return new Promise((resolve) => (release = resolve));
+            return response('three');
+        };
+        dom.byId.formTitle.value = 'B';
+        const first = module.saveForm();
+        dom.byId.formTitle.value = 'C';
+        const second = module.saveForm();
+        assert.equal(calls.length, 1);
+        release(response('two'));
+        await Promise.all([first, second]);
+        assert.deepEqual(
+            calls.map(([tag, d]) => [tag, d.title, d.isReadOnly]),
+            [
+                ['one', 'B', true],
+                ['two', 'C', true]
+            ]
+        );
+        assert.equal(module.changed(), false);
+        dom.byId.formTitle.value = 'Keep this';
+        global.fetch = async () => {
+            throw new Error('offline');
+        };
+        await module.saveForm();
+        assert.ok(module.changed());
+        let attempts = 0;
+        global.fetch = async () => {
+            attempts++;
+            return response('stale', 412);
+        };
+        await module.saveForm();
+        await module.saveForm();
+        assert.equal(attempts, 1);
+        assert.ok(module.changed());
+        assert.equal(dom.byId.formTitle.value, 'Keep this');
+        assert.equal(dom.byId.formConflict.classList.contains('hidden'), false);
+    } finally {
+        global.fetch = previous;
+    }
+});
+
+test('PaletteButtonsSupportEnterAndSpaceWithoutStealingOtherKeys', () => {
+    const { module } = loadFormsModule();
+    const item = element('li');
+    const events = {};
+    let activations = 0;
+    item.addEventListener = (name, handler) => (events[name] = handler);
+    item.click = () => events.click();
+    module.paletteChoice(item, () => activations++);
+    assert.equal(item.tabIndex, 0);
+    assert.equal(item.getAttribute('role'), 'button');
+    for (const key of ['Enter', ' ', 'Tab']) {
+        let prevented = false;
+        events.keydown({
+            key,
+            preventDefault() {
+                prevented = true;
+            }
+        });
+        assert.equal(prevented, key !== 'Tab');
+    }
+    assert.equal(activations, 2);
+});
+
+test('ResultColumnMovesKeepTheSelectedColumnAndRespectBounds', () => {
+    const { module } = loadFormsModule();
+    const items = ['First', 'Second', 'Third'];
+    const actions = element();
+    let focused;
+    module.moveControls(actions, items, 0, (to) => (focused = to));
+    assert.ok(actions.children[0].disabled);
+    actions.children[1].onclick();
+    assert.deepEqual(items, ['Second', 'First', 'Third']);
+    assert.equal(focused, 1);
+});
+
+test('ConditionPickerRoundTripsQuotedTextAndPreservesAdvancedExpressions', () => {
+    const { module } = loadFormsModule();
+    const value = 'She said "yes"';
+    assert.deepEqual(module.simpleCondition('data.Answer === ' + JSON.stringify(value)), { name: 'Answer', value });
+    assert.equal(module.simpleCondition('data.Answer === "Yes" || data.Answer === "Maybe"'), null);
+    assert.equal(module.simpleCondition('data.Number >= 10'), null);
 });
 
 test('LookupOnlyShowsInactiveBuilder', () => {
@@ -491,10 +659,10 @@ test('EmbedMarksInvalidFields', () => {
     const src = read('embed.js');
     assert.ok(src.includes('markInvalid(result.invalid)'), 'client-side invalid fields are not marked');
     assert.ok(src.includes('markInvalid(res.invalid || [])'), 'server invalid fields are not marked');
-    assert.ok(src.includes("el.classList.add('baserow-invalid')"), 'invalid class is never added');
-    assert.ok(src.includes("classList.remove('baserow-invalid')"), 'invalid class is never cleared on input');
+    assert.ok(src.includes("el.classList.add('baseport-invalid')"), 'invalid class is never added');
+    assert.ok(src.includes("classList.remove('baseport-invalid')"), 'invalid class is never cleared on input');
     const css = read('embed.js');
-    assert.ok(/\.baserow-embed \.baserow-invalid/.test(css), 'no styled invalid input');
+    assert.ok(/\.baseport-embed \.baseport-invalid/.test(css), 'no styled invalid input');
 });
 
 /* ui.js: theme persistence */
@@ -599,16 +767,16 @@ test('ScriptsReadApiIds', () => {
 test('EmbedClassOutranksElementRule', () => {
     const css = read('embed.js');
     const componentClasses = [
-        ...new Set([...read('embed.js').matchAll(/className = '(baserow-[\w-]+)'/g)].map((m) => m[1]))
+        ...new Set([...read('embed.js').matchAll(/className = '(baseport-[\w-]+)'/g)].map((m) => m[1]))
     ];
 
-    const hasElementRule = /\.baserow-embed (button|input|table)\s*\{/.test(css);
+    const hasElementRule = /\.baseport-embed (button|input|table)\s*\{/.test(css);
     if (!hasElementRule) return;
 
     const unscoped = componentClasses.filter(
         (c) =>
-            (c === 'baserow-btn' || c === 'baserow-search') &&
-            !new RegExp(`\\.baserow-embed \\.${c}(?![\\w-])`).test(css)
+            (c === 'baseport-btn' || c === 'baseport-search') &&
+            !new RegExp(`\\.baseport-embed \\.${c}(?![\\w-])`).test(css)
     );
     assert.deepStrictEqual(unscoped, [], `component classes an element rule outranks: ${unscoped.join(', ')}`);
 });
@@ -1706,7 +1874,7 @@ test('PaletteBlocksClickToAdd', () => {
     );
     assert.ok(wiring.includes("addEventListener('dragstart'"), 'drag-to-add is gone');
     assert.ok(
-        wiring.includes("addEventListener('click'") && wiring.includes('addRow('),
+        wiring.includes('paletteChoice(li,') && wiring.includes('addRow('),
         'a palette block can only be dragged in, never clicked'
     );
 });
@@ -2022,7 +2190,7 @@ test('LinkedSubmissionRetriesAfterLostResponse', async () => {
     const calls = [];
     const control = { disabled: false };
     const formEl = {
-        querySelectorAll: () => [control],
+        querySelectorAll: (selector) => (selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control]),
         setAttribute() {},
         removeAttribute() {},
         reset: () => resets++
@@ -2037,10 +2205,10 @@ test('LinkedSubmissionRetriesAfterLostResponse', async () => {
         'formEl',
         'fetch',
         'File',
-        `const editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
+        `const preview = null, editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
-        validate = () => ({errors:[]}), extractFormData = () => ({Reference:'X'}),
+        validate = () => ({errors:[]}), extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
         toast = () => {}, triggerReactiveUpdate = () => {};
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
@@ -2240,14 +2408,7 @@ test('FormsSidebarIcons', () => {
 
 test('SaveKeepsLayout', () => {
     const forms = read('forms.js');
-    assert.ok(
-        !/layoutJson:\s*formKind === 'form' && formActions\.includes\('submit'\)/.test(forms),
-        "formSnapshot still zeroes the layout to '[]' whenever submit is off"
-    );
-    assert.ok(
-        /layoutJson:\s*formKind === 'form' \? JSON\.stringify\(layout\) : '\[\]'/.test(forms),
-        'formSnapshot no longer saves the layout for every form kind, regardless of which actions are on'
-    );
+    assert.match(forms, /layout: formKind === 'form' \? layout :/);
 });
 
 test('NewLookupStartsWizard', () => {

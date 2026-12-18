@@ -93,7 +93,10 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         void Expression(JsonNode? value, string component, string path)
         {
             if (value is not JsonValue v || !v.TryGetValue<string>(out var text) || string.IsNullOrWhiteSpace(text)) return;
-            foreach (var name in JsExpr.Validate(text, names).ReferencedFields.Distinct())
+            var result = JsExpr.Validate(text, names);
+            if (!result.Valid && path.EndsWith(".showIf", StringComparison.Ordinal))
+                issues.Add(new("condition.invalid", component, path, "Check the row condition. " + result.Errors[0]));
+            foreach (var name in result.ReferencedFields.Distinct())
                 Bind(root, name, component, path);
         }
 
@@ -207,10 +210,13 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             tables[target.Id] = target;
             destinations.TryAdd(target.Id, FormContract.Destination.From(target, false, true));
             if (binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
-            var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path.EndsWith(".label", StringComparison.Ordinal));
+            var property = ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName] as JsonObject;
+            var selected = property?["referenceLabel"]?.ToString();
+            var oldPath = prior?.Bindings.FirstOrDefault(b => b.FieldId == binding.FieldId && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
+            var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path == oldPath + ".label");
             var label = target.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
                 .OrderByDescending(f => f.IsIdentifier).ThenBy(f => f.Position).ThenBy(f => f.Id)
-                .FirstOrDefault(f => pinned == null || pinned.FieldId == f.Id);
+                .FirstOrDefault(f => selected != null ? f.Name == selected : pinned == null || pinned.FieldId == f.Id);
             if (label == null) issues.Add(new("reference.label", binding.ComponentId, binding.Path, "Choose a reference with a readable label."));
             else Bind(target, label.Name, binding.ComponentId, binding.Path + ".label");
         }
@@ -228,6 +234,8 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
                 .OrderBy(f => f.Id).Select(f => new { f.Id, f.ReadRule, f.WriteRule })
         });
         var policy = JsonSerializer.Serialize(permissions);
+        if (layout is JsonObject rootLayout && rootLayout["fieldSettings"] is JsonObject settings)
+            policy += settings.ToJsonString();
         if (methods.Update)
             policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
         var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, methods.Update, ct);

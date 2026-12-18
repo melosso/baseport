@@ -476,6 +476,19 @@ public static class TableEndpoints
             if (!r.Valid)
                 return Results.Ok(new { valid = false, errors = r.Errors, referencedFields = r.ReferencedFields, sampleOutput = "" });
 
+            if (body["sample"] is JsonObject sample)
+            {
+                try
+                {
+                    var value = JsExpr.Evaluate(expr, key => sample[key]);
+                    return Results.Ok(new { valid = true, sampleOutput = JsExpr.FormatSample(value), visible = JsExpr.AsBool(value) });
+                }
+                catch (Exception ex) when (ex is FormatException or ArgumentException or ArithmeticException)
+                {
+                    return Results.Ok(new { valid = false, sampleOutput = "", visible = false });
+                }
+            }
+
             var sampleOutput = "";
             if (body["tableId"] is JsonValue tv && tv.TryGetValue<string>(out var tpid) && r.ReferencedFields.Count > 0)
             {

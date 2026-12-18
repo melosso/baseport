@@ -23,58 +23,59 @@
         return /"t"\s*:\s*"(line_items|child_table)"/.test(layoutJson || '');
     }
 
-    function mountBaseportForm(container, formId, apiBase, recordId = '') {
-        container.classList.add('baserow-embed');
+    function mountBaseportForm(container, formId, apiBase, recordId = '', preview = null) {
+        container.classList.add('baseport-embed');
 
-        if (!document.getElementById('baserow-embed-style')) {
+        if (!document.getElementById('baseport-embed-style')) {
             const style = document.createElement('style');
-            style.id = 'baserow-embed-style';
+            style.id = 'baseport-embed-style';
             style.innerText = `
-            .baserow-embed {
-                --baserow-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-                --baserow-fg: #1a1a1a;
-                --baserow-muted: #6b7280;
-                --baserow-border: #e5e7eb;
-                --baserow-surface: #fff;
-                --baserow-accent: #1a1a1a;
-                --baserow-accent-fg: #fff;
-                --baserow-radius: .5rem;
-                --baserow-gap: .75rem;
+            .baseport-embed {
+                overflow-wrap: anywhere;
+                --baseport-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+                --baseport-fg: #1a1a1a;
+                --baseport-muted: #6b7280;
+                --baseport-border: #e5e7eb;
+                --baseport-surface: #fff;
+                --baseport-accent: #1a1a1a;
+                --baseport-accent-fg: #fff;
+                --baseport-radius: .5rem;
+                --baseport-gap: .75rem;
 
-                font-family: var(--baserow-font);
+                font-family: var(--baseport-font);
                 font-size: 16px;
                 line-height: 1.5;
-                color: var(--baserow-fg);
+                color: var(--baseport-fg);
                 color-scheme: light;
                 max-width: 46rem;
                 width: 100%;
             }
-            .baserow-embed form { margin: 0; }
-            .baserow-toasts { position: fixed; bottom: 1rem; right: 1rem; z-index: 2147483000; display: flex; flex-direction: column; gap: .5rem; max-width: min(24rem, calc(100vw - 2rem)); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: .875rem; }
-            .baserow-toast { padding: .625rem .75rem; border-radius: .5rem; color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / .18); cursor: pointer; }
-            .baserow-toast-success { background: #2d9d5f; }
-            .baserow-toast-error { background: #d63d3d; }
-            .baserow-toast-info { background: #334155; }
-            .baserow-readonly { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--baserow-border); }
-            .baserow-readonly-label { color: var(--baserow-muted); }
-            .baserow-readonly-value { font-weight: 500; text-align: right; }
+            .baseport-embed form { margin: 0; }
+            .baseport-toasts { position: fixed; bottom: 1rem; right: 1rem; z-index: 2147483000; display: flex; flex-direction: column; gap: .5rem; max-width: min(24rem, calc(100vw - 2rem)); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: .875rem; }
+            .baseport-toast { padding: .625rem .75rem; border-radius: .5rem; color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / .18); cursor: pointer; }
+            .baseport-toast-success { background: #2d9d5f; }
+            .baseport-toast-error { background: #d63d3d; }
+            .baseport-toast-info { background: #334155; }
+            .baseport-readonly { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--baseport-border); }
+            .baseport-readonly-label { color: var(--baseport-muted); }
+            .baseport-readonly-value { font-weight: 500; text-align: right; }
 
             /* ---- list and lookup ---- */
-            .baserow-head { margin: 0 0 var(--baserow-gap); }
-            .baserow-desc { margin: 0 0 var(--baserow-gap); color: var(--baserow-muted); font-size: .875rem; }
-            .baserow-toolbar { display: flex; gap: .5rem; align-items: center; margin-bottom: var(--baserow-gap); }
-            .baserow-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--baserow-border); border-radius: var(--baserow-radius); background: var(--baserow-surface); }
-            .baserow-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-            .baserow-table th, .baserow-table td { padding: .5rem .75rem; text-align: left; border-bottom: 1px solid var(--baserow-border); vertical-align: top; }
-            .baserow-table th { font-weight: 600; color: var(--baserow-muted); font-size: .8125rem; white-space: nowrap; }
-            .baserow-table tbody tr:last-child td { border-bottom: none; }
-            .baserow-table tbody tr:hover { background: color-mix(in srgb, var(--baserow-border) 35%, transparent); }
-            .baserow-empty { padding: 1.25rem; text-align: center; color: var(--baserow-muted); font-size: .875rem; }
-            .baserow-child-rows { margin-top: var(--baserow-gap); }
-            .baserow-embed .baserow-subhead { margin: 0 0 .5rem; font-size: .9375rem; font-weight: 600; }
-            .baserow-pager { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: var(--baserow-gap); font-size: .875rem; }
-            .baserow-pager-status { color: var(--baserow-muted); }
-            .baserow-embed .baserow-search {
+            .baseport-head { margin: 0 0 var(--baseport-gap); }
+            .baseport-desc { margin: 0 0 var(--baseport-gap); color: var(--baseport-muted); font-size: .875rem; }
+            .baseport-toolbar { display: flex; gap: .5rem; align-items: center; margin-bottom: var(--baseport-gap); }
+            .baseport-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--baseport-border); border-radius: var(--baseport-radius); background: var(--baseport-surface); }
+            .baseport-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+            .baseport-table th, .baseport-table td { padding: .5rem .75rem; text-align: left; border-bottom: 1px solid var(--baseport-border); vertical-align: top; }
+            .baseport-table th { font-weight: 600; color: var(--baseport-muted); font-size: .8125rem; white-space: nowrap; }
+            .baseport-table tbody tr:last-child td { border-bottom: none; }
+            .baseport-table tbody tr:hover { background: color-mix(in srgb, var(--baseport-border) 35%, transparent); }
+            .baseport-empty { padding: 1.25rem; text-align: center; color: var(--baseport-muted); font-size: .875rem; }
+            .baseport-child-rows { margin-top: var(--baseport-gap); }
+            .baseport-embed .baseport-subhead { margin: 0 0 .5rem; font-size: .9375rem; font-weight: 600; }
+            .baseport-pager { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: var(--baseport-gap); font-size: .875rem; }
+            .baseport-pager-status { color: var(--baseport-muted); }
+            .baseport-embed .baseport-search {
                 flex: 1;
                 min-width: 0;
                 width: 100%;
@@ -82,52 +83,52 @@
                 padding: .5rem .625rem;
                 font: inherit;
                 font-size: .875rem;
-                color: var(--baserow-fg);
-                background: var(--baserow-surface);
-                border: 1px solid var(--baserow-border);
-                border-radius: var(--baserow-radius);
+                color: var(--baseport-fg);
+                background: var(--baseport-surface);
+                border: 1px solid var(--baseport-border);
+                border-radius: var(--baseport-radius);
                 box-sizing: border-box;
             }
-            .baserow-embed .baserow-search:focus { outline: 2px solid var(--baserow-accent); outline-offset: -1px; }
-            .baserow-embed .baserow-btn,
-            .baserow-toasts .baserow-btn {
+            .baseport-embed .baseport-search:focus { outline: 2px solid var(--baseport-accent); outline-offset: -1px; }
+            .baseport-embed .baseport-btn,
+            .baseport-toasts .baseport-btn {
                 margin: 0;
                 padding: .375rem .75rem;
                 font: inherit;
                 font-size: .8125rem;
                 font-weight: 500;
-                color: var(--baserow-fg);
-                background: var(--baserow-surface);
-                border: 1px solid var(--baserow-border);
-                border-radius: var(--baserow-radius);
+                color: var(--baseport-fg);
+                background: var(--baseport-surface);
+                border: 1px solid var(--baseport-border);
+                border-radius: var(--baseport-radius);
                 cursor: pointer;
             }
-            .baserow-embed .baserow-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--baserow-border) 40%, transparent); }
-            .baserow-embed .baserow-btn:disabled { opacity: .45; cursor: default; }
-            .baserow-record { width: 100%; border-collapse: collapse; font-size: .875rem; margin-top: var(--baserow-gap); border: 1px solid var(--baserow-border); border-radius: var(--baserow-radius); background: var(--baserow-surface); }
-            .baserow-record th { width: 40%; text-align: left; font-weight: 500; color: var(--baserow-muted); padding: .5rem .75rem; border-bottom: 1px solid var(--baserow-border); }
-            .baserow-record td { padding: .5rem .75rem; border-bottom: 1px solid var(--baserow-border); }
-            .baserow-record tr:last-child th, .baserow-record tr:last-child td { border-bottom: none; }
-            .baserow-section + .baserow-section { margin-top: 1.75rem; padding-top: 1.5rem; border-top: 1px solid var(--baserow-border); }
-            .baserow-embed h3 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; color: inherit; }
-            .baserow-embed label {
+            .baseport-embed .baseport-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--baseport-border) 40%, transparent); }
+            .baseport-embed .baseport-btn:disabled { opacity: .45; cursor: default; }
+            .baseport-record { width: 100%; border-collapse: collapse; font-size: .875rem; margin-top: var(--baseport-gap); border: 1px solid var(--baseport-border); border-radius: var(--baseport-radius); background: var(--baseport-surface); }
+            .baseport-record th { width: 40%; text-align: left; font-weight: 500; color: var(--baseport-muted); padding: .5rem .75rem; border-bottom: 1px solid var(--baseport-border); }
+            .baseport-record td { padding: .5rem .75rem; border-bottom: 1px solid var(--baseport-border); }
+            .baseport-record tr:last-child th, .baseport-record tr:last-child td { border-bottom: none; }
+            .baseport-section + .baseport-section { margin-top: 1.75rem; padding-top: 1.5rem; border-top: 1px solid var(--baseport-border); }
+            .baseport-embed h3 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; color: inherit; }
+            .baseport-embed label {
                 display: block;
                 font-size: .875rem;
                 font-weight: 500;
                 margin: 0 0 .375rem;
                 color: inherit;
             }
-            .baserow-embed input[type='text'],
-            .baserow-embed input[type='number'],
-            .baserow-embed input[type='date'],
-            .baserow-embed input[type='datetime-local'],
-            .baserow-embed input[type='url'],
-            .baserow-embed input[type='email'],
-            .baserow-embed input[type='tel'],
-            .baserow-embed input[type='time'],
-            .baserow-embed input[type='password'],
-            .baserow-embed select,
-            .baserow-embed textarea {
+            .baseport-embed input[type='text'],
+            .baseport-embed input[type='number'],
+            .baseport-embed input[type='date'],
+            .baseport-embed input[type='datetime-local'],
+            .baseport-embed input[type='url'],
+            .baseport-embed input[type='email'],
+            .baseport-embed input[type='tel'],
+            .baseport-embed input[type='time'],
+            .baseport-embed input[type='password'],
+            .baseport-embed select,
+            .baseport-embed textarea {
                 display: block;
                 width: 100%;
                 box-sizing: border-box;
@@ -141,21 +142,24 @@
                 margin: 0 0 .75rem;
                 transition: border-color .15s, box-shadow .15s;
             }
-            .baserow-embed [hidden] { display: none !important; }
-            .baserow-embed input:focus-visible,
-            .baserow-embed select:focus-visible,
-            .baserow-embed textarea:focus-visible {
+            @media (pointer: coarse), (max-width: 40rem) {
+                .baseport-embed :is(input:not([type='checkbox']), select, button) { min-height: 2.75rem; }
+            }
+            .baseport-embed [hidden] { display: none !important; }
+            .baseport-embed input:focus-visible,
+            .baseport-embed select:focus-visible,
+            .baseport-embed textarea:focus-visible {
                 outline: none;
                 border-color: #4a4a4a;
                 box-shadow: 0 0 0 2px rgb(0 0 0 / .08);
             }
-            .baserow-embed .baserow-invalid, .baserow-embed input.baserow-invalid { border-color: #bb3030; }
-            .baserow-embed form[aria-busy] button { cursor: progress; opacity: .7; }
-            .baserow-embed .baserow-ms.baserow-invalid { border: 1px solid #d63d3d; border-radius: .375rem; padding: .375rem .5rem; }
-            .baserow-embed textarea { min-height: 4rem; resize: vertical; }
-            .baserow-embed input[type='checkbox'] { width: auto; margin: 0 .375rem 0 0; accent-color: #1a1a1a; }
-            .baserow-embed input[readonly] { background: #f4f4f4; color: #555; }
-            .baserow-embed button {
+            .baseport-embed .baseport-invalid, .baseport-embed input.baseport-invalid { border-color: #bb3030; }
+            .baseport-embed form[aria-busy] button { cursor: progress; opacity: .7; }
+            .baseport-embed .baseport-ms.baseport-invalid { border: 1px solid #d63d3d; border-radius: .375rem; padding: .375rem .5rem; }
+            .baseport-embed textarea { min-height: 4rem; resize: vertical; }
+            .baseport-embed input[type='checkbox'] { width: auto; margin: 0 .375rem 0 0; accent-color: #1a1a1a; }
+            .baseport-embed input[readonly] { background: #f4f4f4; color: #555; }
+            .baseport-embed button {
                 font-family: inherit;
                 font-size: .9375rem;
                 font-weight: 500;
@@ -165,21 +169,21 @@
                 cursor: pointer;
                 margin: .25rem .5rem .25rem 0;
             }
-            .baserow-embed button[type='submit'] { background: #1a1a1a; color: #fff; }
-            .baserow-embed button[type='submit']:hover { background: #333; }
-            .baserow-embed .baserow-btn-custom { background: #fff; color: #1a1a1a; border-color: #c9c9c9; }
-            .baserow-embed .baserow-btn-custom:hover { background: #f4f4f4; }
-            .baserow-row { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
-            .baserow-col { flex: 1 1 12rem; min-width: 0; }
-            .baserow-group {
+            .baseport-embed button[type='submit'] { background: #1a1a1a; color: #fff; }
+            .baseport-embed button[type='submit']:hover { background: #333; }
+            .baseport-embed .baseport-btn-custom { background: #fff; color: #1a1a1a; border-color: #c9c9c9; }
+            .baseport-embed .baseport-btn-custom:hover { background: #f4f4f4; }
+            .baseport-row, .baseport-group:has(> .baseport-col) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
+            .baseport-col { flex: 1 1 0; min-width: min(100%, 12rem); }
+            .baseport-group {
                 border: 1px solid #d3d3d3;
                 border-radius: .5rem;
                 padding: .75rem .875rem .25rem;
                 margin: 0 0 1rem;
                 min-width: 0;
             }
-            .baserow-group legend { font-weight: 600; font-size: .875rem; padding: 0 .25rem; color: inherit; }
-            .baserow-subtotal {
+            .baseport-group legend { font-weight: 600; font-size: .875rem; padding: 0 .25rem; color: inherit; }
+            .baseport-subtotal {
                 display: flex;
                 justify-content: space-between;
                 align-items: baseline;
@@ -190,31 +194,31 @@
                 background: #f8f8f8;
                 border-radius: .375rem;
             }
-            .baserow-subtotal span { font-weight: 500; font-size: .9375rem; }
-            .baserow-subtotal-value { font-weight: 700; font-variant-numeric: tabular-nums; }
-            .baserow-ms-opt { display: flex; align-items: center; font-weight: 400; font-size: .875rem; margin: 0 0 .25rem; }
-            .baserow-ms-opt input { flex-shrink: 0; }
-            .baserow-embed article { font-size: .875rem; padding: .75rem; border-radius: .375rem; margin-top: .75rem; }
-            .baserow-combobox { position: relative; margin: 0 0 .75rem; }
-            .baserow-combobox input[type='text'] { margin-bottom: 0; }
-            .baserow-combobox-list { position: absolute; z-index: 20; top: calc(100% + .25rem); left: 0; right: 0; max-height: 14rem; overflow-y: auto; margin: 0; padding: .25rem; list-style: none; background: var(--baserow-surface); border: 1px solid var(--baserow-border); border-radius: var(--baserow-radius); box-shadow: 0 4px 12px rgb(0 0 0 / .12); }
-            .baserow-combobox-list li { padding: .375rem .5rem; border-radius: .25rem; cursor: pointer; font-size: .875rem; }
-            .baserow-combobox-list li:hover, .baserow-combobox-list li.active { background: var(--baserow-border); }
-            .baserow-combobox-empty { color: var(--baserow-muted); cursor: default !important; }
-            .baserow-combobox-empty:hover { background: transparent !important; }
-            .baserow-combobox-chip { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .5rem .5rem .625rem; margin: 0; font-size: .9375rem; border: 1px solid #c9c9c9; border-radius: .375rem; background: var(--baserow-border); }
-            .baserow-combobox-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .baserow-embed .baserow-combobox-chip-remove { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; padding: 0; margin: 0; border: none; border-radius: 999px; background: transparent; color: var(--baserow-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
-            .baserow-embed .baserow-combobox-chip-remove:hover { background: rgb(0 0 0 / .08); color: var(--baserow-fg); }
+            .baseport-subtotal span { font-weight: 500; font-size: .9375rem; }
+            .baseport-subtotal-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+            .baseport-ms-opt { display: flex; align-items: center; font-weight: 400; font-size: .875rem; margin: 0 0 .25rem; }
+            .baseport-ms-opt input { flex-shrink: 0; }
+            .baseport-embed article { font-size: .875rem; padding: .75rem; border-radius: .375rem; margin-top: .75rem; }
+            .baseport-combobox { position: relative; margin: 0 0 .75rem; }
+            .baseport-combobox input[type='text'] { margin-bottom: 0; }
+            .baseport-combobox-list { position: absolute; z-index: 20; top: calc(100% + .25rem); left: 0; right: 0; max-height: 14rem; overflow-y: auto; margin: 0; padding: .25rem; list-style: none; background: var(--baseport-surface); border: 1px solid var(--baseport-border); border-radius: var(--baseport-radius); box-shadow: 0 4px 12px rgb(0 0 0 / .12); }
+            .baseport-combobox-list li { padding: .375rem .5rem; border-radius: .25rem; cursor: pointer; font-size: .875rem; }
+            .baseport-combobox-list li:hover, .baseport-combobox-list li.active { background: var(--baseport-border); }
+            .baseport-combobox-empty { color: var(--baseport-muted); cursor: default !important; }
+            .baseport-combobox-empty:hover { background: transparent !important; }
+            .baseport-combobox-chip { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .5rem .5rem .625rem; margin: 0; font-size: .9375rem; border: 1px solid #c9c9c9; border-radius: .375rem; background: var(--baseport-border); }
+            .baseport-combobox-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .baseport-embed .baseport-combobox-chip-remove { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; padding: 0; margin: 0; border: none; border-radius: 999px; background: transparent; color: var(--baseport-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
+            .baseport-embed .baseport-combobox-chip-remove:hover { background: rgb(0 0 0 / .08); color: var(--baseport-fg); }
         `;
             document.head.appendChild(style);
         }
 
         function toastHost() {
-            let host = document.querySelector('.baserow-toasts');
+            let host = document.querySelector('.baseport-toasts');
             if (!host) {
                 host = document.createElement('div');
-                host.className = 'baserow-toasts';
+                host.className = 'baseport-toasts';
                 host.setAttribute('role', 'status');
                 host.setAttribute('aria-live', 'polite');
                 document.body.appendChild(host);
@@ -228,7 +232,7 @@
             const host = toastHost();
             while (host.children.length >= 8) host.firstChild.remove();
             const el = document.createElement('div');
-            el.className = 'baserow-toast baserow-toast-' + (kind || 'info');
+            el.className = 'baseport-toast baseport-toast-' + (kind || 'info');
             el.textContent = text;
             el.title = 'Click to copy';
             el.addEventListener('click', () => copyToast(el, text));
@@ -292,8 +296,29 @@
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
 
-        fetch(`${apiBase}/api/forms/${formId}/schema`)
-            .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+        function sample(fields) {
+            const examples = {
+                currency: 12.5,
+                number: 2,
+                boolean: true,
+                date: '2026-01-15',
+                email: 'alex@example.com',
+                password: '',
+                file: '',
+                array: [],
+                json: {}
+            };
+            return Object.fromEntries(
+                fields.map((f) => [f.name, f.defaultValue || (examples[f.dataType] ?? 'Sample')])
+            );
+        }
+
+        const schema = preview
+            ? Promise.resolve(preview.schema)
+            : fetch(`${apiBase}/api/forms/${formId}/schema`).then((res) =>
+                  res.ok ? res.json() : Promise.reject(res.status)
+              );
+        schema
             .then((data) =>
                 (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
             )
@@ -305,7 +330,12 @@
                     renderList(data.form, data.table, container);
                 } else {
                     const actions = data.form.actions || ['submit'];
-                    if (recordId) {
+                    if (preview && actions.includes('view') && !actions.includes('submit')) {
+                        readOnlyData = sample(data.table.fields);
+                        editing = { children: {} };
+                        formIsReadOnly = !actions.includes('update');
+                        renderForm(data.form, data.table, container);
+                    } else if (recordId) {
                         if (!actions.includes('view')) throw 404;
                         const response = await fetch(
                             `${apiBase}/api/forms/${formId}/form/${encodeURIComponent(recordId)}`
@@ -324,11 +354,11 @@
                             container.textContent = 'Open a record using its link.';
                     }
                 }
-                document.getElementById('baseport-ssr')?.remove();
+                if (!preview) document.getElementById('baseport-ssr')?.remove();
             })
             .catch((status) => {
                 container.innerHTML = '<p>This form is not available.</p>';
-                if (status === 404) {
+                if (!preview && status === 404) {
                     const link = document.createElement('a');
                     const query = new URLSearchParams({ form: formId });
                     if (recordId) query.set('record', recordId);
@@ -426,21 +456,21 @@
 
         function heading(text) {
             const h = document.createElement('h3');
-            h.className = 'baserow-head';
+            h.className = 'baseport-head';
             h.innerText = text;
             return h;
         }
 
         function description(text) {
             const p = document.createElement('p');
-            p.className = 'baserow-desc';
+            p.className = 'baseport-desc';
             p.innerText = text;
             return p;
         }
 
         function emptyNote(text) {
             const p = document.createElement('p');
-            p.className = 'baserow-empty';
+            p.className = 'baseport-empty';
             p.innerText = text;
             return p;
         }
@@ -451,14 +481,14 @@
             const cfg = parseConfig(form.configJson);
             const both = (form.actions || []).includes('submit') && (form.actions || []).includes('lookup');
             const wrap = document.createElement('div');
-            wrap.className = 'baserow-section';
+            wrap.className = 'baseport-section';
             if (form.title) wrap.appendChild(heading(both ? cfg.lookupTitle || 'Find an existing record' : form.title));
             if (form.description && !both) wrap.appendChild(description(form.description));
 
             const searchForm = document.createElement('form');
-            searchForm.className = 'baserow-toolbar';
+            searchForm.className = 'baseport-toolbar';
             const input = document.createElement('input');
-            input.className = 'baserow-search';
+            input.className = 'baseport-search';
             input.type = 'search';
             input.required = true;
             input.placeholder = (cfg.matchFields || []).length
@@ -482,6 +512,13 @@
 
             function runLookup(term) {
                 input.value = term;
+                if (preview) {
+                    const fields = (cfg.resultFields || [])
+                        .map((name) => table.fields.find((f) => f.name === name))
+                        .filter(Boolean);
+                    result.replaceChildren(renderRecordTable(fields, sample(fields)));
+                    return;
+                }
                 window.dispatchEvent(
                     new CustomEvent('baseport:lookup', {
                         detail: {
@@ -530,7 +567,8 @@
             parent.appendChild(wrap);
 
             const qs = (new URLSearchParams(window.location.search).get('q') || '').trim();
-            if (qs) runLookup(qs);
+            if (preview) runLookup('Sample');
+            else if (qs) runLookup(qs);
         }
 
         function cellText(f, raw) {
@@ -555,9 +593,9 @@
 
         function childRowsTable(child, rows) {
             const section = document.createElement('div');
-            section.className = 'baserow-child-rows';
+            section.className = 'baseport-child-rows';
             const caption = document.createElement('h4');
-            caption.className = 'baserow-subhead';
+            caption.className = 'baseport-subhead';
             caption.innerText = child.name;
             section.appendChild(caption);
             if (!rows.length) {
@@ -565,9 +603,9 @@
                 return section;
             }
             const wrap = document.createElement('div');
-            wrap.className = 'baserow-table-wrap';
+            wrap.className = 'baseport-table-wrap';
             const table = document.createElement('table');
-            table.className = 'baserow-table';
+            table.className = 'baseport-table';
             const head = document.createElement('tr');
             child.columns.forEach((c) => {
                 const th = document.createElement('th');
@@ -594,7 +632,7 @@
 
         function renderRecordTable(fields, data) {
             const table = document.createElement('table');
-            table.className = 'baserow-record';
+            table.className = 'baseport-record';
             const tbody = document.createElement('tbody');
             fields.forEach((f) => {
                 const tr = document.createElement('tr');
@@ -620,9 +658,9 @@
             if (form.description) wrap.appendChild(description(form.description));
 
             const toolbar = document.createElement('div');
-            toolbar.className = 'baserow-toolbar';
+            toolbar.className = 'baseport-toolbar';
             const search = document.createElement('input');
-            search.className = 'baserow-search';
+            search.className = 'baseport-search';
             search.type = 'search';
             search.placeholder = 'Search…';
             search.setAttribute('aria-label', 'Search the list');
@@ -631,7 +669,7 @@
             const body = document.createElement('div');
             body.setAttribute('aria-live', 'polite');
             const pager = document.createElement('div');
-            pager.className = 'baserow-pager';
+            pager.className = 'baseport-pager';
 
             let page = 1;
             let timer = null;
@@ -643,7 +681,7 @@
                 }, 250);
             });
 
-            if (cfg.followLookup) {
+            if (!preview && cfg.followLookup) {
                 window.addEventListener('baseport:lookup', (e) => {
                     if (e.detail.formId !== cfg.followLookup) return;
                     page = 1;
@@ -653,6 +691,18 @@
             }
 
             function load() {
+                if (preview) {
+                    const columns = (cfg.columns || [])
+                        .map((name) => table.fields.find((f) => f.name === name))
+                        .filter(Boolean);
+                    body.replaceChildren(
+                        buildListTable({
+                            columns: columns.map((f) => ({ ...f, label: fieldLabel(f) })),
+                            rows: [{ data: sample(columns) }]
+                        })
+                    );
+                    return;
+                }
                 const q = search.value.trim();
                 if (cfg.requireQuery && !q) {
                     body.innerHTML = '';
@@ -679,9 +729,9 @@
 
             function buildListTable(data) {
                 const wrapper = document.createElement('div');
-                wrapper.className = 'baserow-table-wrap';
+                wrapper.className = 'baseport-table-wrap';
                 const t = document.createElement('table');
-                t.className = 'baserow-table';
+                t.className = 'baseport-table';
                 const actions = data.actions || [];
                 const thead = document.createElement('thead');
                 const hr = document.createElement('tr');
@@ -710,7 +760,7 @@
                         actions.forEach((a) => {
                             const b = document.createElement('button');
                             b.type = 'button';
-                            b.className = 'baserow-btn';
+                            b.className = 'baseport-btn';
                             b.innerText = a.label;
                             b.onclick = () => {
                                 const url = safeEval(a.hrefExpr, row.data);
@@ -732,7 +782,7 @@
                 if (data.paged === false) return;
                 const prev = document.createElement('button');
                 prev.type = 'button';
-                prev.className = 'baserow-btn';
+                prev.className = 'baseport-btn';
                 prev.innerText = 'Previous';
                 prev.disabled = data.page <= 1;
                 prev.onclick = () => {
@@ -742,7 +792,7 @@
 
                 const next = document.createElement('button');
                 next.type = 'button';
-                next.className = 'baserow-btn';
+                next.className = 'baseport-btn';
                 next.innerText = 'Next';
                 next.disabled = data.page >= data.totalPages;
                 next.onclick = () => {
@@ -751,7 +801,7 @@
                 };
 
                 const status = document.createElement('span');
-                status.className = 'baserow-pager-status';
+                status.className = 'baseport-pager-status';
                 status.innerText = `Page ${data.page} of ${data.totalPages} · ${data.total} records`;
 
                 pager.appendChild(status);
@@ -765,7 +815,8 @@
             parent.appendChild(wrap);
 
             const qs = (new URLSearchParams(window.location.search).get('q') || '').trim();
-            if (qs) search.value = qs;
+            if (preview) search.disabled = true;
+            else if (qs) search.value = qs;
             load();
         }
 
@@ -809,7 +860,7 @@
             const cfg = parseConfig(formConfig.configJson);
             const both = (formConfig.actions || []).includes('submit') && (formConfig.actions || []).includes('lookup');
             formEl = document.createElement('form');
-            formEl.className = 'baserow-section';
+            formEl.className = 'baseport-section';
 
             const shownTitle = editing
                 ? formIsReadOnly
@@ -820,7 +871,7 @@
                   : formConfig.title;
             if (shownTitle) {
                 const title = document.createElement('h3');
-                title.className = 'baserow-head';
+                title.className = 'baseport-head';
                 title.innerText = shownTitle;
                 formEl.appendChild(title);
             }
@@ -851,13 +902,14 @@
             if (!hasSubmitButton) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
+                saveBtn.disabled = !!preview;
                 saveBtn.innerText = editing ? 'Save changes' : 'Submit Data';
                 formEl.appendChild(saveBtn);
             }
 
             formEl.addEventListener('input', (e) => {
                 if (e.target && e.target.classList) {
-                    e.target.classList.remove('baserow-invalid');
+                    e.target.classList.remove('baseport-invalid');
                     e.target.removeAttribute('aria-invalid');
                 }
                 triggerReactiveUpdate();
@@ -870,7 +922,7 @@
             let key;
             formEl.onsubmit = async (e) => {
                 e.preventDefault();
-                if (pending) return;
+                if (preview || pending) return;
                 const result = validate();
                 if (result.errors.length) {
                     markInvalid(result.invalid);
@@ -879,10 +931,9 @@
                 }
                 const values = extractFormData();
                 const data = editing ? changedValues(values, original) : values;
-                if (editing)
-                    formEl
-                        .querySelectorAll('[hidden][data-show-if] [data-name]')
-                        .forEach((el) => delete data[el.dataset.name]);
+                formEl
+                    .querySelectorAll('[hidden][data-show-if] [data-name]')
+                    .forEach((el) => delete data[el.dataset.name]);
                 const linked = !!editing || formConfig.requiresSubmission || table.childTables?.length > 0;
                 const controls = formEl.querySelectorAll(
                     'button:enabled, input:enabled, select:enabled, textarea:enabled'
@@ -990,12 +1041,16 @@
         function buildActionButton(row) {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'baserow-btn-custom';
+            btn.className = 'baseport-btn-custom';
             if (editing && (formIsReadOnly || row.action === 'reset')) {
                 btn.hidden = true;
                 return btn;
             }
             btn.innerText = editing && row.action === 'submit' ? 'Save changes' : row.label || 'Button';
+            if (preview && row.action !== 'reset') {
+                btn.disabled = true;
+                return btn;
+            }
             btn.onclick = () => {
                 if (row.action === 'submit') formEl.requestSubmit();
                 else if (row.action === 'reset') {
@@ -1103,8 +1158,8 @@
 
             function Table() {
                 return html`
-                <div class="baserow-table-wrap">
-                    <table class="baserow-table">
+                <div class="baseport-table-wrap">
+                    <table class="baseport-table">
                         <thead>
                             <tr>
                                 ${columns.map((c) => html`<th>${c.label || c.name}</th>`)}
@@ -1116,7 +1171,7 @@
                                 (row, i) => html`
                                 <tr key=${i}>
                                     ${columns.map((c) => html`<td>${cellInput(row, c)}</td>`)}
-                                    <td><button type="button" class="baserow-btn-custom"
+                                    <td><button type="button" class="baseport-btn-custom"
                                         onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
                                 </tr>
                             `
@@ -1124,7 +1179,7 @@
                         </tbody>
                     </table>
                 </div>
-                <button type="button" class="baserow-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
+                <button type="button" class="baseport-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
             `;
             }
 
@@ -1199,8 +1254,8 @@
 
             function Table() {
                 return html`
-                <div class="baserow-table-wrap">
-                    <table class="baserow-table">
+                <div class="baseport-table-wrap">
+                    <table class="baseport-table">
                         <thead>
                             <tr>
                                 ${childDef.columns.map((c) => html`<th>${c.label || c.name}</th>`)}
@@ -1212,7 +1267,7 @@
                                 (r, i) => html`
                                 <tr key=${i}>
                                     ${childDef.columns.map((c) => html`<td>${cellInput(r, c, i)}</td>`)}
-                                    <td><button type="button" class="baserow-btn-custom"
+                                    <td><button type="button" class="baseport-btn-custom"
                                         aria-label=${`Remove row ${i + 1}`} onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
                                 </tr>
                             `
@@ -1220,7 +1275,7 @@
                         </tbody>
                     </table>
                 </div>
-                <button type="button" class="baserow-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
+                <button type="button" class="baseport-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
             `;
             }
 
@@ -1239,7 +1294,7 @@
                     let first;
                     inputs?.forEach((input, i) => {
                         if (!invalid.includes(childDef.columns[i].name)) return;
-                        input.classList.add('baserow-invalid');
+                        input.classList.add('baseport-invalid');
                         input.setAttribute('aria-invalid', 'true');
                         first ??= input;
                     });
@@ -1270,11 +1325,11 @@
         function renderLayoutRowInner(row, table) {
             if (row.t === 'subtotal') {
                 const div = document.createElement('div');
-                div.className = 'baserow-subtotal';
+                div.className = 'baseport-subtotal';
                 const lab = document.createElement('span');
                 lab.innerText = row.label || 'Total';
                 const val = document.createElement('strong');
-                val.className = 'baserow-subtotal-value';
+                val.className = 'baseport-subtotal-value';
                 val.dataset.expr = row.expr || '0';
                 val.dataset.format = row.format || '';
                 if (row.currency) val.dataset.currency = row.currency;
@@ -1297,7 +1352,7 @@
 
             if (row.t === 'container') {
                 const wrap = document.createElement('fieldset');
-                wrap.className = 'baserow-group';
+                wrap.className = 'baseport-group';
                 if (row.title) {
                     const leg = document.createElement('legend');
                     leg.innerText = row.title;
@@ -1316,7 +1371,7 @@
             if (row.t !== 'row' && row.t !== 'group') return null;
 
             const wrap = document.createElement(row.t === 'group' ? 'fieldset' : 'div');
-            wrap.className = row.t === 'group' ? 'baserow-group' : 'baserow-row';
+            wrap.className = row.t === 'group' ? 'baseport-group' : 'baseport-row';
             if (row.t === 'group' && row.title) {
                 const leg = document.createElement('legend');
                 leg.innerText = row.title;
@@ -1324,7 +1379,7 @@
             }
             (row.cols || []).forEach((col) => {
                 const colDiv = document.createElement('div');
-                colDiv.className = 'baserow-col';
+                colDiv.className = 'baseport-col';
                 const total = row.cols.length || 1;
                 colDiv.style.flexGrow = col.w || 12 / total;
                 (col.items || []).forEach((item) => {
@@ -1355,14 +1410,14 @@
                 (editing && ['systemid', 'calculated'].includes(field.dataType))
             ) {
                 const row = document.createElement('div');
-                row.className = 'baserow-readonly';
+                row.className = 'baseport-readonly';
                 const label = document.createElement('span');
-                label.className = 'baserow-readonly-label';
+                label.className = 'baseport-readonly-label';
                 label.innerText = fieldLabel(field);
                 const value = document.createElement('span');
-                value.className = 'baserow-readonly-value';
+                value.className = 'baseport-readonly-value';
                 value.dataset.name = field.name;
-                const raw = readOnlyData ? readOnlyData[field.name] : null;
+                const raw = readOnlyData ? readOnlyData[field.name] : field.defaultValue;
                 value.innerText =
                     field.dataType === 'currency' && raw !== null && raw !== undefined && raw !== ''
                         ? fmtCurrency(raw, field.currency)
@@ -1379,11 +1434,13 @@
             const help = field.helpText ? document.createElement('small') : null;
             if (help) {
                 help.innerText = field.helpText;
-                help.id = 'help-' + field.name;
+                help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
                 input.setAttribute('aria-describedby', help.id);
             }
 
             if (input.dataset && (input.dataset.multiselect || input.dataset.standalone)) {
+                input.setAttribute('role', 'group');
+                input.setAttribute('aria-label', fieldLabel(field));
                 parent.appendChild(label);
                 parent.appendChild(input);
             } else {
@@ -1459,11 +1516,11 @@
                 });
             } else if (type === 'multiselect') {
                 el = document.createElement('div');
-                el.className = 'baserow-ms';
+                el.className = 'baseport-ms';
                 el.dataset.multiselect = field.name;
                 (Array.isArray(field.options) ? field.options : []).forEach((o) => {
                     const lab = document.createElement('label');
-                    lab.className = 'baserow-ms-opt';
+                    lab.className = 'baseport-ms-opt';
                     const c = document.createElement('input');
                     c.type = 'checkbox';
                     c.value = o;
@@ -1477,6 +1534,7 @@
             } else if (type === 'file' || type === 'media') {
                 el = document.createElement('input');
                 el.type = 'file';
+                el.disabled = !!preview;
             } else if (type === 'reference' || type === 'relation') {
                 return createReferenceCombobox(field);
             } else if (type === 'calculated' || type === 'formula') {
@@ -1546,40 +1604,45 @@
                 else el.value = value ?? '';
                 return el;
             }
-            if (field.defaultValue && !el.value && el.type !== 'checkbox') el.value = field.defaultValue;
-            if (field.defaultValue && el.type === 'checkbox') el.checked = field.defaultValue === 'true';
+            if (field.defaultValue && el.type !== 'file') {
+                if (el.type === 'checkbox') el.defaultChecked = field.defaultValue === 'true';
+                else if (el.tagName === 'SELECT') {
+                    for (const option of el.options) option.defaultSelected = option.value === field.defaultValue;
+                } else if (!el.value) el.defaultValue = field.defaultValue;
+            }
 
             return el;
         }
 
         function createReferenceCombobox(field) {
             const wrap = document.createElement('div');
-            wrap.className = 'baserow-combobox';
+            wrap.className = 'baseport-combobox';
             wrap.dataset.standalone = 'true';
 
             const search = document.createElement('input');
             search.type = 'text';
             search.placeholder = 'Search…';
             search.autocomplete = 'off';
+            search.setAttribute('aria-label', fieldLabel(field));
 
             const hidden = document.createElement('input');
             hidden.type = 'hidden';
             hidden.dataset.name = field.name;
 
             const chip = document.createElement('div');
-            chip.className = 'baserow-combobox-chip';
+            chip.className = 'baseport-combobox-chip';
             chip.hidden = true;
             const chipLabel = document.createElement('span');
-            chipLabel.className = 'baserow-combobox-chip-label';
+            chipLabel.className = 'baseport-combobox-chip-label';
             const chipRemove = document.createElement('button');
             chipRemove.type = 'button';
-            chipRemove.className = 'baserow-combobox-chip-remove';
+            chipRemove.className = 'baseport-combobox-chip-remove';
             chipRemove.setAttribute('aria-label', 'Remove');
             chipRemove.innerText = '×';
             chip.append(chipLabel, chipRemove);
 
             const list = document.createElement('ul');
-            list.className = 'baserow-combobox-list';
+            list.className = 'baseport-combobox-list';
             list.hidden = true;
 
             wrap.append(chip, search, hidden, list);
@@ -1614,7 +1677,7 @@
                     })
                 );
                 showChip(label);
-                search.classList.remove('baserow-invalid');
+                search.classList.remove('baseport-invalid');
                 closeList();
             }
 
@@ -1638,7 +1701,7 @@
                 list.innerHTML = '';
                 if (!rows.length) {
                     const li = document.createElement('li');
-                    li.className = 'baserow-combobox-empty';
+                    li.className = 'baseport-combobox-empty';
                     li.innerText = 'No matches.';
                     list.appendChild(li);
                 } else {
@@ -1665,6 +1728,7 @@
                         })
                     );
                 }
+                if (preview) return renderOptions([{ id: 'sample', label: 'Sample' }]);
                 clearTimeout(debounceTimer);
                 const query = search.value.trim();
                 if (!query) {
@@ -1690,7 +1754,7 @@
 
             search.addEventListener('keydown', (e) => {
                 const items = Array.from(list.children).filter(
-                    (li) => !li.classList.contains('baserow-combobox-empty')
+                    (li) => !li.classList.contains('baseport-combobox-empty')
                 );
                 if (e.key === 'ArrowDown' && items.length) {
                     e.preventDefault();
@@ -1805,19 +1869,36 @@
             }
         }
 
+        let previewUpdate;
         function triggerReactiveUpdate() {
             if (!formEl) return;
             const data = { ...readOnlyData, ...extractFormData() };
+            if (preview) {
+                clearTimeout(previewUpdate);
+                for (const field of tableSchema.fields)
+                    if (['file', 'password'].includes(field.dataType)) delete data[field.name];
+                previewUpdate = setTimeout(() => preview.update(formEl, data), 180);
+                return;
+            }
             formEl.querySelectorAll('[data-show-if]').forEach((el) => {
                 el.hidden = !safeEval(el.dataset.showIf, data);
             });
-            formEl.querySelectorAll('input[data-expr], .baserow-subtotal-value[data-expr]').forEach((el) => {
+            formEl.querySelectorAll('[data-show-if] :is(input, select, textarea)').forEach((el) => {
+                if (el.closest('[hidden][data-show-if]')) {
+                    if (!el.disabled) el.dataset.conditionDisabled = 'true';
+                    el.disabled = true;
+                } else if (el.dataset.conditionDisabled) {
+                    delete el.dataset.conditionDisabled;
+                    el.disabled = false;
+                }
+            });
+            formEl.querySelectorAll('input[data-expr], .baseport-subtotal-value[data-expr]').forEach((el) => {
                 if (el.dataset.expr === 'GETDATE()') {
                     el.value = new Date().toISOString().split('T')[0];
                     return;
                 }
                 const val = safeEval(el.dataset.expr, data);
-                if (el.classList.contains('baserow-subtotal-value')) {
+                if (el.classList.contains('baseport-subtotal-value')) {
                     el.innerText =
                         el.dataset.format === 'currency' && typeof val === 'number'
                             ? fmtCurrency(val, el.dataset.currency)
@@ -1830,7 +1911,7 @@
         function markInvalid(names) {
             (names || []).forEach((name) => {
                 formEl.querySelectorAll('input, select, textarea').forEach((el) => {
-                    if (el.dataset.name === name) el.classList.add('baserow-invalid');
+                    if (el.dataset.name === name) el.classList.add('baseport-invalid');
                 });
             });
         }
@@ -1847,7 +1928,9 @@
                     field.isHidden
                 )
                     return;
-                const group = Array.from(els).filter((el) => el.dataset.name === field.name);
+                const group = Array.from(els).filter(
+                    (el) => el.dataset.name === field.name && !el.closest('[hidden][data-show-if]')
+                );
                 if (!group.length) return;
                 if (field.dataType === 'boolean') {
                     if (field.isRequired && !group.some((el) => el.type === 'checkbox' && el.checked)) {
@@ -1936,6 +2019,8 @@
 
     window.Baseport = window.Baseport || {};
     window.Baseport.mountForm = mountBaseportForm;
+    window.Baseport.previewForm = (container, schema, update) =>
+        mountBaseportForm(container, '', '', '', { schema, update });
 
     const script = document.currentScript;
     if (script && new URL(script.src).searchParams.get('id')) {

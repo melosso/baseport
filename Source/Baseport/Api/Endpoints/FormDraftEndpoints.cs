@@ -37,7 +37,7 @@ public static class FormDraftEndpoints
             form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
             db.FormConfigs.Add(form);
             await db.SaveChangesAsync(ct);
-            return Editor(ctx, form, review, StatusCodes.Status201Created);
+            return Editor(ctx, form, review, 0, StatusCodes.Status201Created);
         });
 
         forms.MapGet("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -47,7 +47,7 @@ public static class FormDraftEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
             var document = FormDocument.Current(form);
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            return Editor(ctx, form, await CheckAsync(db, form, table, document, ct));
+            return Editor(ctx, form, await CheckAsync(db, form, table, document, ct), await LastVersionAsync(db, form.Id, ct));
         });
 
         forms.MapPut("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, bool? rebind, CancellationToken ct) =>
@@ -76,6 +76,8 @@ public static class FormDraftEndpoints
             var candidate = document.Candidate(form);
             if (FormPlan.Read(candidate.LayoutJson) is not { } plan)
                 return ApiProblems.Write(ctx, ApiProblem.Unprocessable, "Check the form layout.");
+            if (candidate.Kind == FormKinds.Form && plan.ConfigureFields(table, apply: true) is { } issue)
+                return ApiProblems.Write(ctx, ApiProblem.Unprocessable, issue.Message);
             // A preview has no public submission target.
             candidate.Id = "";
             candidate.PublishedRevision = "";
@@ -94,12 +96,15 @@ public static class FormDraftEndpoints
             var review = await CheckAsync(db, form, table, document, ct);
             if (review.Diagnostics.Count != 0) return InvalidReview(ctx, review);
             document = review.Document;
+            if (ctx.Request.Headers.TryGetValue("X-Form-Review", out var reviewed) &&
+                reviewed.ToString() != ActionRunner.Hash(review.Proposed.Json()))
+                return ApiProblems.Write(ctx, ApiProblem.PreconditionFailed, "The form contract changed. Reload and review it again.");
             document.ApplyTo(form);
             form.IsPublished = true;
             form.DraftJson = null;
             if (await SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
             await tx.CommitAsync(ct);
-            return Editor(ctx, form, review);
+            return Editor(ctx, form, review, await LastVersionAsync(db, form.Id, ct));
         });
 
         forms.MapPost("/{fpid}/unpublish", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -187,12 +192,15 @@ public static class FormDraftEndpoints
         form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
         if (!form.IsPublished) form.Title = document.Title.Trim();
         if (await SaveRevisionAsync(db, form, ctx, false, ct) is { } conflict) return conflict;
-        return Editor(ctx, form, review);
+        return Editor(ctx, form, review, await LastVersionAsync(db, form.Id, ct));
     }
+
+    private static async Task<int> LastVersionAsync(AppDbContext db, string id, CancellationToken ct) =>
+        await db.FormReleases.Where(r => r.FormId == id).MaxAsync(r => (int?)r.Version, ct) ?? 0;
 
     private static async Task RecordReleaseAsync(AppDbContext db, FormConfig form, HttpContext ctx, CancellationToken ct)
     {
-        var previous = await db.FormReleases.Where(r => r.FormId == form.Id).MaxAsync(r => (int?)r.Version, ct) ?? 0;
+        var previous = await LastVersionAsync(db, form.Id, ct);
         var publisher = AdminAuth.UserIdFor(ctx);
         var release = new FormRelease
         {
@@ -261,7 +269,7 @@ public static class FormDraftEndpoints
             extensions: new Dictionary<string, object?> { ["diagnostics"] = review.Diagnostics });
     }
 
-    private static IResult Editor(HttpContext ctx, FormConfig form, FormReview review, int status = 200)
+    private static IResult Editor(HttpContext ctx, FormConfig form, FormReview review, int latestVersion, int status = 200)
     {
         var live = FormContract.Read(form.ContractJson);
         SetHeaders(ctx, form);
@@ -273,6 +281,8 @@ public static class FormDraftEndpoints
             form.IsPublished,
             HasDraft = form.DraftJson is not null,
             form.PublishedRevision,
+            latestVersion,
+            ReviewHash = ActionRunner.Hash(review.Proposed.Json()),
             review.Document,
             review.Diagnostics,
             Comparison = new { Changes = review.Proposed.Changes(live), Previous = live, review.Proposed }

@@ -384,6 +384,14 @@ body:has(.sheet.open) .toasts {
 }
 
 @media (max-width: 40rem) {
+    body:has(.sheet-actions) .toasts {
+        bottom: 5.5rem;
+    }
+
+    body:has(.sheet.open, .modal-overlay.open) .toast:not(:last-child) {
+        display: none;
+    }
+
     .sheet-head,
     .sheet-body,
     .sheet-actions {

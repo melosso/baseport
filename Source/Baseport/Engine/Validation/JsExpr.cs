@@ -453,7 +453,7 @@ public static class JsExpr
         _ => o?.ToString() ?? ""
     };
 
-    private static bool AsBool(object o) => o switch
+    internal static bool AsBool(object o) => o switch
     {
         bool b => b,
         double d => d != 0,

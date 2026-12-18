@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Baseport;
 
@@ -37,6 +38,61 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
 
         internal static string LegacyId(string tableId) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(tableId)))[..12];
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record Settings(string? Label, string? HelpText, string? DefaultValue, bool Required, bool ReadOnly, string? ReferenceLabel);
+
+    private JsonElement FieldSettings { get; init; }
+
+    internal FormDiagnostic? ConfigureFields(TableDefinition table, bool apply = false, FormContract? contract = null)
+    {
+        if (FieldSettings.ValueKind == JsonValueKind.Undefined) return null;
+        if (FieldSettings.ValueKind != JsonValueKind.Object)
+            return new("settings.invalid", table.Id, "layout.fieldSettings", "Use named field settings.");
+
+        foreach (var item in FieldSettings.EnumerateObject())
+        {
+            FormDiagnostic Invalid(string message)
+            {
+                var row = contract?.Bindings.FirstOrDefault(b => b.TableId == table.Id && b.PublicName == item.Name &&
+                    b.Path.Contains(".items[", StringComparison.Ordinal));
+                return new("settings.invalid", row?.ComponentId ?? table.Id, "layout.fieldSettings." + item.Name,
+                    $"{item.Name}: {message}");
+            }
+            var field = table.Fields.Find(f => f.Name == item.Name);
+            if (field == null || !Renders(field)) return Invalid("Select a field in the layout.");
+            Settings? settings;
+            try { settings = item.Value.Deserialize<Settings>(JsonSerializerOptions.Web); }
+            catch (JsonException) { return Invalid("Check the field settings."); }
+            if (settings == null || settings.Label?.Length > 128 || settings.HelpText?.Length > 512 || settings.DefaultValue?.Length > 1024)
+                return Invalid("Check the label, help text and default length.");
+            var type = FieldTypes.Of(field);
+            if (settings.ReferenceLabel != null && type.Name != "reference")
+                return Invalid("Select a label only for a reference.");
+            if (settings.DefaultValue is { } value)
+            {
+                if (type.Name == "boolean" && value is not ("true" or "false"))
+                    return Invalid("Select true or false as the default.");
+                if (!Editable(field) || type.Secret || type.Shape != FieldShape.Scalar || type.Name is "file" or "reference" or "slug" ||
+                    field.Name == table.ScopeField || !string.IsNullOrEmpty(field.WriteRule) || Bindings[field.Name] != null)
+                    return Invalid("Use the table default for this field.");
+                var errors = FieldValidation.ValidateFieldValue(field, RecordEngine.CoerceText(field.DataType, value), (_, _) => false);
+                if (errors.Count != 0) return Invalid(errors[0]);
+            }
+            if (settings.Required && (!Editable(field) || Bindings[field.Name] != null))
+                return Invalid("Only an unconditional, editable input can be required.");
+            if ((field.IsRequired || settings.Required) && settings.ReadOnly && string.IsNullOrWhiteSpace(settings.DefaultValue ?? field.DefaultValue))
+                return Invalid("A required read-only field needs a default.");
+            if (!apply) continue;
+            // Only detached request fields are changed. The table and its other forms retain their own rules.
+            field.Label = settings.Label ?? field.Label;
+            field.HelpText = settings.HelpText ?? field.HelpText;
+            field.DefaultValue = settings.DefaultValue ?? field.DefaultValue;
+            field.IsRequired |= settings.Required;
+            field.IsReadOnly |= settings.ReadOnly;
+        }
+        return null;
     }
 
     internal bool RequiresSubmission => Children.Any(c => c.Id is not null);
@@ -91,7 +147,7 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                     break;
             }
         }
-        return new FormPlan(bindings.AsReadOnly(), children.AsReadOnly());
+        return new FormPlan(bindings.AsReadOnly(), children.AsReadOnly()) { FieldSettings = Property(layout, "fieldSettings") };
 
         void AddColumns(JsonElement row, string? condition)
         {

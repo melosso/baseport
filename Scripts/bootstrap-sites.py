@@ -2,7 +2,7 @@
 """Two minimal mock sites for testing Baseport embeds the way they actually get
 used: pasted onto someone else's domain, loaded cross-origin, spread across more
 than one page, behind the sidebar chrome a real customer or ops portal actually
-has. The embed is rethemed only through its --baserow-* properties. Standard
+has. The embed is rethemed only through its --baseport-* properties. Standard
 library only, reads form ids straight out of baseport.db (no admin login needed).
 
     customers.site.com  the sales-facing site: a "My orders" list that links out
@@ -281,12 +281,12 @@ h1::after {{
 
 .missing {{ margin: 0; color: var(--muted); }}
 
-.baserow-embed {{
-    --baserow-border: var(--ink) !important;
-    --baserow-muted: var(--muted) !important;
-    --baserow-accent: var(--accent) !important;
-    --baserow-accent-fg: var(--ink) !important;
-    --baserow-radius: 0 !important;
+.baseport-embed {{
+    --baseport-border: var(--ink) !important;
+    --baseport-muted: var(--muted) !important;
+    --baseport-accent: var(--accent) !important;
+    --baseport-accent-fg: var(--ink) !important;
+    --baseport-radius: 0 !important;
 }}
 
 @media (max-width: 800px) {{

@@ -164,7 +164,9 @@ $$"""
             if (targetId is null || string.IsNullOrWhiteSpace(q)) return Results.Ok(new { rows = Array.Empty<object>() });
 
             var contract = FormContract.Read(loaded.Form.ContractJson);
-            var label = contract?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path.EndsWith(".label", StringComparison.Ordinal));
+            var path = contract?.Bindings.FirstOrDefault(b => b.FieldId == field.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
+            var label = contract?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path == path + ".label");
+            if (contract != null && label == null) return Results.NotFound();
             return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted, loaded.Caller, label?.FieldId) });
         }).RequireRateLimiting(RateLimit.Schema);
 
@@ -684,6 +686,7 @@ $$"""
         if (methods.List) return [];
         if (FormPlan.Read(form.LayoutJson) is not { } plan)
             return [new("layout.invalid", form.Id, "layout.rows", "Check the layout and child table selections.")];
+        if (plan.ConfigureFields(table, contract: FormContract.Read(form.ContractJson)) is { } issue) return [issue];
         foreach (var child in plan.Children)
         {
             if (child.Condition is { } condition && !JsExpr.Validate(condition, plan.Bindings.Keys.ToArray()).Valid)
@@ -753,6 +756,7 @@ $$"""
                     && fields.Any(f => f.Name == name && FormPlan.Readable(f)));
             if (!Resolved("matchFields") || !Resolved("resultFields")) return null;
         }
+        if (!loaded.Methods.List && plan.ConfigureFields(table, apply: true) != null) return null;
         if (await FormAccess.ResolveAsync(db, ctx, authenticated) is not { } caller) return null;
         if (loaded.Policy != null)
         {

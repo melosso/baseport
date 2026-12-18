@@ -138,12 +138,28 @@ public static class FragmentEndpoints
             return Results.Text(html.ToString(), Fragment);
         });
 
-        app.MapGet("/api/_admin/fragments/forms", async (AppDbContext db, HttpContext ctx, string? kind, string? sort, string? order) =>
+        app.MapGet("/api/_admin/fragments/forms", async (AppDbContext db, HttpContext ctx, string? kind, string? sort, string? order, CancellationToken ct) =>
         {
-            var tables = await db.Tables.ToDictionaryAsync(t => t.Id);
-            var forms = await db.FormConfigs.ToListAsync();
+            var tables = await db.Tables.ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+            var query = db.FormConfigs.AsNoTracking();
             if (!string.IsNullOrWhiteSpace(kind))
-                forms = forms.Where(f => f.Kind == FormKinds.Normalize(kind)).ToList();
+            {
+                var selected = FormKinds.Normalize(kind);
+                query = query.Where(f => f.Kind == selected);
+            }
+            var entries = await query.Select(f => new
+            {
+                Form = f,
+                Latest = db.FormReleases.Where(r => r.FormId == f.Id).OrderByDescending(r => r.Version)
+                    .Select(r => new { r.Version, r.PublishedAt, r.AuthorId }).FirstOrDefault()
+            }).ToListAsync(ct);
+            var latest = entries.ToDictionary(e => e.Form.Id, e => e.Latest);
+            var authors = entries.Select(e => e.Form.DraftAuthorId ?? e.Latest?.AuthorId).OfType<string>().Distinct().ToArray();
+            var users = await db.UserAccounts.Where(u => authors.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+            var forms = entries.Select(e => e.Form);
+            string Status(FormConfig f) => f.IsPublished
+                ? f.DraftJson == null ? "Published" : "Unpublished changes"
+                : latest[f.Id] == null ? "Draft" : "Unpublished";
 
             IEnumerable<FormConfig> ordered;
             if (string.IsNullOrEmpty(sort))
@@ -156,8 +172,8 @@ public static class FragmentEndpoints
                 {
                     "title" => forms.OrderBy(f => f.Title, StringComparer.OrdinalIgnoreCase),
                     "kind" => forms.OrderBy(f => f.Kind, StringComparer.OrdinalIgnoreCase),
-                    "table" => forms.OrderBy(f => tables.GetValueOrDefault(f.TableId)?.Name ?? "", StringComparer.OrdinalIgnoreCase),
-                    "status" => forms.OrderBy(f => f.IsPublished),
+                    "table" => forms.OrderBy(f => tables.GetValueOrDefault(f.TableId) ?? "", StringComparer.OrdinalIgnoreCase),
+                    "status" => forms.OrderBy(Status),
                     _ => forms.OrderByDescending(f => f.CreatedAt),
                 };
                 if (string.Equals(order, "desc", StringComparison.OrdinalIgnoreCase)) ordered = ordered.Reverse();
@@ -167,15 +183,27 @@ public static class FragmentEndpoints
             var html = new StringBuilder();
             foreach (var f in ordered)
             {
-                var actions = string.Join(" ", FormActions.Parse(f.Actions).Select(Html.Tag));
+                var release = latest[f.Id];
+                var author = f.DraftAuthorId ?? release?.AuthorId;
+                var editor = author == null ? "Unknown" : users.GetValueOrDefault(author) ?? author;
+                var shown = f.IsPublished ? FormDocument.Published(f) : FormDocument.Current(f);
+                var actions = string.Join(" ", shown.Actions.Select(Html.Tag));
+                var audience = shown.Config.TryGetProperty("audience", out var value) && value.ToString() == "authenticated"
+                    ? "Sign-in required" : "Public";
+                var version = f.IsPublished && release != null
+                    ? $"<div class=\"muted\">v{release.Version} {Html.Text(release.PublishedAt?.ToLocalTime())}</div>" : "";
+                var embed = f.IsPublished
+                    ? $"<input class=\"input embed-input\" aria-label=\"Embed code\" type=\"text\" readonly data-embed-src=\"{Html.Text($"{origin}/embed.js?id={f.Id}")}\"{Html.Click("selectText", "$el")}>" : "";
 
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/forms/{f.Id}")}>")
-                    .Append(Html.RawCell($"<strong>{Html.Text(f.Title.Length > 0 ? f.Title : "Untitled form")}</strong>" +
-                                         (f.Description.Length > 0 ? $"<div class=\"muted\">{Html.Text(f.Description)}</div>" : "")))
-                    .Append(Html.RawCell(Html.Badge(f.Kind == FormKinds.List ? "List" : "Form") + " " + (f.Kind == FormKinds.List ? "" : actions)))
-                    .Append(Html.Cell(tables.GetValueOrDefault(f.TableId)?.Name ?? "-"))
-                    .Append(Html.RawCell(f.IsPublished ? Html.Badge("published") : Html.Badge("draft", "badge-required")))
-                    .Append(Html.RawCell($"<input class=\"input embed-input\" type=\"text\" readonly data-embed-src=\"{Html.Text($"{origin}/embed.js?id={f.Id}")}\"{Html.Click("selectText", "$el")}>"))
+                    .Append(Html.RawCell($"<strong>{Html.Text(shown.Title.Length > 0 ? shown.Title : "Untitled form")}</strong>" +
+                                         (shown.Description.Length > 0 ? $"<div class=\"muted\">{Html.Text(shown.Description)}</div>" : "")))
+                    .Append(Html.RawCell(Html.Badge(f.Kind == FormKinds.List ? "List" : "Form") + " " + actions))
+                    .Append(Html.Cell(tables.GetValueOrDefault(f.TableId) ?? "-"))
+                    .Append(Html.RawCell(Html.Badge(Status(f)) + version))
+                    .Append(Html.Cell(audience))
+                    .Append(Html.Cell(editor))
+                    .Append(Html.RawCell(embed))
                     .Append(Html.RawCell($"<div class=\"field-row-actions\"><button class=\"btn btn-ghost btn-sm\"{Html.Click("navigate", $"/forms/{f.Id}")}>Open</button></div>"))
                     .Append("</tr>");
             }
