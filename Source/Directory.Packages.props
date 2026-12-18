@@ -9,10 +9,10 @@
     <IdentityModelVersion>8.25.0</IdentityModelVersion>
   </PropertyGroup>
   <ItemGroup Label="App">
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.4.4" />
-    <PackageVersion Include="DiceBear.Core" Version="11.2.0" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.1" />
+    <PackageVersion Include="DiceBear.Core" Version="11.2.1" />
     <PackageVersion Include="DiceBear.Styles" Version="11.2.0" />
-    <PackageVersion Include="HtmlSanitizer" Version="11.0.88" />
+    <PackageVersion Include="HtmlSanitizer" Version="11.0.90" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="$(SerilogSinksVersion)" />
