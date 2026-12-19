@@ -110,7 +110,9 @@ public abstract class FormTestHost : IDisposable
         string? attachment = null,
         string? bucket = null,
         string? name = null,
-        string? quote = null)
+        string? quote = null,
+        string? approval = null,
+        string? run = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -141,6 +143,8 @@ public abstract class FormTestHost : IDisposable
         if (bucket != null) values["bucket"] = bucket;
         if (name != null) values["name"] = name;
         if (attachment != null) values["attachmentId"] = attachment;
+        if (approval != null) values["approvalId"] = approval;
+        if (run != null) values["runId"] = run;
 
         if (query != null) request.QueryString = new QueryString(query);
         if (method == "GET" && path == SubmitRoute) request.QueryString = new QueryString("?q=Example");

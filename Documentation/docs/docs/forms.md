@@ -103,6 +103,20 @@ The schema exposes `form.conditionInputs`, which maps each visibility expression
 
 On create the server discards answers to inactive questions. On edit it preserves stored values and rejects attempts to write an inactive question. When a required question becomes visible again, provide a fresh answer. A previously hidden answer cannot satisfy the new requirement.
 
+### Release approval
+
+Turn on **Release approval** under **Settings > Host** to have a second admin approve every form version. At least two admins must be enabled.
+
+1. Save the draft, select **Review** and then **Request approval**.
+2. Another admin opens the form, selects **Review** and approves or rejects the draft. The requester and the last editor of the draft cannot approve it.
+3. Publish the approved draft.
+
+An approval applies to one exact draft. Any edit, changed binding, changed workflow or changed destination cancels it. It also stops counting when the reviewer is disabled or no longer an admin. The API routes enforce the same policy, including the older create and update routes. **Withdraw** never needs approval.
+
+Every admin can change the policy. The audit log records each change.
+
+For API clients, `POST /{id}/approvals` requests a review. `POST /{id}/approvals/{approvalId}/approve`, `/reject` and `/withdraw` decide it, with an optional `reason`. All four require `If-Match`. `GET /{id}/approvals` lists the last 50 decisions. A publication without approval returns 409 with `"approvalRequired": true`.
+
 ### Release history
 
 Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed local submissions with receipts for that revision. Each new flat submission counts once. An identical retry of a complete submission reuses its receipt. Older flat submissions and remote calls have no local receipt. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.

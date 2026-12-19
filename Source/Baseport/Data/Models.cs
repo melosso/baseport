@@ -176,6 +176,31 @@ internal sealed class FormRelease
     public string? ContractJson { get; set; }
 }
 
+internal sealed class FormApproval
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string FormId { get; set; }
+    public required string EditRevision { get; set; }
+    public required string Digest { get; set; }
+    public string? AuthorId { get; set; }
+    public required string RequestedBy { get; set; }
+    public DateTime RequestedAt { get; set; }
+    public string Status { get; set; } = FormApprovalStatus.Requested;
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string Reason { get; set; } = "";
+}
+
+internal static class FormApprovalStatus
+{
+    internal const string Requested = "requested";
+    internal const string Approved = "approved";
+    internal const string Rejected = "rejected";
+    internal const string Withdrawn = "withdrawn";
+    internal const string Invalidated = "invalidated";
+    internal const string Published = "published";
+}
+
 internal sealed class SubmissionReceipt
 {
     public string Id { get; set; } = Ids.NewShortId(12);
@@ -289,6 +314,12 @@ public sealed class PendingActionRun
     public int Attempts { get; set; } = 0;
     public DateTime NextAttemptAt { get; set; }
     public string LastError { get; set; } = "";
+    public string? FormId { get; set; }
+    public string? PublishedRevision { get; set; }
+    public string? ReceiptId { get; set; }
+    public string? Decision { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -297,6 +328,7 @@ public static class ActionRunStatus
 {
     public const string Pending = "pending";
     public const string Uncertain = "uncertain";
+    public const string Closed = "closed";
     public const string Done = "done";
 
     public const string Failed = "failed";
@@ -605,6 +637,8 @@ public sealed class AppSettings
     public int AuthRefreshLifetimeDays { get; set; } = 30;
 
     public string AllowedOrigins { get; set; } = "";
+
+    public bool FormApprovalRequired { get; set; } = false;
 
     public bool OpenApiEnabled { get; set; } = true;
 

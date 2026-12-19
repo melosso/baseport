@@ -423,6 +423,7 @@ public static class AdminEndpoints
                 s.ApiTitle,
                 s.ApiDescription,
                 s.AllowedOrigins,
+                s.FormApprovalRequired,
                 s.OpenApiEnabled,
                 s.PublicAuthEnabled,
                 s.PublicRegistrationEnabled,
@@ -457,7 +458,7 @@ public static class AdminEndpoints
             });
         });
 
-        app.MapPut("/api/_admin/settings", async (AppDbContext db, JsonObject body) =>
+        app.MapPut("/api/_admin/settings", async (AppDbContext db, HttpContext ctx, JsonObject body) =>
         {
             var s = await db.SettingsAsync();
             if (s == null) { s = new AppSettings(); db.AppSettings.Add(s); }
@@ -540,6 +541,14 @@ public static class AdminEndpoints
             if (body["openApiEnabled"] is JsonValue oav && oav.TryGetValue<bool>(out var openApiEnabled))
                 s.OpenApiEnabled = openApiEnabled;
 
+            if (body["formApprovalRequired"] is JsonValue far && far.TryGetValue<bool>(out var approval) && approval != s.FormApprovalRequired)
+            {
+                if (approval && await db.UserAccounts.CountAsync(u => u.Role == AccountRoles.Admin && !u.IsDisabled) < 2)
+                    return Results.BadRequest(new { errors = new[] { "Release approval needs at least two enabled admins." } });
+                s.FormApprovalRequired = approval;
+                AuditLogMiddleware.Note(ctx, $"Release approval turned {(approval ? "on" : "off")}");
+            }
+
             if (body["publicAuthEnabled"] is JsonValue pav && pav.TryGetValue<bool>(out var publicAuthEnabled))
                 s.PublicAuthEnabled = publicAuthEnabled;
             if (body["publicRegistrationEnabled"] is JsonValue prv && prv.TryGetValue<bool>(out var registrationEnabled))
@@ -596,6 +605,7 @@ public static class AdminEndpoints
                 s.ApiTitle,
                 s.ApiDescription,
                 s.AllowedOrigins,
+                s.FormApprovalRequired,
                 s.OpenApiEnabled,
                 s.PublicAuthEnabled,
                 s.PublicRegistrationEnabled,

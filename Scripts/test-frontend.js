@@ -1586,7 +1586,7 @@ test('FormEditorHasDeleteAction', () => {
 test('OverviewSortControlsMatchTables', () => {
     for (const [area, script, columns] of [
         ['forms', 'forms.js', ['title', 'kind', 'table', 'status']],
-        ['actions', 'js/actions.js', ['name', 'table', 'trigger', 'status']]
+        ['actions', 'js/actions.js', ['name', 'table', 'trigger', 'status', 'problems']]
     ]) {
         const view = read(`admin/views/${area}.html`);
         const header = view.split(`id='${area}Head'`)[1].split('</tr>')[0];

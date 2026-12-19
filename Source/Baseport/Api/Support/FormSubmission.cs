@@ -17,6 +17,7 @@ internal static class FormSubmission
         if (contract != null)
             foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id && w.Trigger == ActionTriggers.OnCreate))
                 ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version, actorId);
+        if (db.SubmissionReceipts.Local.SingleOrDefault() is { } receipt) ActionEngine.Correlate(db, receipt);
         await db.SaveChangesAsync(ct);
     }
 
@@ -175,6 +176,7 @@ internal static class FormSubmission
             RowIdsJson = JsonSerializer.Serialize(rowIds)
         };
         db.SubmissionReceipts.Add(receipt);
+        ActionEngine.Correlate(db, receipt);
         if (amounts != null) await OrderPricing.AcceptAsync(db, receipt, amounts, ct);
         await db.SaveChangesAsync(ct);
         return new(receipt, null, bytes);

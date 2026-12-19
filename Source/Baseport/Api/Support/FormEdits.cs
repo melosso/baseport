@@ -282,6 +282,7 @@ internal static class FormEdits
                 ResultTag = after.Tag
             };
             db.SubmissionReceipts.Add(receipt);
+            ActionEngine.Correlate(db, receipt);
             if (prices != null) await OrderPricing.AcceptAsync(db, receipt, prices.Amounts, ct);
             await db.SaveChangesAsync(ct);
             ct.ThrowIfCancellationRequested();

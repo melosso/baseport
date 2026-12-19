@@ -24,6 +24,7 @@ public static class ActionRunner
         if (def is null || !def.IsEnabled || table is null || record is null)
         {
             run.Status = ActionRunStatus.Done;
+            run.LastError = "Skipped. The action is off, or the record no longer exists.";
         }
         else if (run.StepsHash is { } hash && hash != Hash(def.StepsJson))
         {
@@ -139,15 +140,15 @@ public static class ActionRunner
         {
             var json = body.ToJsonString();
             request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            var digest = Hash(json);
+            if (run.RequestHash is not null && run.RequestHash != digest)
+            {
+                run.Status = ActionRunStatus.Uncertain;
+                throw new InvalidOperationException("The request body changed after delivery was attempted.");
+            }
+            run.RequestHash = digest;
             if (step.TryGetProperty("supportsIdempotency", out var support) && support.ValueKind == JsonValueKind.True)
             {
-                var digest = Hash(json);
-                if (run.RequestHash is not null && run.RequestHash != digest)
-                {
-                    run.Status = ActionRunStatus.Uncertain;
-                    throw new InvalidOperationException("The request body changed after delivery was attempted.");
-                }
-                run.RequestHash = digest;
                 request.Headers.Remove("Idempotency-Key");
                 request.Headers.Add("Idempotency-Key", $"{run.Id}-{run.NextStep}");
             }

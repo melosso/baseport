@@ -96,7 +96,16 @@ public static class FragmentEndpoints
         {
             var query = from action in db.Actions
                         join table in db.Tables on action.TableId equals table.Id
-                        select new { action.Id, action.Name, TableName = table.Name, action.TriggerKind, action.IsEnabled };
+                        select new
+                        {
+                            action.Id,
+                            action.Name,
+                            TableName = table.Name,
+                            action.TriggerKind,
+                            action.IsEnabled,
+                            Problems = db.PendingActionRuns.Count(r => r.ActionDefId == action.Id &&
+                                (r.Status == ActionRunStatus.Failed || r.Status == ActionRunStatus.Uncertain))
+                        };
             var total = await query.CountAsync(ct);
             var size = Math.Clamp(pageSize ?? 25, 1, 100);
             var pages = Math.Max(1, (int)Math.Ceiling((double)total / size));
@@ -106,6 +115,7 @@ public static class FragmentEndpoints
                 "trigger" => query.OrderBy(a => a.TriggerKind),
                 "table" => query.OrderBy(a => EF.Functions.Collate(a.TableName, "NOCASE")),
                 "status" => query.OrderBy(a => a.IsEnabled),
+                "problems" => query.OrderBy(a => a.Problems),
                 _ => query.OrderBy(a => EF.Functions.Collate(a.Name, "NOCASE"))
             };
             query = ordered.ThenBy(a => a.Id);
@@ -127,6 +137,7 @@ public static class FragmentEndpoints
                     .Append(Html.Cell(action.TableName))
                     .Append(Html.Cell(trigger))
                     .Append(Html.RawCell(Status(action.IsEnabled ? "Enabled" : "Disabled", action.IsEnabled)))
+                    .Append(action.Problems > 0 ? Html.Cell(action.Problems, "r status-bad") : Html.Cell("-", "r muted"))
                     .Append(Open(path))
                     .Append("</tr>");
             }
@@ -146,6 +157,7 @@ public static class FragmentEndpoints
             var entries = await query.Select(f => new
             {
                 Form = f,
+                InReview = db.FormApprovals.Any(a => a.FormId == f.Id && a.EditRevision == f.EditRevision && a.Status == FormApprovalStatus.Requested),
                 Latest = db.FormReleases.Where(r => r.FormId == f.Id).OrderByDescending(r => r.Version)
                     .Select(r => new { r.Version, r.PublishedAt, r.AuthorId }).FirstOrDefault()
             }).ToListAsync(ct);
@@ -153,7 +165,8 @@ public static class FragmentEndpoints
             var authors = entries.Select(e => e.Form.DraftAuthorId ?? e.Latest?.AuthorId).OfType<string>().Distinct().ToArray();
             var users = await db.UserAccounts.Where(u => authors.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             var forms = entries.Select(e => e.Form);
-            string StatusOf(FormConfig f) => f.IsPublished
+            var inReview = entries.Where(e => e.InReview).Select(e => e.Form.Id).ToHashSet();
+            string StatusOf(FormConfig f) => inReview.Contains(f.Id) ? "In review" : f.IsPublished
                 ? f.DraftJson == null ? "Published" : "Unpublished changes"
                 : latest[f.Id] == null ? "Draft" : "Unpublished";
 

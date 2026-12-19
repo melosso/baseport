@@ -35,7 +35,7 @@ function deleteAction(id) {
     const a = actionsAll.find((x) => x.id === id);
     openModal({
         title: 'Delete action',
-        message: `Are you sure you want to delete the action "${a ? a.name : id}"? Its run history goes with it.`,
+        message: `Are you sure you want to delete the action "${a ? a.name : id}"? Queued runs will not execute.`,
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {
@@ -133,25 +133,91 @@ function onActionTableChange() {
     renderActionSteps(); // field pickers inside updateRecord steps depend on the table
 }
 
+const RUN_STATUS = {
+    done: ['Done', 'status-ok'],
+    pending: ['Pending', 'status-off'],
+    closed: ['Closed', 'status-off'],
+    failed: ['Failed', 'status-bad'],
+    uncertain: ['Uncertain', 'status-bad']
+};
+
 async function loadActionRuns(id) {
     const runs = await ui.send(`/api/_admin/actions/${id}/runs`, { failure: 'Could not load recent runs.' });
-    if (!runs) return;
+    if (!runs || id !== actionEditingId) return;
     const rows = document.getElementById('actionRunsRows');
     rows.innerHTML = runs
         .map((r) => {
-            const badgeClass =
-                r.status === 'done' ? 'badge-ok' : ['failed', 'uncertain'].includes(r.status) ? 'badge-danger' : '';
+            const [label, color] = RUN_STATUS[r.status] || [r.status, 'status-off'];
+            const detail =
+                r.status === 'pending' ? `Next attempt ${ui.when(r.nextAttemptAt)}. ${r.lastError}` : r.lastError;
             return `<tr>
-                <td>${escapeHtml(r.recordId)}</td>
+                <td class="muted">${escapeHtml(ui.when(r.createdAt))}</td>
+                <td class="mono-id">${escapeHtml(r.recordId)}</td>
                 <td>${escapeHtml(TRIGGER_LABELS[r.triggerKind] || r.triggerKind)}</td>
-                <td><span class="badge ${badgeClass}">${escapeHtml(r.status)}</span></td>
-                <td>${r.attempts}</td>
-                <td>${r.status === 'pending' ? escapeHtml(ui.when(r.nextAttemptAt)) : '-'}</td>
-                <td>${escapeHtml(r.lastError || '')}</td>
+                <td><span class="${color}">${escapeHtml(label)}</span></td>
+                <td class="r">${r.step} of ${r.steps}</td>
+                <td class="r">${r.attempts}</td>
+                <td>${escapeHtml(detail || '-')}</td>
+                <td class="actions"></td>
             </tr>`;
         })
         .join('');
+    runs.forEach((run, i) =>
+        rows.rows[i].cells[7].append(ui.button('Inspect', () => inspectRun(run), { variant: 'btn-outline btn-sm' }))
+    );
     document.getElementById('actionRunsEmpty').classList.toggle('hidden', runs.length > 0);
+}
+
+function inspectRun(run) {
+    const body = ui.el('div');
+    const [label] = RUN_STATUS[run.status] || [run.status];
+    const details = {
+        Status: `${label}, step ${run.step} of ${run.steps}`,
+        Detail: run.lastError,
+        Record: run.recordId,
+        Submission: run.receiptId,
+        Form: run.formId && `${run.formId}, release ${run.publishedRevision}`,
+        'Started by': run.actorId,
+        Queued: ui.when(run.createdAt),
+        Updated: ui.when(run.updatedAt),
+        Decision: run.decision && `${run.decision} by ${run.decidedBy}, ${ui.when(run.decidedAt)}`
+    };
+    for (const [name, value] of Object.entries(details)) if (value) formProperty(body, name, value);
+
+    const actions = ui.el('div', 'row');
+    if (run.status === 'uncertain') {
+        const received = ui.field('The receiver confirmed that nothing arrived', { type: 'checkbox' });
+        const retry = ui.button('Retry', () => decideRun(run, 'retry'), { variant: 'btn-outline' });
+        retry.disabled = true;
+        received.addEventListener('change', (e) => (retry.disabled = !e.target.checked));
+        body.append(received);
+        actions.append(
+            ui.button('Close run', () => decideRun(run, 'close'), { variant: 'btn-outline' }),
+            retry,
+            ui.button('Mark delivered', () => decideRun(run, 'delivered'))
+        );
+    } else if (run.status === 'failed')
+        actions.append(
+            ui.button('Close run', () => decideRun(run, 'close'), { variant: 'btn-outline' }),
+            ui.button('Retry', () => decideRun(run, 'retry'))
+        );
+    ui.sheet('Action run', body, actions, { trackChanges: false });
+}
+
+async function decideRun(run, decision) {
+    const success = {
+        retry: 'The run continues within a minute.',
+        delivered: 'Delivery recorded.',
+        close: 'Run closed.'
+    }[decision];
+    const result = await ui.send(`/api/_admin/actions/${actionEditingId}/runs/${run.id}/${decision}`, {
+        method: 'POST',
+        success,
+        failure: 'Could not update this run.'
+    });
+    if (!result) return;
+    ui.closeSheet();
+    await loadActionRuns(actionEditingId);
 }
 
 /* steps */

@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219144622_OrderRevisions";
+    public override string LastMigrationId => "20261219145741_DeliveryAndApproval";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -103,6 +103,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Currency")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("FormApprovalRequired")
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("LogRetentionSec")
                     .HasColumnType("INTEGER");
@@ -499,6 +502,55 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TableId");
 
                 b.ToTable("_fields");
+            });
+
+        modelBuilder.Entity("Baseport.FormApproval", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AuthorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("DecidedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DecidedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EditRevision")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("RequestedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RequestedBy")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FormId", "EditRevision");
+
+                b.ToTable("_form_approvals");
             });
 
         modelBuilder.Entity("Baseport.FormAttachment", b =>
@@ -916,6 +968,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<DateTime?>("DecidedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DecidedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Decision")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormId")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("LastError")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -926,6 +990,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("NextStep")
                     .IsConcurrencyToken()
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("PublishedRevision")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptId")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("RecordId")
                     .IsRequired()

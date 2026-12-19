@@ -98,10 +98,36 @@ public static class ActionEndpoints
 
         app.MapGet("/api/_admin/actions/{apid}/runs", async (AppDbContext db, string apid) =>
         {
-            var runs = await db.PendingActionRuns.Where(r => r.ActionDefId == apid)
-                .OrderByDescending(r => r.Id).Take(50).ToListAsync();
-            return Results.Ok(runs.Select(ApiDtos.ActionRunDto));
+            var runs = await db.PendingActionRuns.AsNoTracking().Where(r => r.ActionDefId == apid)
+                .OrderByDescending(r => r.Status == ActionRunStatus.Failed || r.Status == ActionRunStatus.Uncertain)
+                .ThenByDescending(r => r.CreatedAt).Take(50).ToListAsync();
+            var steps = ActionEngine.StepCount(await db.Actions.Where(a => a.Id == apid).Select(a => a.StepsJson).FirstOrDefaultAsync() ?? "[]");
+            return Results.Ok(runs.Select(r => ApiDtos.ActionRunDto(r, steps)));
         });
+
+        foreach (var decision in new[] { ActionEngine.Retry, ActionEngine.Delivered, ActionEngine.Close })
+            app.MapPost("/api/_admin/actions/{apid}/runs/{runId}/" + decision, async (AppDbContext db, HttpContext ctx, string apid, string runId, CancellationToken ct) =>
+            {
+                var run = await db.PendingActionRuns.FirstOrDefaultAsync(r => r.Id == runId && r.ActionDefId == apid, ct);
+                if (run == null) return Results.NotFound();
+                var (before, step, operatorId) = (run.Status, run.NextStep + 1, AdminAuth.UserIdFor(ctx));
+                if (await ActionEngine.DecideAsync(db, run, decision, operatorId, ct) is { } refusal)
+                    return Results.Conflict(new { errors = new[] { refusal } });
+                db.AuditLogs.Add(new AuditLog
+                {
+                    Id = Ids.NewShortId(12),
+                    CreatedAt = DateTime.UtcNow,
+                    UserId = operatorId ?? "",
+                    Method = ctx.Request.Method,
+                    Path = ctx.Request.Path.Value ?? "",
+                    Status = StatusCodes.Status200OK,
+                    ClientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    Message = $"Action run {run.Id}, step {step}, was {before}: {decision}."
+                });
+                try { await db.SaveChangesAsync(ct); }
+                catch (DbUpdateConcurrencyException) { return Results.Conflict(new { errors = new[] { "This run changed. Reload the runs." } }); }
+                return Results.Ok(new { run.Id, run.Status });
+            });
     }
 
     private static string Str(JsonObject o, string key, string fallback = "") =>

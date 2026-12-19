@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Baseport;
@@ -62,6 +63,59 @@ public static class ActionEngine
             UpdatedAt = DateTime.UtcNow
         });
     }
+
+    internal static void Correlate(AppDbContext db, SubmissionReceipt receipt)
+    {
+        foreach (var run in db.PendingActionRuns.Local)
+            (run.ReceiptId, run.FormId, run.PublishedRevision) = (receipt.Id, receipt.FormId, receipt.PublishedRevision);
+    }
+
+    internal static int StepCount(string stepsJson)
+    {
+        using var steps = JsonDocument.Parse(string.IsNullOrWhiteSpace(stepsJson) ? "[]" : stepsJson);
+        return steps.RootElement.GetArrayLength();
+    }
+
+    // Returns why the decision is refused. The caller saves the run and its audit entry together.
+    internal static async Task<string?> DecideAsync(AppDbContext db, PendingActionRun run, string decision, string? operatorId, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        if (run.Status is not (ActionRunStatus.Failed or ActionRunStatus.Uncertain)) return "Only a failed or uncertain run needs a decision.";
+        if (run.Status == ActionRunStatus.Uncertain && run.UpdatedAt > now - InFlight) return "This delivery may still be in progress. Try again in a minute.";
+        if (decision == Delivered && run.Status != ActionRunStatus.Uncertain) return "This run failed before its delivery was confirmed. Retry or close it.";
+
+        if (decision == Close) run.Status = ActionRunStatus.Closed;
+        else
+        {
+            var def = await db.Actions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == run.ActionDefId, ct);
+            var steps = def == null ? 0 : StepCount(def.StepsJson);
+            if (decision == Delivered)
+            {
+                run.NextStep++;
+                run.RequestHash = null;
+            }
+            if (decision == Delivered && run.NextStep >= steps) run.Status = ActionRunStatus.Done;
+            else
+            {
+                if (def is not { IsEnabled: true }) return "The action is off or deleted. Turn it on or close the run.";
+                if (run.StepsHash is { } hash && hash != ActionRunner.Hash(def.StepsJson)) return "The action changed after this run was queued. Close the run.";
+                if (!await db.Records.AnyAsync(r => r.Id == run.RecordId && r.TableId == run.TableId, ct)) return "The record no longer exists. Close the run.";
+                run.Status = ActionRunStatus.Pending;
+            }
+            run.Attempts = 0;
+            run.LastError = "";
+            run.NextAttemptAt = now;
+        }
+        (run.Decision, run.DecidedBy, run.DecidedAt, run.UpdatedAt) = (decision, operatorId, now, now);
+        return null;
+    }
+
+    internal const string Retry = "retry";
+    internal const string Delivered = "delivered";
+    internal const string Close = "close";
+
+    // Longer than the request timeout of one HTTP step.
+    private static readonly TimeSpan InFlight = TimeSpan.FromSeconds(60);
 
     public static async Task EnqueueTriggeredRunsAsync(AppDbContext db, IReadOnlyList<RecordEvent> events, CancellationToken ct = default)
     {

@@ -367,6 +367,102 @@ public class ActionEngineIntegrationTests : IDisposable
         Assert.Equal(2, (int?)JsonNode.Parse((await reopened.Records.SingleAsync(ct)).JsonData)!["Qty"]);
     }
 
+    private async Task<(PendingActionRun Run, HttpStub Http)> SeedLostDeliveryAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number" });
+        var action = new ActionDef
+        {
+            Id = Ids.NewShortId(12),
+            TableId = table.Id,
+            Name = "Confirm",
+            StepsJson = """
+                [{"type":"httpRequest","url":"https://93.184.216.34/first","bodyTemplate":{"qty":"Qty"}},
+                 {"type":"httpRequest","url":"https://93.184.216.34/second"}]
+                """
+        };
+        _db.Actions.Add(action);
+        await _db.SaveChangesAsync(ct);
+        ActionDefCache.Reload([action]);
+        _db.Records.Add(new Record { Id = Ids.NewShortId(12), TableId = table.Id, JsonData = """{"Qty":1}""" });
+        await _db.SaveChangesAsync(ct);
+        var run = await _db.PendingActionRuns.SingleAsync(ct);
+        var lost = true;
+        var http = new HttpStub(_ =>
+        {
+            if (!lost) return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            lost = false;
+            throw new HttpRequestException("Response lost");
+        });
+        await ActionRunner.RunAsync(_db, run, http, _log, ct);
+        Assert.Equal(ActionRunStatus.Uncertain, run.Status);
+        return (run, http);
+    }
+
+    [Theory]
+    [InlineData("delivered", "done", 1, 1)]
+    [InlineData("retry", "done", 2, 1)]
+    [InlineData("close", "closed", 1, 0)]
+    public async Task OperatorDecisionContinuesUncertainRun(string decision, string status, int first, int second)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (run, http) = await SeedLostDeliveryAsync();
+        Assert.NotNull(await ActionEngine.DecideAsync(_db, run, decision, "jane", ct));
+        run.UpdatedAt = DateTime.UtcNow.AddMinutes(-2);
+
+        Assert.Null(await ActionEngine.DecideAsync(_db, run, decision, "jane", ct));
+        await _db.SaveChangesAsync(ct);
+        await ActionRunner.RunAsync(_db, run, http, _log, ct);
+
+        Assert.Equal(status, run.Status);
+        Assert.Equal((decision, "jane"), (run.Decision, run.DecidedBy));
+        Assert.Equal(first, http.Requests.Count(r => r.RequestUri!.AbsolutePath == "/first"));
+        Assert.Equal(second, http.Requests.Count(r => r.RequestUri!.AbsolutePath == "/second"));
+        Assert.Single(await _db.Records.ToListAsync(ct));
+    }
+
+    [Fact]
+    public async Task RetryRefusesChangedContent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (run, http) = await SeedLostDeliveryAsync();
+        var record = await _db.Records.SingleAsync(ct);
+        record.JsonData = """{"Qty":2}""";
+        run.UpdatedAt = DateTime.UtcNow.AddMinutes(-2);
+
+        Assert.Null(await ActionEngine.DecideAsync(_db, run, "retry", "jane", ct));
+        await _db.SaveChangesAsync(ct);
+        await ActionRunner.RunAsync(_db, run, http, _log, ct);
+
+        Assert.Equal(ActionRunStatus.Uncertain, run.Status);
+        Assert.Single(http.Requests);
+    }
+
+    [Fact]
+    public async Task RetryRefusesChangedAction()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (run, _) = await SeedLostDeliveryAsync();
+        run.UpdatedAt = DateTime.UtcNow.AddMinutes(-2);
+        (await _db.Actions.SingleAsync(ct)).StepsJson = """[{"type":"httpRequest","url":"https://93.184.216.34/elsewhere"}]""";
+        await _db.SaveChangesAsync(ct);
+
+        Assert.Contains("changed", await ActionEngine.DecideAsync(_db, run, "retry", "jane", ct));
+        Assert.Equal(ActionRunStatus.Uncertain, run.Status);
+    }
+
+    [Theory]
+    [InlineData("pending")]
+    [InlineData("done")]
+    [InlineData("closed")]
+    public async Task DecisionRequiresStoppedRun(string status)
+    {
+        var run = new PendingActionRun { Status = status };
+
+        Assert.NotNull(await ActionEngine.DecideAsync(_db, run, "retry", "jane", TestContext.Current.CancellationToken));
+        Assert.Equal(status, run.Status);
+    }
+
     [Fact]
     public async Task HttpStepRetriesOnFailure()
     {

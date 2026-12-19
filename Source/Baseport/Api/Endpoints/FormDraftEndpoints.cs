@@ -37,7 +37,7 @@ public static class FormDraftEndpoints
             form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
             db.FormConfigs.Add(form);
             await db.SaveChangesAsync(ct);
-            return Editor(ctx, form, review, 0, StatusCodes.Status201Created);
+            return await EditorAsync(db, ctx, form, review, 0, ct, StatusCodes.Status201Created);
         });
 
         forms.MapGet("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -47,7 +47,7 @@ public static class FormDraftEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
             var document = FormDocument.Current(form);
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            return Editor(ctx, form, await CheckAsync(db, form, table, document, ct), await LastVersionAsync(db, form.Id, ct));
+            return await EditorAsync(db, ctx, form, await CheckAsync(db, form, table, document, ct), await LastVersionAsync(db, form.Id, ct), ct);
         });
 
         forms.MapPut("/{fpid}/draft", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, bool? rebind, CancellationToken ct) =>
@@ -104,7 +104,43 @@ public static class FormDraftEndpoints
             form.DraftJson = null;
             if (await SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
             await tx.CommitAsync(ct);
-            return Editor(ctx, form, review, await LastVersionAsync(db, form.Id, ct));
+            return await EditorAsync(db, ctx, form, review, await LastVersionAsync(db, form.Id, ct), ct);
+        });
+
+        forms.MapPost("/{fpid}/approvals", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var (form, review, problem) = await LoadForReviewAsync(db, ctx, fpid, ct);
+            if (problem != null) return problem;
+            if (review!.Diagnostics.Count != 0) return InvalidReview(ctx, review);
+            if (ctx.Request.Headers.TryGetValue("X-Form-Review", out var reviewed) && reviewed.ToString() != ActionRunner.Hash(review.Proposed.Json()))
+                return ApiProblems.Write(ctx, ApiProblem.PreconditionFailed, "The form contract changed. Reload and review it again.");
+            if (await FormApprovals.RequestAsync(db, ctx, form!, review, ct) is { } refusal) return refusal;
+            await tx.CommitAsync(ct);
+            return await EditorAsync(db, ctx, form!, review, await LastVersionAsync(db, fpid, ct), ct);
+        });
+
+        foreach (var (path, status) in new[]
+        {
+            ("approve", FormApprovalStatus.Approved), ("reject", FormApprovalStatus.Rejected), ("withdraw", FormApprovalStatus.Withdrawn)
+        })
+            forms.MapPost("/{fpid}/approvals/{approvalId}/" + path, async (AppDbContext db, HttpContext ctx, string fpid, string approvalId,
+                FormApprovals.Note? note, CancellationToken ct) =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
+                var (form, review, problem) = await LoadForReviewAsync(db, ctx, fpid, ct);
+                if (problem != null) return problem;
+                var refusal = await FormApprovals.DecideAsync(db, ctx, form!, review!, approvalId, status, note?.Reason, ct);
+                await tx.CommitAsync(ct);
+                return refusal ?? await EditorAsync(db, ctx, form!, review!, await LastVersionAsync(db, fpid, ct), ct);
+            });
+
+        forms.MapGet("/{fpid}/approvals", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            var rows = await db.FormApprovals.AsNoTracking().Where(a => a.FormId == fpid).OrderByDescending(a => a.RequestedAt).Take(50)
+                .Select(a => new { a.Id, a.Status, a.RequestedBy, a.RequestedAt, a.DecidedBy, a.DecidedAt, a.Reason }).ToListAsync(ct);
+            return Results.Ok(new { rows });
         });
 
         forms.MapPost("/{fpid}/unpublish", async (AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct) =>
@@ -180,6 +216,18 @@ public static class FormDraftEndpoints
         });
     }
 
+    private static async Task<(FormConfig? Form, FormReview? Review, IResult? Problem)> LoadForReviewAsync(
+        AppDbContext db, HttpContext ctx, string id, CancellationToken ct)
+    {
+        var form = await db.FormConfigs.FindAsync([id], ct);
+        if (form is null) return (null, null, Results.NotFound());
+        if (CheckRevision(ctx, form) is { } stale) return (null, null, stale);
+        var document = FormDocument.Current(form);
+        if (!document.IsWellFormed(form.Kind)) return (null, null, InvalidDocument(ctx));
+        var table = await db.Tables.Include(t => t.Fields).FirstAsync(t => t.Id == form.TableId, ct);
+        return (form, await CheckAsync(db, form, table, document, ct), null);
+    }
+
     private static Task<FormRelease?> ReleaseAsync(AppDbContext db, string formId, string releaseId, CancellationToken ct) =>
         db.FormReleases.AsNoTracking().SingleOrDefaultAsync(r => r.FormId == formId && r.Id == releaseId, ct);
 
@@ -192,7 +240,7 @@ public static class FormDraftEndpoints
         form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
         if (!form.IsPublished) form.Title = document.Title.Trim();
         if (await SaveRevisionAsync(db, form, ctx, false, ct) is { } conflict) return conflict;
-        return Editor(ctx, form, review, await LastVersionAsync(db, form.Id, ct));
+        return await EditorAsync(db, ctx, form, review, await LastVersionAsync(db, form.Id, ct), ct);
     }
 
     private static async Task<int> LastVersionAsync(AppDbContext db, string id, CancellationToken ct) =>
@@ -269,7 +317,8 @@ public static class FormDraftEndpoints
             extensions: new Dictionary<string, object?> { ["diagnostics"] = review.Diagnostics });
     }
 
-    private static IResult Editor(HttpContext ctx, FormConfig form, FormReview review, int latestVersion, int status = 200)
+    private static async Task<IResult> EditorAsync(AppDbContext db, HttpContext ctx, FormConfig form, FormReview review, int latestVersion,
+        CancellationToken ct, int status = 200)
     {
         var live = FormContract.Read(form.ContractJson);
         SetHeaders(ctx, form);
@@ -285,6 +334,7 @@ public static class FormDraftEndpoints
             ReviewHash = ActionRunner.Hash(review.Proposed.Json()),
             review.Document,
             review.Diagnostics,
+            Approval = await FormApprovals.ViewAsync(db, ctx, form, review, ct),
             Comparison = new { Changes = review.Proposed.Changes(live), Previous = live, review.Proposed }
         }, statusCode: status);
     }
@@ -310,6 +360,7 @@ public static class FormDraftEndpoints
     internal static async Task<IResult?> SaveRevisionAsync(
         AppDbContext db, FormConfig form, HttpContext ctx, bool publicationChanged, CancellationToken ct)
     {
+        if (await FormApprovals.CheckReleaseAsync(db, ctx, form, publicationChanged && form.IsPublished, ct) is { } refused) return refused;
         form.UpdatedAt = DateTime.UtcNow;
         form.EditRevision = Ids.NewShortId(12);
         if (publicationChanged) form.PublishedRevision = Ids.NewShortId(12);

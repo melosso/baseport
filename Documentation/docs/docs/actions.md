@@ -40,10 +40,23 @@ Each matching record event enqueues one run per enabled action. The scheduler pr
 | All steps succeed                      | `Done`                                                                              |
 | A step fails                           | Retried after 1, 2, 4 and 8 minutes; `Failed` after 5 attempts, with the last error |
 | Record or table deleted before the run | `Done`, no steps executed                                                           |
+| HTTP write with an unknown outcome     | `Uncertain`, waits for an operator                                                  |
 
-Steps run in order; a failing step stops the run, and a retry starts again from the first step. Steps that already ran before a failure are not rolled back.
+Steps run in order. A failing step stops the run, and a retry continues at that step. Completed steps are not rolled back.
 
-The action sheet lists the 50 most recent runs with status, attempts, next attempt and last error.
+An HTTP write without receiver deduplication becomes `Uncertain` when its response is lost or is not a success. Baseport does not send it again without a decision.
+
+## Review a stopped run
+
+The action list counts failed and uncertain runs under **Needs attention**. Open the action and select **Inspect** on a run to see its record, submission and form release.
+
+| Decision           | Available for         | Result                                                                                           |
+| ------------------ | --------------------- | ------------------------------------------------------------------------------------------------ |
+| **Retry**          | `Failed`, `Uncertain` | Continues at the stopped step. For an uncertain run, first confirm that the receiver got nothing |
+| **Mark delivered** | `Uncertain`           | Skips the delivered step and runs the remaining steps                                            |
+| **Close run**      | `Failed`, `Uncertain` | Stops the run permanently                                                                        |
+
+A decision never submits the form again. It is refused when the action changed after the run was queued. If the request body changed after the first attempt, the run stops again as `Uncertain`. Each decision is stored with the operator and added to the audit log.
 
 :::warning
 `onDelete` runs start after the record is deleted, so they complete without executing their steps.

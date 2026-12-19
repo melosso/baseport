@@ -75,6 +75,7 @@ async function loadSettings() {
         `${fmtSize(settingsData.uploadsUsedBytes || 0)} in use. Uploads past this limit are refused.`;
     ui.fillOptions(document.getElementById('settingsCurrency'), ui.currencyOptions(), settingsData.currency || 'EUR');
     ui.fillOptions(document.getElementById('settingsTimeZone'), ui.timeZoneOptions(), settingsData.timeZone || 'UTC');
+    document.getElementById('settingsFormApproval').checked = settingsData.formApprovalRequired === true;
     ui.timeZone(settingsData.timeZone || 'UTC');
     renderSites();
     document.getElementById('settingsBackupRetention').value = settingsData.backupRetention ?? 5;
@@ -166,7 +167,8 @@ async function submitSettings(btn) {
             currency: document.getElementById('settingsCurrency').value.trim().toUpperCase(),
             timeZone: document.getElementById('settingsTimeZone').value,
             backupRetention: Number(document.getElementById('settingsBackupRetention').value) || 5,
-            uploadsMaxMegabytes: Number(document.getElementById('settingsUploadsMax').value) || 10240
+            uploadsMaxMegabytes: Number(document.getElementById('settingsUploadsMax').value) || 10240,
+            formApprovalRequired: document.getElementById('settingsFormApproval').checked
         };
         const res = await fetch('/api/_admin/settings', {
             method: 'PUT',

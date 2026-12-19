@@ -108,7 +108,7 @@ public static class ApiDtos
         a.UpdatedAt
     };
 
-    public static object ActionRunDto(PendingActionRun r) => new
+    public static object ActionRunDto(PendingActionRun r, int steps) => new
     {
         r.Id,
         r.RecordId,
@@ -118,6 +118,14 @@ public static class ApiDtos
         r.Attempts,
         r.NextAttemptAt,
         r.LastError,
+        Step = Math.Min(r.NextStep + 1, steps),
+        Steps = steps,
+        r.FormId,
+        r.PublishedRevision,
+        r.ReceiptId,
+        r.Decision,
+        r.DecidedBy,
+        r.DecidedAt,
         r.CreatedAt,
         r.UpdatedAt
     };

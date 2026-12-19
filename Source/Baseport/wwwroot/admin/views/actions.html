@@ -12,6 +12,7 @@
                         <th data-sort="table">Table</th>
                         <th data-sort="trigger">Trigger</th>
                         <th data-sort="status">Status</th>
+                        <th data-sort="problems" class="r">Needs attention</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -76,12 +77,14 @@
                 <table class="table">
                     <thead>
                         <tr>
+                            <th>Queued</th>
                             <th>Record</th>
                             <th>Trigger</th>
                             <th>Status</th>
-                            <th>Attempts</th>
-                            <th>Next attempt</th>
-                            <th>Last error</th>
+                            <th class="r">Step</th>
+                            <th class="r">Attempts</th>
+                            <th>Detail</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody id="actionRunsRows"></tbody>
