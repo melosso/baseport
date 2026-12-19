@@ -479,7 +479,7 @@ async function saveJob(key, patch, btn) {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}`, {
             method: 'PUT',
             body: patch,
-            failure: 'The job could not be saved.'
+            failure: 'The job couldn\'t be saved.'
         });
         if (!res) return;
         ui.toast('Job updated.', 'success');
@@ -497,10 +497,10 @@ async function runJobNow(key, name, btn) {
     await ui.busy(btn, async () => {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}/run`, {
             method: 'POST',
-            failure: 'The job could not be run.'
+            failure: 'The job couldn\'t be started.'
         });
         if (!res) return;
-        ui.toast('Job ran.', 'success');
+        ui.toast('Job finished.', 'success');
         loadJobs();
     });
 }
@@ -1012,14 +1012,19 @@ async function loadBuckets() {
         name.textContent = b.name;
         tr.append(name);
 
+        const visibility = document.createElement('td');
+        visibility.textContent = b.visibility === 'private' ? 'Private' : 'Public';
+        tr.append(visibility);
+
+        const isPrivate = b.visibility === 'private';
         const methods = document.createElement('td');
-        methods.className = 'muted mono';
-        methods.textContent = b.apiMethods.join(', ');
+        methods.className = isPrivate ? 'muted' : 'muted mono';
+        methods.textContent = isPrivate ? 'Forms only' : b.apiMethods.join(', ');
         tr.append(methods);
 
         const endUsers = document.createElement('td');
         endUsers.className = 'muted';
-        endUsers.textContent = b.allowJwt ? 'Allowed' : 'Refused';
+        endUsers.textContent = b.allowJwt && !isPrivate ? 'Allowed' : 'Refused';
         tr.append(endUsers);
 
         const enabledTd = document.createElement('td');
@@ -1027,7 +1032,7 @@ async function loadBuckets() {
         toggle
             .querySelector('input')
             .addEventListener('change', (ev) => saveBucket(b.id, { apiEnabled: ev.target.checked }));
-        enabledTd.append(toggle);
+        if (!isPrivate) enabledTd.append(toggle);
         tr.append(enabledTd);
 
         const actions = document.createElement('td');
@@ -1069,6 +1074,14 @@ function openBucketSheet(id) {
     name.ctrl.addEventListener('input', () => {
         name.ctrl.value = name.ctrl.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     });
+    const visibility = ui.field('Visibility', {
+        id: 'bucketVisibility',
+        type: 'select',
+        value: b ? b.visibility : '',
+        options: [...(b ? [] : [['', 'Choose']]), ['public', 'Public'], ['private', 'Private']],
+        help: b ? 'Set when the bucket was created.' : ''
+    });
+    visibility.ctrl.disabled = !!b;
     const description = ui.field('Description', {
         id: 'bucketDescription',
         type: 'textarea',
@@ -1102,14 +1115,32 @@ function openBucketSheet(id) {
         'A method turned off is removed from the documentation and refused by the API.'
     );
 
-    body.append(name, description, maxMegabytes, contentTypes, enabled, allowJwt, methods);
+    const note = ui.el('p', 'muted');
+    body.append(name, visibility, note, description, maxMegabytes, contentTypes, enabled, allowJwt, methods);
+    const showVisibility = () => {
+        const value = visibility.ctrl.value;
+        note.textContent =
+            value === 'private'
+                ? 'Only forms store files here. Each download needs permission.'
+                : value === 'public'
+                  ? 'Anyone with a file link can download it.'
+                  : 'Public files open from a link. Private files are stored by forms and need permission.';
+        name.querySelector('.field-help').textContent =
+            'Lowercase letters, digits and hyphens.' + (value === 'private' ? '' : ' Part of the URL.');
+        [description.querySelector('.field-help'), enabled, allowJwt, methods].forEach((row) =>
+            row.classList.toggle('hidden', value !== 'public')
+        );
+    };
+    visibility.ctrl.addEventListener('change', showVisibility);
+    showVisibility();
 
     const payload = () => ({
         name: name.ctrl.value.trim(),
         description: description.ctrl.value.trim(),
         maxMegabytes: Number(maxMegabytes.ctrl.value),
         contentTypes: contentTypes.ctrl.value.trim(),
-        apiEnabled: enabled.ctrl.checked,
+        visibility: visibility.ctrl.value,
+        apiEnabled: visibility.ctrl.value === 'public' && enabled.ctrl.checked,
         allowJwt: allowJwt.ctrl.checked,
         apiMethods: methods.selected()
     });
@@ -1122,7 +1153,10 @@ function openBucketSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete bucket',
-                        message: `Remove ${b.name}? Stored files stay on disk and remain reachable at their URLs.`,
+                        message:
+                            b.visibility === 'private'
+                                ? `Remove ${b.name}? A bucket that a form or a stored file uses cannot be deleted.`
+                                : `Remove ${b.name}? Stored files stay on disk and remain reachable at their URLs.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });

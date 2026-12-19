@@ -532,7 +532,15 @@ $$"""
 
         var settings = await db.SettingsAsync();
         return Results.Ok(ApiDtos.PublicFormSchema(form, table, visible, childTables,
-            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC", plan.ConditionInputs()));
+            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC", plan.ConditionInputs(), await FilePoliciesAsync(db, form, ct)));
+    }
+
+    private static async Task<Dictionary<string, FilePolicy>> FilePoliciesAsync(AppDbContext db, FormConfig form, CancellationToken ct)
+    {
+        var policies = new Dictionary<string, FilePolicy>();
+        foreach (var binding in FormContract.Read(form.ContractJson)?.Bindings.Where(b => b.Storage != null) ?? [])
+            if (await FormFiles.PolicyAsync(db, binding.Storage!, ct) is { } policy) policies[binding.FieldId] = policy;
+        return policies;
     }
 
     internal static IResult RevisionConflict(HttpContext ctx) =>
@@ -552,15 +560,18 @@ $$"""
         // SQLite's immediate transaction serializes the receipt check and the insert across connections.
         db.ChangeTracker.Clear();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var installed = new List<FormAttachment>();
         try
         {
             if (await LoadAsync(db, fpid, ctx) is not { } current || current.Caller != initial.Caller) return Results.NotFound();
             if (current.Form.PublishedRevision != request.Revision || current.Form.PublishedRevision != initial.Form.PublishedRevision)
                 return RevisionConflict(ctx);
             if (current.Table.IsProxy || !current.Methods.Submit) return Results.NotFound();
-            var result = await FormSubmission.SaveAsync(db, ctx, current, request, ct);
+            var result = await FormSubmission.SaveAsync(db, ctx, current, request, installed, ct);
             if (result.Error is not null) return result.Error;
             ct.ThrowIfCancellationRequested();
+            // An interrupted commit may still have succeeded, so from here only the sweep removes objects.
+            installed.Clear();
             await tx.CommitAsync(ct);
             FileStore.AddedPrivate(result.AddedBytes);
             var receipt = result.Receipt!;
@@ -570,6 +581,7 @@ $$"""
         {
             // Explicit rollback also discards realtime events held by RecordChangeInterceptor.
             if (db.Database.CurrentTransaction is not null) await tx.RollbackAsync(CancellationToken.None);
+            FormFiles.Discard(installed);
         }
     }
 
@@ -592,7 +604,14 @@ $$"""
     {
         ctx.Response.Headers.CacheControl = "no-store";
         var file = await db.FormAttachments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attachmentId, ct);
-        return file is null ? Results.NotFound() : Results.File(file.Content, "application/octet-stream", file.Name);
+        if (file is null) return Results.NotFound();
+        AuditLogMiddleware.Note(ctx, $"Attachment {attachmentId} downloaded");
+        if (file.ObjectKey is null) return Results.File(file.Content, "application/octet-stream", file.Name);
+        var path = FileStore.PrivatePath(file.BucketId!, file.ObjectKey);
+        if (File.Exists(path)) return Results.File(path, "application/octet-stream", file.Name);
+        Serilog.Log.Error("Attachment {AttachmentId} has no stored object", attachmentId);
+        AuditLogMiddleware.Note(ctx, $"Attachment {attachmentId} is missing from storage");
+        return Results.NotFound();
     }
 
     private static async Task<QueryEngine.ListPage> ReadPageAsync(AppDbContext db, TableDefinition table,

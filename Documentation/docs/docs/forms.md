@@ -214,7 +214,9 @@ Send JSON or multipart with one text part named `document` containing the same J
 - A child validation failure returns 422 with `componentId`, zero-based `rowIndex`, `invalid` and `errors`. Correct the inputs and resubmit. Failed submissions leave no records, files or pending actions.
 - A changed request using a committed key returns 409. A stale published revision also returns 409. Reload the schema and review answers before starting a new submission.
 
-The database stores attachments privately until their record is deleted. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
+A published form with a file field uses this endpoint; `POST /form` answers 409 for it. Forms published before private storage existed keep their earlier behavior until the next publication.
+
+Attachments are private and are kept until their record is deleted. They are stored in the database or in a private bucket, see [Form files](/docs/files#form-files). The schema gives `accept` and `maxBytes` per file field. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
 
 The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form` unless the schema specifies `form.requiresSubmission` for private files. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
 

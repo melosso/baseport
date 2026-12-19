@@ -29,6 +29,7 @@ public abstract class FormTestHost : IDisposable
     protected const string ListRoute = "/api/forms/{fpid}/list";
     protected const string ChildRoute = "/api/forms/{fpid}/child/{childTable}";
     protected const string ReferenceRoute = "/api/forms/{fpid}/reference/{fieldName}";
+    protected const string AttachmentRoute = "/api/forms/{fpid}/attachments/{attachmentId}";
     protected const string HostedRoute = "/f/{fpid}";
 
     protected static readonly IReadOnlyList<RouteEndpoint> Routes = ApiContractTests.Endpoints();
@@ -57,7 +58,7 @@ public abstract class FormTestHost : IDisposable
         db.SaveChanges();
     }
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         Connection.Dispose();
         GC.SuppressFinalize(this);
@@ -102,7 +103,11 @@ public abstract class FormTestHost : IDisposable
         string? retry = null,
         string? child = null,
         string? proof = null,
-        string? review = null)
+        string? review = null,
+        HttpContent? content = null,
+        string? attachment = null,
+        string? bucket = null,
+        string? name = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -129,6 +134,10 @@ public abstract class FormTestHost : IDisposable
         if (record != null) values["recordId"] = record;
         if (child != null) values["childTable"] = child;
         if (release != null) values["releaseId"] = release;
+        if (HasParameter("id")) values["id"] = id;
+        if (bucket != null) values["bucket"] = bucket;
+        if (name != null) values["name"] = name;
+        if (attachment != null) values["attachmentId"] = attachment;
 
         if (query != null) request.QueryString = new QueryString(query);
         if (method == "GET" && path == SubmitRoute) request.QueryString = new QueryString("?q=Example");
@@ -155,15 +164,22 @@ public abstract class FormTestHost : IDisposable
             request.Body = input;
         }
 
+        if (content != null)
+        {
+            request.ContentType = content.Headers.ContentType!.ToString();
+            request.Body = await content.ReadAsStreamAsync(Ct);
+            request.ContentLength = request.Body.Length;
+        }
+
         using var output = new MemoryStream();
         ctx.Response.Body = output;
         await route.RequestDelegate!(ctx);
 
         var isHtml = path == HostedRoute || path.StartsWith("/api/_admin/fragments/", StringComparison.Ordinal);
-        JsonNode? content = output.Length == 0 ? null
-            : isHtml ? JsonValue.Create(Encoding.UTF8.GetString(output.ToArray()))
+        JsonNode? reply = output.Length == 0 ? null
+            : isHtml || ctx.Response.ContentType == "application/octet-stream" ? JsonValue.Create(Encoding.UTF8.GetString(output.ToArray()))
             : JsonNode.Parse(output.ToArray());
-        return new Response(ctx.Response.StatusCode, content, ctx.Response.Headers.ETag.ToString(),
+        return new Response(ctx.Response.StatusCode, reply, ctx.Response.Headers.ETag.ToString(),
             ctx.Response.Headers.Allow.ToString(), ctx.Items[AdminAuth.ResolvedKey] as string);
     }
 

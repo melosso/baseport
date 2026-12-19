@@ -734,7 +734,7 @@ public static class AdminEndpoints
             var query = await db.SavedQueries.FirstOrDefaultAsync(q => q.Id == pid);
             if (query == null) return Results.NotFound();
             if (query.Schedule.Length == 0)
-                return Results.BadRequest(new { errors = new[] { "This query has no schedule. Give it a cron expression first." } });
+                return Results.BadRequest(new { errors = new[] { "Failed to run schedule. Is it configured properly?" } });
 
             await ScheduledQueries.RunAsync(db, query, http, DateTime.UtcNow, CancellationToken.None);
             await db.SaveChangesAsync();

@@ -82,10 +82,11 @@ A backup covers the whole working directory:
 | `baseport.db`      | Schema, records, accounts, settings                                   |
 | `baseport.key`     | ES256 token signing key. Without it every issued token is invalid     |
 | `keys/`            | Encryption keys for secrets, proxy tokens and provider client secrets |
-| `uploads/`         | Uploaded files, not stored in the database                            |
+| `uploads/public/`  | Files served at `/uploads`                                            |
+| `uploads/private/` | Form files in private buckets, never served statically                |
 | `appsettings.json` | Local configuration                                                   |
 
-The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** triggers one on demand and sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with the database checksum. `appsettings.json` and `.env` are not included.
+The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** triggers one on demand and sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with a checksum per file. `appsettings.json` and `.env` are not included.
 
 Each snapshot passes `PRAGMA integrity_check` before it is archived. A failed check keeps the older archives and fails the job. Retention prunes only after a good archive exists, and one backup runs at a time.
 
@@ -110,7 +111,7 @@ litestream replicate                                   # runs beside the service
 litestream restore -o /opt/baseport/baseport.db /opt/baseport/baseport.db
 ```
 
-Litestream replicates the database only. Uploads, `keys/` and `baseport.key` still come from the archives: restore the newest archive first, then the Litestream copy of `baseport.db` over it, with Baseport stopped. Baseport issues no checkpoints of its own, which Litestream requires. On SELinux hosts, a containerised Litestream needs its volumes mounted with `:z`.
+Litestream replicates the database only. Uploads, `keys/` and `baseport.key` still come from the archives: restore the newest archive first, then the Litestream copy of `baseport.db` over it, with Baseport stopped. Private form files uploaded after that archive are missing and answer `404`. Baseport issues no checkpoints of its own, which Litestream requires. On SELinux hosts, a containerised Litestream needs its volumes mounted with `:z`.
 
 ### Restore
 
@@ -120,11 +121,11 @@ baseport restore backups/baseport-20261001030000000-AbCd.zip
 
 The wrapper stops the service, runs the restore and starts the service again. The binary refuses while a Baseport process holds the database, and refuses an archive that:
 
-- fails its checksum or `PRAGMA integrity_check`;
+- fails a checksum or `PRAGMA integrity_check`;
 - holds a file its manifest does not list, a path outside the data directory, or a file larger than listed;
 - carries a migration this version does not know (update Baseport first).
 
-The current `baseport.db`, `uploads/`, `keys/` and `baseport.key` move to `restore-previous-<time>/` beside them; nothing is deleted. `--yes` skips the confirmation. A `.db` snapshot from an older release restores the database only. Pending migrations run on the next start.
+The current `baseport.db`, `uploads/`, `keys/` and `baseport.key` move to `restore-previous-<time>/` beside them; nothing is deleted. `--yes` skips the confirmation. A `.db` snapshot from an older release restores the database only. After that, turn off the `private-files` job if you may return to the newer database: the job deletes private files the current database does not refer to. Pending migrations run on the next start.
 
 ### Integrity
 
@@ -175,14 +176,15 @@ A histogram or counter appears after its first measurement.
 
 The scheduler runs maintenance jobs; schedules and switches are under **Settings**.
 
-| Key                 | Default       | Action                                                                          |
-| ------------------- | ------------- | ------------------------------------------------------------------------------- |
-| `backup`            | 03:00 daily   | Archive the database, uploads and keys into `backups/`, keep five               |
-| `heartbeat`         | every 5 min   | Record scheduler liveness                                                       |
-| `logs-cleanup`      | 04:00 daily   | Prune audit rows past the log retention setting                                 |
-| `session-cleanup`   | hourly        | Remove expired sessions, sign-in codes and lockouts                             |
-| `anonymous-cleanup` | 04:15 daily   | Delete abandoned anonymous accounts, see [Authentication](/docs/authentication) |
-| `query-optimizer`   | 05:00 Sundays | `PRAGMA optimize`                                                               |
+| Key                 | Default       | Action                                                                            |
+| ------------------- | ------------- | --------------------------------------------------------------------------------- |
+| `backup`            | 03:00 daily   | Archive the database, uploads and keys into `backups/`, keep five                 |
+| `heartbeat`         | every 5 min   | Record scheduler liveness                                                         |
+| `logs-cleanup`      | 04:00 daily   | Prune audit rows past the log retention setting                                   |
+| `session-cleanup`   | hourly        | Remove expired sessions, sign-in codes and lockouts                               |
+| `anonymous-cleanup` | 04:15 daily   | Delete abandoned anonymous accounts, see [Authentication](/docs/authentication)   |
+| `private-files`     | hourly        | Delete private form files nothing refers to, see [Files and uploads](/docs/files) |
+| `query-optimizer`   | 05:00 Sundays | `PRAGMA optimize`                                                                 |
 
 | `search-index` | 05:30 Sundays | Optimize the full text index, rebuild on drift |
 | `file-deletions` | **off** | Delete uploads no record refers to, see [Files and uploads](/docs/files) |

@@ -139,11 +139,21 @@ public static class ApiDtos
         TableName = table?.Name
     };
 
+    // A bucket id is the operator's business. Visitors get the accepted types and the size limit.
+    private static string PublicLayout(string layoutJson)
+    {
+        if (!layoutJson.Contains("\"bucket\"", StringComparison.Ordinal) ||
+            JsonNode.Parse(layoutJson) is not JsonObject layout || layout["fieldSettings"] is not JsonObject settings) return layoutJson;
+        foreach (var (_, field) in settings) (field as JsonObject)?.Remove("bucket");
+        return layout.ToJsonString();
+    }
+
     public static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields, IEnumerable<object>? childTables = null, string currency = "EUR", string timeZone = "UTC") =>
         PublicFormSchema(form, table, visibleFields, childTables, currency, timeZone, FormPlan.Read(form.LayoutJson)?.ConditionInputs());
 
     internal static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields,
-        IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs)
+        IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs,
+        IReadOnlyDictionary<string, FilePolicy>? files = null)
     => new
     {
 
@@ -159,7 +169,7 @@ public static class ApiDtos
             form.IsReadOnly,
             form.Title,
             form.Description,
-            form.LayoutJson,
+            LayoutJson = PublicLayout(form.LayoutJson),
             ConfigJson = RecordPolicy.PublicConfig(form),
             ConditionInputs = conditionInputs,
             RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields)
@@ -184,7 +194,9 @@ public static class ApiDtos
                 f.Max,
                 f.Scale,
                 f.IsRequired,
-                f.IsReadOnly
+                f.IsReadOnly,
+                Accept = files?.GetValueOrDefault(f.Id)?.Extensions,
+                files?.GetValueOrDefault(f.Id)?.MaxBytes
             }),
             MaxChildOperations = RecordTransactions.MaxOperations - 1,
             ChildTables = childTables ?? Enumerable.Empty<object>()

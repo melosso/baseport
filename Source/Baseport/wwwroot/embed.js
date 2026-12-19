@@ -118,6 +118,8 @@
                 margin: 0 0 .375rem;
                 color: inherit;
             }
+            .baseport-embed input[type='file'] { display: block; width: 100%; margin-top: .375rem; font: inherit; }
+            .baseport-embed .baseport-file-remove { display: block; margin-top: .5rem; }
             .baseport-embed input[type='text'],
             .baseport-embed input[type='number'],
             .baseport-embed input[type='date'],
@@ -1627,9 +1629,13 @@
             label.innerText = fieldLabel(field) + (download ? ' (replace file)' : field.isRequired ? ' *' : '');
             const input = createFieldInput(field);
 
-            const help = field.helpText ? document.createElement('small') : null;
+            const limits = field.accept?.length
+                ? `${field.accept.map((e) => e.slice(1).toUpperCase()).join(', ')}, up to ${Math.floor(field.maxBytes / 1048576)} MB.`
+                : '';
+            const helpText = [field.helpText, limits].filter(Boolean).join(' ');
+            const help = helpText ? document.createElement('small') : null;
             if (help) {
-                help.innerText = field.helpText;
+                help.innerText = helpText;
                 help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
                 input.setAttribute('aria-describedby', help.id);
             }
@@ -1645,6 +1651,27 @@
             }
             if (download) parent.appendChild(download);
             if (help) parent.appendChild(help);
+            if (input.type === 'file' && !preview) {
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'baseport-btn baseport-file-remove';
+                remove.textContent = 'Remove file';
+                remove.hidden = true;
+                remove.addEventListener('click', () => {
+                    input.value = '';
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                    input.focus();
+                });
+                formEl.addEventListener('reset', () => (remove.hidden = true));
+                input.addEventListener('change', () => {
+                    const file = input.files[0];
+                    remove.hidden = !file;
+                    input.setCustomValidity(
+                        file && field.maxBytes && file.size > field.maxBytes ? 'Choose a smaller file.' : ''
+                    );
+                });
+                parent.appendChild(remove);
+            }
         }
 
         function parseOptions(field) {
@@ -1731,6 +1758,7 @@
                 el = document.createElement('input');
                 el.type = 'file';
                 el.disabled = !!preview;
+                if (field.accept?.length) el.accept = field.accept.join(',');
             } else if (type === 'reference' || type === 'relation') {
                 return createReferenceCombobox(field);
             } else if (type === 'calculated' || type === 'formula') {

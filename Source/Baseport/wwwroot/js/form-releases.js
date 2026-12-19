@@ -131,7 +131,9 @@ function contractDetails(body, contract, doc) {
             settings?.readOnly && 'Read only',
             settings?.required && 'Required',
             settings?.defaultValue && 'Default ' + settings.defaultValue,
-            settings?.referenceLabel && 'Reference label ' + settings.referenceLabel
+            settings?.referenceLabel && 'Reference label ' + settings.referenceLabel,
+            settings?.bucket &&
+                'Files in bucket ' + (fileBuckets.find((b) => b.id === settings.bucket)?.name || settings.bucket)
         ].filter(Boolean);
         if (changes.length) formProperty(body, name, changes.join(' · '));
     }
@@ -265,7 +267,9 @@ async function reviewForm() {
     const publish = ui.button('Publish', () =>
         releaseChange(session, '/publish', 'Form published.', 'POST', undefined, { 'X-Form-Review': editor.reviewHash })
     );
-    if (comparison.changes.some((c) => c === 'permissions' || c === 'actions' || c === 'fields')) {
+    if (
+        comparison.changes.some((c) => c === 'permissions' || c === 'actions' || c === 'fields' || c === 'file storage')
+    ) {
         const consent = ui.field('Allow this audience to use the fields and actions shown', { type: 'checkbox' });
         publish.disabled = true;
         consent.addEventListener('change', (e) => {

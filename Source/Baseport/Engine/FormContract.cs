@@ -13,7 +13,7 @@ internal sealed record FormContract(
     IReadOnlyList<FormContract.Workflow> Workflows, string Permissions)
 {
     internal sealed record Binding(string TableId, string FieldId, string PublicName, string DataType, string ComponentId,
-        string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion)
+        string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion, string? Storage = null)
     {
         internal static Binding From(FieldDefinition field, string component, string path)
         {
@@ -48,12 +48,16 @@ internal sealed record FormContract(
 
     internal IEnumerable<string> Changes(FormContract? previous)
     {
-        if (previous == null || !Bindings.SequenceEqual(previous.Bindings)) yield return "fields";
+        if (previous == null || !Bindings.Select(b => b with { Storage = null }).SequenceEqual(previous.Bindings.Select(b => b with { Storage = null }))) yield return "fields";
+        if (!Stored(this).SequenceEqual(Stored(previous))) yield return "file storage";
         if (previous == null || Audience != previous.Audience || IsReadOnly != previous.IsReadOnly || Permissions != previous.Permissions)
             yield return "permissions";
         if (previous == null || !Destinations.SequenceEqual(previous.Destinations)) yield return "destinations";
         if (previous == null || Operations != previous.Operations || !Workflows.SequenceEqual(previous.Workflows)) yield return "actions";
     }
+
+    private static IEnumerable<(string, string?)> Stored(FormContract? contract) =>
+        contract?.Bindings.Where(b => b.Storage != null).Select(b => (b.FieldId, b.Storage)).Distinct().Order() ?? Enumerable.Empty<(string, string?)>();
 
     internal async Task<bool> IsCurrentAsync(AppDbContext db, TableDefinition root, CancellationToken ct)
     {
@@ -68,13 +72,15 @@ internal sealed record FormContract(
             foreach (var binding in Bindings.Where(b => b.TableId == table.Id))
             {
                 var field = table.Fields.Find(f => f.Id == binding.FieldId);
-                if (field == null || binding != Binding.From(field, binding.ComponentId, binding.Path)) return false;
+                if (field == null || binding with { Storage = null } != Binding.From(field, binding.ComponentId, binding.Path)) return false;
                 if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
                 if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
             }
             if ((Operations.Submit || table.Id != root.Id) && destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
                 !Bindings.Any(b => b.FieldId == f.Id && (b.Path == "config.ownerField" || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
         }
+        foreach (var storage in Bindings.Where(b => b.Storage is not (null or FormFiles.Database)).Select(b => b.Storage!).Distinct())
+            if (await FormFiles.PolicyAsync(db, storage, ct) == null) return false;
         return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, Operations.Update, ct));
     }
 

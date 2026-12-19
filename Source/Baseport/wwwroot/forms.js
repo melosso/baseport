@@ -5,6 +5,7 @@ let formKind = 'form';
 let formActions = ['submit'];
 let formConfigDraft = {};
 let formTableFields = [];
+let fileBuckets = [];
 let formTableIsProxy = false;
 let layout = {
     rows: []
@@ -100,6 +101,12 @@ async function editForm(id) {
     const editor = await ui.handle(response, { failure: 'Failed to load the draft.' });
     if (session !== formSession) return;
     if (!editor?.id) return navigate('/forms', { replace: true });
+    const hasFiles = currentTables.find((t) => t.id === editor.tableId)?.fields?.some((f) => f.dataType === 'file');
+    if (hasFiles) {
+        const buckets = await ui.send('/api/_admin/buckets', { method: 'GET', failure: 'Could not load the buckets.' });
+        if (session !== formSession) return;
+        fileBuckets = (buckets || []).filter((b) => b.visibility === 'private');
+    }
     showDraft(editor, response.headers.get('ETag'));
 }
 
@@ -1266,6 +1273,17 @@ function designFields() {
     });
 }
 
+function fileStorageHelp(id) {
+    const bucket = fileBuckets.find((b) => b.id === id);
+    if (bucket) return `${fileTypes(bucket.accept)}, up to ${bucket.maxMegabytes} MB. Applies to new uploads.`;
+    if (id) return 'This bucket no longer exists. Choose another one.';
+    return fileBuckets.length ? 'Applies to new uploads.' : 'Create a private bucket in Settings to use it here.';
+}
+
+function fileTypes(accept) {
+    return accept?.length ? accept.map((e) => e.slice(1).toUpperCase()).join(', ') : 'No file types';
+}
+
 function selectedField() {
     const selected = formSession?.selection;
     if (!selected) return;
@@ -1691,7 +1709,7 @@ function fieldProperties(name, column, row, open = true) {
     body.append(label, help);
     if (!designing) body.append(location);
     const controlled = field.isReadOnly || COMPUTED_TYPES.includes(field.dataType);
-    let required, readOnly, initial, reference;
+    let required, readOnly, initial, reference, bucket;
     if (controlled)
         body.append(ui.el('p', 'muted', { textContent: 'The table controls this value. Visitors cannot change it.' }));
     else {
@@ -1707,6 +1725,23 @@ function fieldProperties(name, column, row, open = true) {
                 help: target?.name
             });
             body.append(reference);
+        } else if (field.dataType === 'file' && !formTableIsProxy) {
+            bucket = ui.field('Store files in', {
+                type: 'select',
+                value: settings.bucket || '',
+                options: [
+                    ['', 'Database'],
+                    ...fileBuckets.map((b) => [b.id, 'Private bucket · ' + b.name]),
+                    ...(settings.bucket && !fileBuckets.some((b) => b.id === settings.bucket)
+                        ? [[settings.bucket, 'Unavailable bucket']]
+                        : [])
+                ],
+                help: fileStorageHelp(settings.bucket)
+            });
+            bucket.ctrl.addEventListener('change', () => {
+                bucket.querySelector('.field-help').textContent = fileStorageHelp(bucket.ctrl.value);
+            });
+            body.append(bucket);
         } else if (
             !['array', 'json', 'multiselect', 'file', 'password', 'slug'].includes(field.dataType) &&
             !field.writeRule &&
@@ -1745,6 +1780,7 @@ function fieldProperties(name, column, row, open = true) {
             helpText: help,
             defaultValue: initial,
             referenceLabel: reference,
+            bucket,
             required,
             readOnly
         })) {
@@ -1760,7 +1796,7 @@ function fieldProperties(name, column, row, open = true) {
         }
     }
     if (designing) {
-        for (const control of [label, help, initial, reference, required, readOnly].filter(Boolean)) {
+        for (const control of [label, help, initial, reference, bucket, required, readOnly].filter(Boolean)) {
             control.ctrl.oninput = () => {
                 if (session !== formSession) return;
                 update(control);

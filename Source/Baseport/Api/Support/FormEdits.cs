@@ -110,6 +110,7 @@ internal static class FormEdits
 
         db.ChangeTracker.Clear();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var installed = new List<FormAttachment>();
         try
         {
             if (await FormEndpoints.LoadAsync(db, fpid, ctx) is not { } loaded || initial.Caller != loaded.Caller)
@@ -132,16 +133,26 @@ internal static class FormEdits
                 && f.Name != loaded.Table.ScopeField).ToList();
             var patch = request.Parent;
             var delta = 0L;
+            var contract = FormContract.Read(loaded.Form.ContractJson);
             if (request.Files.Count > 0) await FileStore.CountPrivateAsync(db, ct);
+            var uploads = new List<(FormAttachment File, byte[] Content, FilePolicy? Policy)>();
             foreach (var upload in request.Files)
             {
                 var field = inputs.FirstOrDefault(f => f.Name == upload.Field && FieldValidation.NormalizeType(f.DataType) == "file");
                 if (field == null || patch.ContainsKey(field.Name)) return Forbidden(ctx);
+                FilePolicy? policy = null;
+                if (FormFiles.StorageOf(contract, field.Id) is { } storage)
+                {
+                    policy = await FormFiles.PolicyAsync(db, storage, ct);
+                    if (policy == null) return ApiProblems.Write(ctx, ApiProblem.ServiceUnavailable, "File storage is unavailable. Contact the form owner.");
+                    if (FormFiles.Problem(policy, upload.Name, upload.Content) is { } invalid)
+                        return ApiProblems.Write(ctx, ApiProblem.Unprocessable, invalid, [invalid], [field.Name]);
+                }
                 var old = await db.FormAttachments.SingleOrDefaultAsync(a => a.FormId == fpid && a.RecordId == recordId && a.FieldId == field.Id, ct);
                 if (old != null)
                 {
                     if (old.OwnerId != loaded.Caller.Id) return Forbidden(ctx);
-                    delta -= old.Content.LongLength;
+                    delta -= old.Size;
                     db.FormAttachments.Remove(old);
                 }
                 var file = new FormAttachment
@@ -150,15 +161,17 @@ internal static class FormEdits
                     FieldId = field.Id,
                     RecordId = recordId,
                     OwnerId = loaded.Caller.Id,
-                    Name = upload.Name,
-                    Content = upload.Content
+                    Name = upload.Name
                 };
-                delta += file.Content.LongLength;
+                uploads.Add((file, upload.Content, policy));
+                delta += upload.Content.LongLength;
                 db.FormAttachments.Add(file);
                 patch[field.Name] = file.Path;
             }
             if (delta > 0 && FileStore.CapacityProblem(delta) is { } problem)
                 return ApiProblems.Write(ctx, ApiProblem.InsufficientStorage, problem.Message);
+            foreach (var (file, content, policy) in uploads)
+                await FormFiles.StoreAsync(file, content, policy, installed, ct);
             if (inputs.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && patch.ContainsKey(f.Name) &&
                 !request.Files.Any(file => file.Field == f.Name))) return Forbidden(ctx);
 
@@ -196,6 +209,8 @@ internal static class FormEdits
             db.SubmissionReceipts.Add(receipt);
             await db.SaveChangesAsync(ct);
             ct.ThrowIfCancellationRequested();
+            // An interrupted commit may still have succeeded, so from here only the sweep removes objects.
+            installed.Clear();
             await tx.CommitAsync(ct);
             FileStore.AddedPrivate(delta);
             return Success(receipt);
@@ -203,6 +218,7 @@ internal static class FormEdits
         finally
         {
             if (db.Database.CurrentTransaction != null) await tx.RollbackAsync(CancellationToken.None);
+            FormFiles.Discard(installed);
         }
 
         IResult Success(SubmissionReceipt receipt)

@@ -196,7 +196,14 @@ internal sealed class FormAttachment
     public required string FormId { get; set; }
     public string? OwnerId { get; set; }
     public required string Name { get; set; }
-    public required byte[] Content { get; set; }
+    public long Size { get; set; }
+    // Null on files stored before digests were recorded.
+    public string? Sha256 { get; set; }
+
+    // Empty when the bytes are an object in a private bucket. A nullable column would rebuild the table on upgrade.
+    public byte[] Content { get; set; } = [];
+    public string? BucketId { get; set; }
+    public string? ObjectKey { get; set; }
 
     internal string Path => PathFor(FormId, Id);
     internal static string PathFor(string formId, string id) => $"/api/forms/{formId}/attachments/{id}";
@@ -442,6 +449,8 @@ public sealed class Bucket
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    // Chosen once. A private bucket has no URL and no storage API; only forms write to it.
+    public bool IsPrivate { get; set; } = false;
     public bool ApiEnabled { get; set; } = false;
     public string ApiMethods { get; set; } = BucketMethods.Default;
     public bool AllowJwt { get; set; } = false;

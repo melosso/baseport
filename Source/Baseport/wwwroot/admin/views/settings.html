@@ -65,8 +65,8 @@
             <div class="toolbar">
                 <h2>Buckets</h2>
                 <p class="muted">
-                    File storage at <code>/api/v1/files/{bucket}</code>. A bucket answers only when declared and
-                    enabled.
+                    Public buckets answer at <code>/api/v1/files/{bucket}</code> when enabled. Private buckets store
+                    form files.
                 </p>
                 <button class="btn btn-outline" data-click="openBucketSheet">Add bucket</button>
             </div>
@@ -75,6 +75,7 @@
                     <thead>
                         <tr>
                             <th>Name</th>
+                            <th>Visibility</th>
                             <th>Methods</th>
                             <th>End users</th>
                             <th>Enabled</th>

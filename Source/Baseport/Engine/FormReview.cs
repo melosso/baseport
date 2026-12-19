@@ -78,7 +78,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             }
             var binding = FormContract.Binding.From(fields[0], component, path);
             if (prior?.Bindings.FirstOrDefault(b => b.TableId == table.Id && b.PublicName == name) is { } old &&
-                old with { ComponentId = component, Path = path } != binding)
+                old with { ComponentId = component, Path = path, Storage = null } != binding)
                 issues.Add(new("field.changed", component, path, $"'{name}' changed. Review the field and save with rebind=true."));
             bindings.Add(binding);
         }
@@ -235,6 +235,19 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             if (label == null) issues.Add(new("reference.label", binding.ComponentId, binding.Path, "Choose a reference with a readable label."));
             else Bind(target, label.Name, binding.ComponentId, binding.Path + ".label");
         }
+
+        if (!legacy && !root.IsProxy && (methods.Submit || methods.Update))
+            for (var i = 0; i < bindings.Count; i++)
+            {
+                var binding = bindings[i];
+                if (binding.DataType != "file" || binding.TableId != root.Id || binding.Hidden || binding.ReadOnly ||
+                    !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
+                var storage = ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName]?["bucket"]?.ToString() ?? FormFiles.Database;
+                if (await FormFiles.PolicyAsync(db, storage, ct) is not { Extensions.Count: > 0 })
+                    issues.Add(new("storage.unavailable", binding.ComponentId, "layout.fieldSettings." + binding.PublicName,
+                        $"{binding.PublicName}: Choose a private bucket that accepts files, or store them in the database."));
+                bindings[i] = binding with { Storage = storage };
+            }
 
         foreach (var table in tables.Values.Where(t => t.ScopeField.Length != 0))
             Bind(table, table.ScopeField, form.Id, "contract.destinations." + table.Id + ".scope");

@@ -48,7 +48,7 @@ internal static class FormSubmission
     }
 
     internal static async Task<Result> SaveAsync(AppDbContext db, HttpContext ctx, FormEndpoints.PublishedForm published,
-        SubmissionRequest request, CancellationToken ct)
+        SubmissionRequest request, List<FormAttachment> installed, CancellationToken ct)
     {
         var (form, table, fields, plan) = published;
         var caller = published.Caller;
@@ -67,7 +67,8 @@ internal static class FormSubmission
         var fileFields = inputs.Where(f => FieldValidation.NormalizeType(f.DataType) == "file").ToArray();
         if (fileFields.Any(f => parent[f.Name] is not null)) return Fail(ApiProblem.BadRequest, "Upload files as separate parts.");
         var parentId = previous?.RecordId ?? Ids.NewShortId(12);
-        var attachments = new List<FormAttachment>();
+        var contract = FormContract.Read(form.ContractJson);
+        var attachments = new List<(FormAttachment File, byte[] Content, FilePolicy? Policy)>();
         foreach (var upload in request.Files)
         {
             var field = fileFields.FirstOrDefault(f => f.Name == upload.Field);
@@ -78,9 +79,16 @@ internal static class FormSubmission
                 FormId = form.Id,
                 FieldId = field.Id,
                 OwnerId = caller.Id,
-                Name = upload.Name,
-                Content = upload.Content
+                Name = upload.Name
             };
+            FilePolicy? policy = null;
+            if (FormFiles.StorageOf(contract, field.Id) is { } storage)
+            {
+                policy = await FormFiles.PolicyAsync(db, storage, ct);
+                if (policy is null) return Fail(ApiProblem.ServiceUnavailable, "File storage is unavailable. Contact the form owner.");
+                if (FormFiles.Problem(policy, upload.Name, upload.Content) is { } invalid)
+                    return new(null, ApiProblems.Write(ctx, ApiProblem.Unprocessable, invalid, [invalid], [field.Name]));
+            }
             if (previous is not null)
             {
                 var id = await db.FormAttachments.Where(a => a.RecordId == parentId && a.FieldId == field.Id)
@@ -88,7 +96,7 @@ internal static class FormSubmission
                 if (id is not null) file.Id = id;
             }
             parent[field.Name] = file.Path;
-            attachments.Add(file);
+            attachments.Add((file, upload.Content, policy));
         }
 
         if (!plan.ApplyConditions(parent, inputs)) return new(null, Results.NotFound());
@@ -97,7 +105,7 @@ internal static class FormSubmission
             if (request.Children[block.ComponentId] is JsonArray { Count: > 0 } && !plan.ChildActive(block, parent))
                 return Fail(ApiProblem.BadRequest, "This child component is inactive.");
         published.Policy?.Stamp(parent, caller);
-        attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.FieldId).Name]?.ToString() != a.Path);
+        attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.File.FieldId).Name]?.ToString() != a.File.Path);
         var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
         if (bytes > 0)
         {
@@ -110,7 +118,11 @@ internal static class FormSubmission
             return new(null, refusal);
         if (previous is null)
         {
-            db.FormAttachments.AddRange(attachments);
+            foreach (var (file, content, policy) in attachments)
+            {
+                await FormFiles.StoreAsync(file, content, policy, installed, ct);
+                db.FormAttachments.Add(file);
+            }
             await SaveRecordAsync(db, form, table, parentId, parent, ct, caller.Id);
         }
 

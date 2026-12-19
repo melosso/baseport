@@ -119,6 +119,8 @@ try
     Baseport.Providers.WireBind.RemoteAllowed = config.GetValue("AllowRemoteProviders", false);
     AdminAuth.AllowInsecureSignIn = config.GetValue("AllowInsecureSignIn", false);
     using var instanceLock = InstanceLock.ForConnection(connectionString);
+    FileScanner.Address = config["FileScanner"]?.Trim() ?? "";
+    if (FileScanner.Problem(FileScanner.Address) is { } scanner) throw new InvalidOperationException(scanner);
     FileStore.Initialize(connectionString);
 
     var dbSource = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;

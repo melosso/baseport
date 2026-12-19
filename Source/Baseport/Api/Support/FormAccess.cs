@@ -108,7 +108,8 @@ internal static class FormAccess
 internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<string> EditableStatuses)
 {
     internal static bool NeedsSubmission(FormConfig form, IEnumerable<FieldDefinition> visible) =>
-        For(form) != null && visible.Any(f => FieldValidation.NormalizeType(f.DataType) == "file");
+        For(form) != null && visible.Any(f => FieldValidation.NormalizeType(f.DataType) == "file") ||
+        FormContract.Read(form.ContractJson)?.Bindings.Any(b => b.Storage != null) == true;
 
     internal static string PublicConfig(FormConfig form)
     {

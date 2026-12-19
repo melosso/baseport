@@ -41,7 +41,7 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record Settings(string? Label, string? HelpText, string? DefaultValue, bool Required, bool ReadOnly, string? ReferenceLabel);
+    private sealed record Settings(string? Label, string? HelpText, string? DefaultValue, bool Required, bool ReadOnly, string? ReferenceLabel, string? Bucket);
 
     private JsonElement FieldSettings { get; init; }
     private readonly HashSet<string> _requiredWhenVisible = [];
@@ -78,6 +78,8 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
             var type = FieldTypes.Of(field);
             if (settings.ReferenceLabel != null && type.Name != "reference")
                 return Invalid("Select a label only for a reference.");
+            if (settings.Bucket != null && (type.Name != "file" || table.IsProxy || !Editable(field)))
+                return Invalid("Select a bucket only for an editable file field on a local table.");
             if (settings.DefaultValue is { } value)
             {
                 if (type.Name == "boolean" && value is not ("true" or "false"))
