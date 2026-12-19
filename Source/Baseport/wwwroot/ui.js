@@ -1,14 +1,14 @@
 const ui = (() => {
     /* toasts */
 
+    const icon = (name) => `<i class="ph ph-${name}" aria-hidden="true"></i>`;
+
     const ICONS = {
-        success:
-            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
-        error: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-        info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16v-5M12 8h.01"/><circle cx="12" cy="12" r="9"/></svg>',
-        copy: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="8" y="8" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-        dismiss:
-            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+        success: icon('check-circle'),
+        error: icon('warning-circle'),
+        info: icon('info'),
+        copy: icon('copy'),
+        dismiss: icon('x')
     };
 
     function host() {
@@ -486,7 +486,7 @@ const ui = (() => {
         });
         const chipRemove = el('button', 'combobox-chip-remove', {
             type: 'button',
-            textContent: '×'
+            innerHTML: icon('x')
         });
         chipRemove.setAttribute('aria-label', 'Remove');
         chip.append(chipLabel, chipRemove);
@@ -704,6 +704,40 @@ const ui = (() => {
         return b;
     }
 
+    function pager(container, { page, pageSize, total, hasMore, countExact = true, onPage, onPageSize }) {
+        container.replaceChildren();
+        if (!total) return;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const last = countExact ? page >= pages : !hasMore;
+        const step = (name, title, target, disabled) => {
+            const b = el('button', 'icon-btn pager-btn', { type: 'button', title, disabled, innerHTML: icon(name) });
+            b.setAttribute('aria-label', title);
+            b.onclick = () => onPage(target);
+            return b;
+        };
+        const plus = countExact ? '' : '+';
+        const size = el('select', 'input');
+        fillOptions(
+            size,
+            [10, 25, 50, 100].map((n) => [n, n]),
+            pageSize
+        );
+        size.setAttribute('aria-label', 'Rows per page');
+        size.onchange = () => onPageSize(Number(size.value));
+        const per = el('label', 'per-page', { textContent: 'Rows per page' });
+        per.append(size);
+        container.append(
+            step('caret-double-left', 'First page', 1, page <= 1),
+            step('caret-left', 'Previous page', page - 1, page <= 1),
+            el('span', null, { textContent: `${page.toLocaleString()} / ${pages.toLocaleString()}${plus}` }),
+            step('caret-right', 'Next page', page + 1, last),
+            step('caret-double-right', 'Last page', pages, last || !countExact),
+            el('span', 'spacer'),
+            el('span', null, { textContent: `${total.toLocaleString()}${plus} row${total === 1 ? '' : 's'}` }),
+            per
+        );
+    }
+
     async function busy(btn, fn) {
         if (!btn) return fn();
         const original = btn.innerHTML;
@@ -754,10 +788,11 @@ const ui = (() => {
             el('h3', null, {
                 textContent: title
             }),
-            button('×', attemptCloseSheet, {
-                variant: 'btn-ghost',
-                size: 'btn-sm',
-                title: 'Close'
+            el('button', 'icon-btn', {
+                type: 'button',
+                title: 'Close',
+                innerHTML: icon('x'),
+                onclick: attemptCloseSheet
             })
         );
         panel.setAttribute('role', 'dialog');
@@ -1004,6 +1039,8 @@ const ui = (() => {
         field,
         combobox,
         button,
+        icon,
+        pager,
         busy,
         sheet,
         closeSheet,

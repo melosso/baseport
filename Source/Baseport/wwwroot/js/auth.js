@@ -61,7 +61,6 @@ async function boot() {
     if (me.tables) currentTables = me.tables;
     if (me.forms) formsAll = me.forms;
     if (me.actions) actionsAll = me.actions;
-    actionFragments = me.actionFragments === true;
     if (me.sql) savedQueries = me.sql;
     if (me.settings)
         settingsData = {

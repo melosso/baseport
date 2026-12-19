@@ -1,25 +1,20 @@
 <div id="formsView" class="view">
-    <div id="formsOverview">
-        <div class="page-header">
-            <div>
-                <h1>Forms</h1>
-                <p class="page-sub">Embed your data through forms, anywhere.</p>
-            </div>
-            <div class="page-actions">
-                <select id="formsFilterKind" class="input" data-change="renderFormsList">
-                    <option value="">All types</option>
-                    <option value="form">Forms</option>
-                    <option value="list">Lists</option>
-                </select>
-                <button class="btn" data-click="navigate" data-args='["/forms/new"]'>New form</button>
-            </div>
+    <div id="formsOverview" class="grid-view">
+        <div class="toolbar">
+            <select id="formsFilterKind" class="input" aria-label="Form type" data-change="renderFormsList">
+                <option value="">All types</option>
+                <option value="form">Forms</option>
+                <option value="list">Lists</option>
+            </select>
+            <span class="spacer"></span>
+            <button class="btn" data-click="navigate" data-args='["/forms/new"]'>New form</button>
         </div>
-
         <div class="table-wrap">
             <table class="table">
                 <thead>
                     <tr id="formsHead">
                         <th data-sort="title">Title</th>
+                        <th>Description</th>
                         <th data-sort="kind">Kind</th>
                         <th data-sort="table">Table</th>
                         <th data-sort="status">Status</th>
@@ -33,6 +28,7 @@
             </table>
         </div>
         <p id="formsEmpty" class="muted empty-hint">No forms yet. Create one to get started.</p>
+        <div class="table-footer" id="formsSummary"></div>
     </div>
 
     <div class="hidden" id="formEditor">

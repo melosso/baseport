@@ -3,39 +3,23 @@
 
 let logsPage = 1;
 let logsPerPage = 25;
-let logsSort = 'createdAt';
-let logsOrder = 'desc';
-
-function sortLogs(field) {
-    if (logsSort === field) logsOrder = logsOrder === 'desc' ? 'asc' : 'desc';
-    else {
-        logsSort = field;
-        logsOrder = 'desc';
-    }
-    document.querySelectorAll('.logs-table th.th-sort').forEach((th) => {
-        th.classList.toggle('sort-asc', th.dataset.sort === logsSort && logsOrder === 'asc');
-        th.classList.toggle('sort-desc', th.dataset.sort === logsSort && logsOrder === 'desc');
-    });
-    loadLogs(1);
-}
-
 async function loadLogs(page) {
     logsPage = page || logsPage;
+    initSortableHeaders('logsHead', 'logs', 'createdAt', () => loadLogs(1), 'desc');
+    const sort = sortState('logs', 'createdAt', 'desc');
     const filter = (document.getElementById('logsFilter').value || '').trim();
     const meta = await ui.fragment(
         'logsList',
-        `/api/_admin/fragments/logs?page=${logsPage}&perPage=${logsPerPage}&sort=${logsSort}&order=${logsOrder}` +
+        `/api/_admin/fragments/logs?page=${logsPage}&perPage=${logsPerPage}&sort=${sort.key}&order=${sort.dir}` +
             (filter ? `&filter=${encodeURIComponent(filter)}` : '')
     );
     if (!meta) return;
 
     document.getElementById('logsEmpty').classList.toggle('hidden', meta.total > 0);
-    makePager(document.getElementById('logsPager'), {
-        page: meta.page,
-        total: meta.total,
-        perPage: meta.pageSize,
-        onPage: (p) => loadLogs(p),
-        onPerPage: (n) => {
+    ui.pager(document.getElementById('logsPager'), {
+        ...meta,
+        onPage: loadLogs,
+        onPageSize: (n) => {
             logsPerPage = n;
             loadLogs(1);
         }
@@ -63,32 +47,21 @@ function reportLinkOutcome() {
     else ui.toast(SSO_PROBLEMS[code] || SSO_PROBLEMS.failed, 'error', 8000);
 }
 
+const SETTINGS_HINTS = {
+    host: 'Application and database overview.',
+    auth: 'User accounts, REST API tokens and per-table access.',
+    providers: 'Native database wire-protocol listeners.',
+    sites: 'Where published forms may be embedded.',
+    secrets: 'Credentials for outbound requests. Encrypted at rest, never shown again.',
+    connections: 'Remote APIs, Baseport instances and SQL databases to import from.',
+    jobs: 'Scheduled clones and background maintenance.',
+    backups: 'Archives of the database, uploads and keys.'
+};
+
 function applySettingsPage(page) {
     settingsCurrentPage = page;
     if (page === 'auth') reportLinkOutcome();
     document.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== page));
-    const titles = {
-        host: 'Host',
-        auth: 'Authentication',
-        providers: 'Providers',
-        sites: 'Sites',
-        secrets: 'Secrets',
-        connections: 'Connections',
-        jobs: 'Jobs',
-        backups: 'Backups'
-    };
-    const subs = {
-        host: 'Application and database overview.',
-        auth: 'User accounts, REST API tokens and per-table access.',
-        providers: 'Native database wire-protocol listeners.',
-        sites: 'Where published forms may be embedded.',
-        secrets: 'Credentials for outbound requests. Encrypted at rest, never shown again.',
-        connections: 'Remote APIs, Baseport instances and SQL databases to import from.',
-        jobs: 'Scheduled clones and background maintenance.',
-        backups: 'Archives of the database, uploads and keys.'
-    };
-    document.getElementById('settingsTitle').innerText = titles[page];
-    document.getElementById('settingsSub').innerText = subs[page];
 }
 
 async function loadSettings() {
@@ -178,7 +151,10 @@ function renderSettingsInfo() {
     ];
     const el = document.getElementById('settingsInfoRows');
     el.innerHTML = rows
-        .map(([k, v]) => `<span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(String(v))}</span>`)
+        .map(
+            ([k, v]) =>
+                `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${escapeHtml(String(v))}</td></tr>`
+        )
         .join('');
 }
 
@@ -488,6 +464,7 @@ async function loadJobs() {
                 );
         });
         const run = ui.button('Run now', () => runJobNow(job.key, job.name, run), {
+            variant: 'btn-outline',
             size: 'btn-sm'
         });
         actionTd.append(save, run);

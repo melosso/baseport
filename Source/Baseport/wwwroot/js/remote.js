@@ -413,7 +413,10 @@ async function loadClones() {
             openCloneSheet(c.id);
         };
         const actions = ui.el('td', 'cell-actions end');
-        const run = ui.button('Run now', () => ui.busy(run, () => runClone(c)), { size: 'btn-sm' });
+        const run = ui.button('Run now', () => ui.busy(run, () => runClone(c)), {
+            variant: 'btn-outline',
+            size: 'btn-sm'
+        });
         actions.append(run);
         tr.append(
             ui.el('td', null, { textContent: c.name }),

@@ -37,14 +37,17 @@ async function renderFormsList() {
     });
     if (filter) params.set('kind', filter);
     await ui.fragment('formsRows', `/api/_admin/fragments/forms?${params}`);
-    for (const input of document.querySelectorAll('#formsRows input[data-embed-src]'))
-        input.value = `<script src="${input.dataset.embedSrc}"></script>`;
 
     const shown = formsAll.filter((f) => !filter || f.kind === filter);
     document.getElementById('formsEmpty').classList.toggle('hidden', shown.length > 0);
     document.getElementById('formsEmpty').innerText = filter
         ? `No ${filter === 'list' ? 'lists' : 'forms'} yet.`
         : 'No forms yet. Create one to get started.';
+    document.getElementById('formsSummary').textContent = `${shown.length} form${shown.length === 1 ? '' : 's'}`;
+}
+
+function copyEmbed(src) {
+    ui.copyValue(`<script src="${src}"></script>`);
 }
 
 function deleteCurrentForm() {
@@ -515,8 +518,9 @@ function renderLookupResultCanvas() {
         });
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'btn btn-outline btn-sm';
-        remove.innerText = '✕';
+        remove.className = 'icon-btn danger';
+        remove.innerHTML = ui.icon('x');
+        remove.setAttribute('aria-label', 'Remove');
         remove.setAttribute('aria-label', 'Remove ' + name);
         remove.onclick = () => {
             lookupResultOrder.splice(index, 1);
@@ -641,8 +645,9 @@ function renderListCanvas() {
 
         const remove = document.createElement('button');
         remove.type = 'button';
-        remove.className = 'btn btn-outline btn-sm';
-        remove.innerText = '✕';
+        remove.className = 'icon-btn danger';
+        remove.innerHTML = ui.icon('x');
+        remove.setAttribute('aria-label', 'Remove');
         moveControls(actions, listColumns, index, (to) => {
             renderListBuilder();
             canvas.children[to].querySelector('button:enabled')?.focus();
@@ -708,9 +713,10 @@ function renderListActions() {
 
         const rm = document.createElement('button');
         rm.type = 'button';
-        rm.className = 'btn btn-ghost btn-sm';
+        rm.className = 'icon-btn danger';
         rm.title = 'Remove action';
-        rm.innerText = '✕';
+        rm.innerHTML = ui.icon('x');
+        rm.setAttribute('aria-label', 'Remove');
         rm.onclick = () => {
             listActions.splice(index, 1);
             renderListActions();
@@ -844,8 +850,9 @@ function filterRow(f, index) {
 
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.className = 'btn btn-ghost btn-sm';
-    remove.innerText = '×';
+    remove.className = 'icon-btn danger';
+    remove.innerHTML = ui.icon('x');
+    remove.setAttribute('aria-label', 'Remove');
     remove.title = 'Remove filter';
     remove.onclick = () => {
         const all = collectListFilters();
@@ -2402,9 +2409,10 @@ function buttonBarEditor(row) {
 
             const rm = document.createElement('button');
             rm.type = 'button';
-            rm.className = 'btn btn-ghost btn-sm';
+            rm.className = 'icon-btn danger';
             rm.title = 'Remove button';
-            rm.innerText = '✕';
+            rm.innerHTML = ui.icon('x');
+            rm.setAttribute('aria-label', 'Remove');
             rm.onclick = () => {
                 row.buttons.splice(i, 1);
                 renderButtons();
@@ -2419,7 +2427,7 @@ function buttonBarEditor(row) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'btn btn-outline btn-sm';
-    addBtn.innerText = '+ Add button';
+    addBtn.innerText = 'Add button';
     addBtn.onclick = () => {
         row.buttons.push({
             label: 'Button',
@@ -2554,14 +2562,14 @@ function buildRowElement(row, index, ownerArray, path) {
             presetSel.value = '';
         };
         actions.appendChild(presetSel);
-        mkBtn('+ col', () => {
+        mkBtn('Add column', () => {
             row.cols.push(emptyCol());
             renderCanvas();
             focusRow(row.id, '.bcol:last-child .bcol-controls select');
         });
     }
     if (row.t === 'container')
-        mkBtn('+ row', () => {
+        mkBtn('Add row', () => {
             row.rows.push({
                 t: 'row',
                 cols: [emptyCol()]

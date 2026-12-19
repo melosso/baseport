@@ -1,5 +1,4 @@
 let actionsAll = [];
-let actionFragments = false;
 let actionEditingId = null;
 let actionSteps = []; // [{ type: 'runExpression', expr }] | [{ type: 'updateRecord', setJson: { Field: expr, ... } }]
 let actionTableFieldsList = [];
@@ -22,48 +21,14 @@ async function renderActionsList(page = 1, pageSize = 25) {
     const sort = sortState('actions', 'name');
     initSortableHeaders('actionsHead', 'actions', 'name', () => renderActionsList(1, pageSize));
     const query = new URLSearchParams({ sort: sort.key, order: sort.dir, page, pageSize });
-    const meta = actionFragments
-        ? await ui.fragment('actionsRows', `/api/_admin/fragments/actions?${query}`)
-        : renderBootstrapActions(sort, page, pageSize);
+    const meta = await ui.fragment('actionsRows', `/api/_admin/fragments/actions?${query}`);
     if (!meta) return;
     document.getElementById('actionsEmpty').classList.toggle('hidden', meta.total > 0);
-    makePager(document.getElementById('actionsPager'), {
-        page: meta.page,
-        total: meta.total,
-        perPage: meta.pageSize,
+    ui.pager(document.getElementById('actionsPager'), {
+        ...meta,
         onPage: (p) => renderActionsList(p, pageSize),
-        onPerPage: (n) => renderActionsList(1, n)
+        onPageSize: (n) => renderActionsList(1, n)
     });
-}
-
-// Static assets can refresh before a running server has the fragment route.
-function renderBootstrapActions(sort, page, pageSize) {
-    const tables = new Map(currentTables.map((t) => [t.id, t.name]));
-    const actions = actionsAll.map((a) => ({
-        id: a.id,
-        name: a.name || 'Untitled action',
-        table: tables.get(a.tableId) || '-',
-        trigger: TRIGGER_LABELS[a.triggerKind] || a.triggerKind,
-        status: a.isEnabled ? 'Enabled' : 'Disabled'
-    }));
-    actions.sort((a, b) => String(a[sort.key]).localeCompare(String(b[sort.key])));
-    if (sort.dir === 'desc') actions.reverse();
-    const rows = document.getElementById('actionsRows');
-    rows.replaceChildren();
-    for (const action of actions.slice((page - 1) * pageSize, page * pageSize)) {
-        const row = rows.insertRow();
-        row.className = 'row-link';
-        row.dataset.click = 'navigate';
-        row.dataset.args = JSON.stringify([`/actions/${action.id}`]);
-        row.insertCell().append(ui.el('strong', null, { textContent: action.name }));
-        row.insertCell().textContent = action.table;
-        row.insertCell().textContent = action.trigger;
-        row.insertCell().append(ui.el('span', 'badge', { textContent: action.status }));
-        const buttons = ui.el('div', 'field-row-actions');
-        buttons.append(ui.button('Open', null, { variant: 'btn-ghost', size: 'btn-sm' }));
-        row.insertCell().append(buttons);
-    }
-    return { page, pageSize, total: actions.length };
 }
 
 function deleteAction(id) {
@@ -100,7 +65,6 @@ function newAction() {
     actionEditingId = null;
     document.getElementById('actionDeleteBtn').classList.add('hidden');
     document.getElementById('actionRunsPanel').classList.add('hidden');
-    document.getElementById('actionEditorTitle').innerText = 'New action';
     document.getElementById('actionName').value = '';
     document.getElementById('actionTrigger').value = 'onCreate';
     document.getElementById('actionEnabled').checked = true;
@@ -128,7 +92,6 @@ async function editAction(id) {
     actionEditingId = a.id;
     document.getElementById('actionDeleteBtn').classList.remove('hidden');
     refreshSidebar('actions');
-    document.getElementById('actionEditorTitle').innerText = 'Edit action';
     document.getElementById('actionName').value = a.name || '';
     document.getElementById('actionTrigger').value = a.triggerKind;
     document.getElementById('actionEnabled').checked = !!a.isEnabled;
@@ -183,7 +146,7 @@ async function loadActionRuns(id) {
                 <td>${escapeHtml(TRIGGER_LABELS[r.triggerKind] || r.triggerKind)}</td>
                 <td><span class="badge ${badgeClass}">${escapeHtml(r.status)}</span></td>
                 <td>${r.attempts}</td>
-                <td>${r.status === 'pending' ? new Date(r.nextAttemptAt).toLocaleString() : '-'}</td>
+                <td>${r.status === 'pending' ? escapeHtml(ui.when(r.nextAttemptAt)) : '-'}</td>
                 <td>${escapeHtml(r.lastError || '')}</td>
             </tr>`;
         })
@@ -247,8 +210,9 @@ function renderActionSteps() {
         actions.className = 'brow-actions';
         const rm = document.createElement('button');
         rm.type = 'button';
-        rm.className = 'btn btn-outline btn-sm';
-        rm.innerText = '✕';
+        rm.className = 'icon-btn danger';
+        rm.innerHTML = ui.icon('x');
+        rm.setAttribute('aria-label', 'Remove');
         rm.title = 'Remove step';
         rm.onclick = () => removeActionStep(i);
         actions.appendChild(rm);
@@ -280,7 +244,7 @@ function renderActionSteps() {
             const addBtn = document.createElement('button');
             addBtn.type = 'button';
             addBtn.className = 'btn btn-outline btn-sm';
-            addBtn.innerText = '+ Set field';
+            addBtn.innerText = 'Set field';
             addBtn.style.marginTop = '.5rem';
             addBtn.onclick = () => {
                 const first = actionTableFieldsList.find((f) => !(f.name in step.setJson));
@@ -333,16 +297,15 @@ function actionHttpRequestEditor(step) {
     wrap.appendChild(methodLab);
 
     const retry = ui.switchRow('Receiver supports retries with Idempotency-Key', {
-        checked: step.supportsIdempotency === true,
-        disabled: !actionFragments
+        checked: step.supportsIdempotency === true
     });
     retry.ctrl.onchange = () => {
         step.supportsIdempotency = retry.ctrl.checked;
     };
     wrap.appendChild(retry);
 
-    wrap.appendChild(actionKeyValueList('Headers', step.headers, '+ Add header', 'Header name', 'Value', false));
-    wrap.appendChild(actionKeyValueList('Body', step.bodyTemplate, '+ Add field', 'Field name', "'received'", true));
+    wrap.appendChild(actionKeyValueList('Headers', step.headers, 'Add header', 'Header name', 'Value', false));
+    wrap.appendChild(actionKeyValueList('Body', step.bodyTemplate, 'Add field', 'Field name', "'received'", true));
     return wrap;
 }
 
@@ -396,8 +359,9 @@ function actionKeyValueList(title, obj, addLabel, keyPlaceholder, valuePlacehold
 
             const rm = document.createElement('button');
             rm.type = 'button';
-            rm.className = 'btn btn-outline btn-sm';
-            rm.innerText = '✕';
+            rm.className = 'icon-btn danger';
+            rm.innerHTML = ui.icon('x');
+            rm.setAttribute('aria-label', 'Remove');
             rm.title = 'Remove';
             rm.onclick = () => {
                 delete obj[currentKey];
@@ -467,8 +431,9 @@ function actionSetFieldRow(step, fieldName) {
 
     const rm = document.createElement('button');
     rm.type = 'button';
-    rm.className = 'btn btn-outline btn-sm';
-    rm.innerText = '✕';
+    rm.className = 'icon-btn danger';
+    rm.innerHTML = ui.icon('x');
+    rm.setAttribute('aria-label', 'Remove');
     rm.title = 'Remove';
     rm.onclick = () => {
         delete step.setJson[fieldName];

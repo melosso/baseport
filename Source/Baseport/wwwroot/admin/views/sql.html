@@ -1,120 +1,86 @@
 <div id="sqlView" class="view">
-    <div class="page-header">
-        <div>
-            <h1>SQL Console</h1>
-            <p class="page-sub">Run your read-only queries.</p>
-        </div>
-        <div class="page-actions">
-            <button class="icon-btn" data-click="newQuery" title="New query">
-                <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                >
-                    <path d="M12 5v14M5 12h14" />
-                </svg>
+    <div class="toolbar">
+        <button class="btn btn-ghost" data-click="newQuery">
+            <i class="ph ph-plus" aria-hidden="true"></i>New query
+        </button>
+        <span id="sqlQueryActions" class="hidden">
+            <button class="btn btn-ghost btn-danger" data-click="deleteCurrentQuery">
+                <i class="ph ph-trash" aria-hidden="true"></i>Delete
             </button>
-            <span id="sqlQueryActions" class="hidden">
-                <button class="icon-btn danger" title="Delete query" data-click="deleteCurrentQuery">
-                    <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                    >
-                        <path d="M3 6h18" />
-                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    </svg>
-                </button>
-                <button class="btn btn-outline" data-click="renameCurrentQuery" title="Rename query">Rename</button>
-            </span>
-            <button class="btn btn-outline" data-click="saveQuery" title="Save (Ctrl+S)">Save</button>
-            <button class="btn" data-click="runSql" title="Execute (Ctrl+Enter)">Execute</button>
-        </div>
+            <button class="btn btn-ghost" data-click="renameCurrentQuery">
+                <i class="ph ph-pencil-simple" aria-hidden="true"></i>Rename
+            </button>
+        </span>
+        <span class="spacer"></span>
+        <button class="btn btn-outline" data-click="saveQuery" title="Save (Ctrl+S)">Save</button>
+        <button class="btn" data-click="runSql" title="Execute (Ctrl+Enter)">Execute</button>
     </div>
-    <div class="sql-layout">
-        <div class="card sql-main">
-            <div class="sql-bar">
-                <span class="sql-name" id="sqlQueryName">New Query</span>
-            </div>
-            <textarea
-                id="sqlInput"
-                class="input textarea sql-editor"
-                spellcheck="false"
-                rows="5"
-                placeholder="SELECT c.Country, COUNT(*) AS Orders, ROUND(SUM(o.Total), 2) AS Revenue FROM Orders o JOIN Customers c ON c._id = o.Customer GROUP BY c.Country ORDER BY Revenue DESC;"
+    <div class="sql-main">
+        <textarea
+            id="sqlInput"
+            class="input textarea sql-editor"
+            spellcheck="false"
+            rows="5"
+            placeholder="SELECT c.Country, COUNT(*) AS Orders, ROUND(SUM(o.Total), 2) AS Revenue FROM Orders o JOIN Customers c ON c._id = o.Customer GROUP BY c.Country ORDER BY Revenue DESC;"
+        ></textarea>
+        <div id="sqlResult" class="sql-result hidden"></div>
+        <div id="sqlNoData" class="sql-nodata hidden">No data</div>
+        <div id="sqlStatus" class="field-hint toolbar"></div>
+    </div>
+    <div class="card hidden" id="sqlSchedule">
+        <div class="toolbar">
+            <h2>Schedule</h2>
+            <p class="muted">Runs this query unattended and posts the result where you point it.</p>
+            <span class="spacer"></span
+            ><button
+                class="btn btn-outline"
+                data-click="runScheduleNow"
+                title="Run it the way the tick would, webhook included"
             >
-            </textarea>
-            <div id="sqlResult" class="sql-result hidden"></div>
-            <div id="sqlNoData" class="sql-nodata hidden">No data</div>
-            <div id="sqlStatus" class="field-hint"></div>
+                Run now
+            </button>
         </div>
-        <div class="card hidden" id="sqlSchedule">
-            <div class="card-header">
-                <div>
-                    <h2>Schedule</h2>
-                    <p class="muted">Runs this query unattended and posts the result where you point it.</p>
-                </div>
-                <button
-                    class="btn btn-outline"
-                    data-click="runScheduleNow"
-                    title="Run it the way the tick would, webhook included"
-                >
-                    Run now
-                </button>
+        <div class="setting-row">
+            <div class="setting-label">
+                <label for="sqlScheduleCron">Cron expression</label>
+                <p class="muted">
+                    Five fields, or six to include seconds. Macros like <code>@daily</code> work too. Leave it empty to
+                    keep the query manual.
+                </p>
             </div>
-            <div class="setting-row">
-                <div class="setting-label">
-                    <label for="sqlScheduleCron">Cron expression</label>
-                    <p class="muted">
-                        Five fields, or six to include seconds. Macros like <code>@daily</code> work too. Leave it empty
-                        to keep the query manual.
-                    </p>
-                </div>
-                <input type="text" id="sqlScheduleCron" class="input" maxlength="128" placeholder="0 7 * * *" />
+            <input type="text" id="sqlScheduleCron" class="input" maxlength="128" placeholder="0 7 * * *" />
+        </div>
+        <div class="setting-row">
+            <div class="setting-label">
+                <label for="sqlScheduleWebhook">Post results to</label>
+                <p class="muted">
+                    An absolute http:// or https:// address. Each run posts
+                    <code>{query, ranAt, columns, rows}</code> as JSON. Leave it empty to record the row count here
+                    instead.
+                </p>
             </div>
-            <div class="setting-row">
-                <div class="setting-label">
-                    <label for="sqlScheduleWebhook">Post results to</label>
-                    <p class="muted">
-                        An absolute http:// or https:// address. Each run posts
-                        <code>{query, ranAt, columns, rows}</code> as JSON. Leave it empty to record the row count here
-                        instead.
-                    </p>
-                </div>
-                <input
-                    type="text"
-                    id="sqlScheduleWebhook"
-                    class="input"
-                    maxlength="2048"
-                    placeholder="https://example.com/hooks/report"
-                />
+            <input
+                type="text"
+                id="sqlScheduleWebhook"
+                class="input"
+                maxlength="2048"
+                placeholder="https://example.com/hooks/report"
+            />
+        </div>
+        <div class="setting-row">
+            <div class="setting-label">
+                <label for="sqlScheduleEnabled">Enabled</label>
+                <p class="muted">Pauses the schedule without losing the expression.</p>
             </div>
-            <div class="setting-row">
-                <div class="setting-label">
-                    <label for="sqlScheduleEnabled">Enabled</label>
-                    <p class="muted">Pauses the schedule without losing the expression.</p>
-                </div>
-                <label class="switch">
-                    <input type="checkbox" id="sqlScheduleEnabled" />
-                    <span class="track"></span>
-                    <span class="thumb"></span>
-                </label>
-            </div>
-            <div class="card-footer">
-                <span class="muted" id="sqlScheduleStatus"></span>
-                <button class="btn" data-click="saveSchedule">Save schedule</button>
-            </div>
+            <label class="switch">
+                <input type="checkbox" id="sqlScheduleEnabled" />
+                <span class="track"></span>
+                <span class="thumb"></span>
+            </label>
+        </div>
+        <div class="toolbar">
+            <p class="muted" id="sqlScheduleStatus"></p>
+            <button class="btn" data-click="saveSchedule">Save schedule</button>
         </div>
     </div>
 </div>

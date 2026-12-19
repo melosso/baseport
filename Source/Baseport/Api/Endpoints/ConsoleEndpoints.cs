@@ -125,7 +125,6 @@ public static class ConsoleEndpoints
                     recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0)),
                 forms = forms.Select(f => ApiDtos.FormDto(f, tableById.GetValueOrDefault(f.TableId))),
                 actions = actions.Select(ApiDtos.ActionDto),
-                actionFragments = true,
                 sql = savedQueries.Select(AdminEndpoints.QueryDto),
                 settings = new { settings.AppName, settings.Currency, settings.TimeZone },
 

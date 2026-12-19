@@ -1,15 +1,9 @@
 <div id="actionsView" class="view">
-    <div id="actionsOverview">
-        <div class="page-header">
-            <div>
-                <h1>Actions</h1>
-                <p class="page-sub">Run steps automatically when a record is created, updated or deleted.</p>
-            </div>
-            <div class="page-actions">
-                <button class="btn" data-click="navigate" data-args='["/actions/new"]'>New action</button>
-            </div>
+    <div id="actionsOverview" class="grid-view">
+        <div class="toolbar">
+            <span class="spacer"></span
+            ><button class="btn" data-click="navigate" data-args='["/actions/new"]'>New action</button>
         </div>
-
         <div class="table-wrap">
             <table class="table">
                 <thead>
@@ -24,59 +18,60 @@
                 <tbody id="actionsRows"></tbody>
             </table>
         </div>
-        <div class="table-pager" id="actionsPager"></div>
         <p id="actionsEmpty" class="muted empty-hint hidden">No actions yet. Create one to get started.</p>
+        <div class="table-footer" id="actionsPager"></div>
     </div>
 
     <div class="hidden" id="actionEditor">
-        <div class="page-header">
-            <div>
-                <h1 id="actionEditorTitle">New action</h1>
-                <p class="page-sub">Steps run in order. Check recent runs for failures and unconfirmed deliveries.</p>
-            </div>
-            <div class="page-actions">
-                <button class="btn btn-outline btn-danger hidden" id="actionDeleteBtn" data-click="deleteCurrentAction">
-                    Delete
-                </button>
-                <button class="btn btn-outline" data-click="cancelActionEditor">Cancel</button>
-                <button class="btn" id="saveActionBtn" data-click="saveAction" data-args='["$el"]'>Save action</button>
-            </div>
+        <div class="toolbar">
+            <button class="btn btn-ghost btn-danger hidden" id="actionDeleteBtn" data-click="deleteCurrentAction">
+                <i class="ph ph-trash" aria-hidden="true"></i>Delete
+            </button>
+            <span class="spacer"></span>
+            <button class="btn btn-outline" data-click="cancelActionEditor">Cancel</button>
+            <button class="btn" id="saveActionBtn" data-click="saveAction" data-args='["$el"]'>Save action</button>
         </div>
-
-        <div class="grid-form two">
+        <div class="setting-row">
+            <div class="setting-label"><label for="actionName">Name</label></div>
             <input type="text" id="actionName" class="input" placeholder="Action name" />
+        </div>
+        <div class="setting-row">
+            <div class="setting-label"><label for="actionTable">Table</label></div>
             <select id="actionTable" class="input" data-change="onActionTableChange"></select>
         </div>
-        <div class="grid-form two">
+        <div class="setting-row">
+            <div class="setting-label"><label for="actionTrigger">Trigger</label></div>
             <select id="actionTrigger" class="input">
                 <option value="onCreate">When a record is created</option>
                 <option value="onUpdate">When a record is updated</option>
                 <option value="onDelete">When a record is deleted</option>
             </select>
-            <label class="switch-row"
-                ><span class="switch"
-                    ><input type="checkbox" id="actionEnabled" checked /><span class="track"></span
-                    ><span class="thumb"></span></span
-                ><span>Enabled</span></label
-            >
         </div>
-
-        <div class="builder-toolbar" style="margin-top:1rem">
+        <div class="setting-row">
+            <div class="setting-label"><label for="actionEnabled">Enabled</label></div>
+            <label class="switch"
+                ><input type="checkbox" id="actionEnabled" checked /><span class="track"></span
+                ><span class="thumb"></span
+            ></label>
+        </div>
+        <div class="toolbar">
+            <h2>Steps</h2>
+            <span class="spacer"></span>
             <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["runExpression"]'>
-                + Run expression
+                Run expression
             </button>
             <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["updateRecord"]'>
-                + Update record
+                Update record
             </button>
             <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["httpRequest"]'>
-                + HTTP request
+                HTTP request
             </button>
         </div>
         <div id="actionSteps" class="builder-canvas"></div>
-        <p class="canvas-empty hidden" id="actionStepsEmpty">No steps yet. Add one above.</p>
+        <p class="muted empty-hint hidden" id="actionStepsEmpty">No steps yet. Add one above.</p>
 
-        <div id="actionRunsPanel" class="hidden" style="margin-top:2rem">
-            <h3>Recent runs</h3>
+        <div id="actionRunsPanel" class="hidden">
+            <div class="toolbar"><h2>Recent runs</h2></div>
             <div class="table-wrap">
                 <table class="table">
                     <thead>

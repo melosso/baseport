@@ -1,52 +1,25 @@
 <div id="tablesArea">
-    <div id="tablesOverview">
-        <div class="page-header">
-            <div>
-                <h1>Tables</h1>
-                <p class="page-sub" id="tablesSummary"></p>
-            </div>
-            <div class="page-actions">
-                <button class="btn btn-outline" data-click="reloadTables">Refresh</button>
-                <div class="dropdown">
-                    <button
-                        class="btn"
-                        data-click="toggleDropdown"
-                        data-args='["$event", "$el"]'
-                        aria-expanded="false"
-                        aria-controls="newTableMenu"
-                    >
-                        <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            aria-hidden="true"
-                        >
-                            <path d="M12 5v14M5 12h14" /></svg
-                        >New table<svg
-                            class="dropdown-caret"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            aria-hidden="true"
-                        >
-                            <path d="m6 9 6 6 6-6" />
-                        </svg>
-                    </button>
-                    <div class="dropdown-menu hidden" id="newTableMenu">
-                        <button data-click="newTable">New table</button>
-                        <button data-click="openProxySheet">New proxy</button>
-                        <button data-click="openImportDefinition">Import</button>
-                        <button data-click="openRemoteImport">Import from API</button>
-                    </div>
+    <div id="tablesOverview" class="grid-view">
+        <div class="toolbar">
+            <span class="spacer"></span
+            ><button class="btn btn-ghost" data-click="reloadTables">
+                <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh
+            </button>
+            <div class="dropdown">
+                <button
+                    class="btn"
+                    data-click="toggleDropdown"
+                    data-args='["$event", "$el"]'
+                    aria-expanded="false"
+                    aria-controls="newTableMenu"
+                >
+                    New table<i class="ph ph-caret-down dropdown-caret" aria-hidden="true"></i>
+                </button>
+                <div class="dropdown-menu hidden" id="newTableMenu">
+                    <button data-click="newTable">New table</button>
+                    <button data-click="openProxySheet">New proxy</button>
+                    <button data-click="openImportDefinition">Import</button>
+                    <button data-click="openRemoteImport">Import from API</button>
                 </div>
             </div>
         </div>
@@ -56,12 +29,13 @@
                 <thead>
                     <tr id="tablesHead">
                         <th data-sort="name">Table</th>
-                        <th data-sort="fields">Fields</th>
-                        <th data-sort="forms">Forms</th>
-                        <th data-sort="records">Records</th>
+                        <th>Description</th>
+                        <th class="r" data-sort="fields">Fields</th>
+                        <th class="r" data-sort="forms">Forms</th>
+                        <th class="r" data-sort="records">Records</th>
                         <th data-sort="api">API</th>
-                        <th data-sort="datasize">Data</th>
-                        <th data-sort="indexsize">Indexes</th>
+                        <th class="r" data-sort="datasize">Data</th>
+                        <th class="r" data-sort="indexsize">Indexes</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -71,97 +45,66 @@
         <p id="tablesEmpty" class="muted empty-hint hidden">
             Create your first table or import one from the New table menu.
         </p>
+        <div class="table-footer" id="tablesSummary"></div>
     </div>
 
     <div id="tableDetail" class="hidden">
-        <div class="page-header">
-            <div>
-                <h1 id="detailTableName">Table</h1>
-                <p class="page-sub" id="page-sub"></p>
+        <div class="toolbar">
+            <div class="segmented" id="viewToggle" role="group" aria-label="Table view">
+                <button class="seg-btn active" data-view="builder" data-click="setView" data-args='["builder"]'>
+                    Builder
+                </button>
+                <button class="seg-btn" data-view="records" data-click="setView" data-args='["records"]'>
+                    Records
+                </button>
             </div>
-            <div class="page-actions">
-                <div class="segmented" id="viewToggle" role="group" aria-label="Table view">
-                    <button class="seg-btn active" data-view="builder" data-click="setView" data-args='["builder"]'>
-                        Builder
-                    </button>
-                    <button class="seg-btn" data-view="records" data-click="setView" data-args='["records"]'>
-                        Records
-                    </button>
-                </div>
-                <button class="btn btn-outline" data-click="refreshAll" aria-label="Refresh" title="Refresh">
-                    <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.75"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                    >
-                        <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" />
-                    </svg>
-                    <span>Refresh</span>
-                </button>
+            <div class="search-box" data-view-only="records">
+                <i class="ph ph-magnifying-glass" aria-hidden="true"></i
+                ><input
+                    type="search"
+                    id="recordSearch"
+                    aria-label="Search records"
+                    class="input"
+                    placeholder="Search all values…"
+                    data-input="debouncedRecordSearch"
+                />
+            </div>
+            <span class="spacer"></span>
+            <button class="btn btn-ghost btn-danger" data-click="deleteCurrentTable">
+                <i class="ph ph-trash" aria-hidden="true"></i>Delete
+            </button>
+            <button class="btn btn-ghost" data-click="refreshAll">
+                <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh
+            </button>
+            <div class="dropdown" data-view-only="records">
                 <button
-                    class="btn btn-outline btn-danger"
-                    data-click="deleteCurrentTable"
-                    aria-label="Delete"
-                    title="Delete"
+                    class="btn"
+                    data-click="toggleDropdown"
+                    data-args='["$event", "$el"]'
+                    aria-expanded="false"
+                    aria-controls="newRecordMenu"
                 >
-                    <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.75"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                    >
-                        <path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7" />
-                    </svg>
-                    <span>Delete</span>
+                    New record<i class="ph ph-caret-down dropdown-caret" aria-hidden="true"></i>
                 </button>
+                <div class="dropdown-menu hidden" id="newRecordMenu">
+                    <button data-click="openNewRecordModal">Create new record</button>
+                    <button data-click="openImportRecords">Import records</button>
+                </div>
             </div>
         </div>
-
         <div id="workspace">
             <div id="builderView">
                 <div class="card">
-                    <div class="card-header">
-                        <div>
-                            <h2>Fields</h2>
-                            <p class="muted">Drag fields to reorder them, then save your changes.</p>
-                        </div>
-                    </div>
-                    <div class="grid-form">
+                    <div class="toolbar">
                         <input
                             type="text"
                             id="fieldName"
-                            class="input"
+                            class="input grow"
                             aria-label="Field name"
                             placeholder="Field name"
                         />
                         <div id="fieldTypeRow"></div>
-                        <button class="btn" data-click="addField" aria-label="Add field" title="Add field">
-                            <svg
-                                width="18"
-                                height="18"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="1.75"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                aria-hidden="true"
-                            >
-                                <path d="M12 5v14M5 12h14" />
-                            </svg>
-                            <span>Add field</span>
-                        </button>
+                        <button class="btn" data-click="addField">Add field</button>
                     </div>
                     <div class="table-wrap">
                         <table class="table" id="fieldsTable">
@@ -169,30 +112,25 @@
                                 <tr>
                                     <th class="drag-col"><span class="sr-only">Reorder</span></th>
                                     <th>Name</th>
+                                    <th>Label</th>
                                     <th>Type</th>
+                                    <th>Rules</th>
                                     <th>Configuration</th>
-                                    <th>Actions</th>
+                                    <th></th>
                                 </tr>
                             </thead>
                             <tbody id="fieldsList"></tbody>
                         </table>
                     </div>
                     <p id="fieldsEmpty" class="muted empty-hint">No fields yet. Add one above.</p>
-                    <div class="card-footer">
-                        <span class="muted" id="fieldsDirtyHint"></span>
+                    <div class="toolbar">
+                        <p class="muted">Drag fields to reorder them, then save your changes.</p>
                         <button class="btn" id="saveFieldsBtn" data-click="commitFields" disabled>Save fields</button>
                     </div>
                 </div>
 
                 <div class="card">
-                    <div class="card-header">
-                        <div>
-                            <h2>Table settings</h2>
-                            <p class="muted">
-                                Name, description and API configuration for <strong id="settingsTableName"></strong>.
-                            </p>
-                        </div>
-                    </div>
+                    <div class="toolbar"><h2>Table settings</h2></div>
                     <div class="setting-row">
                         <div class="setting-label">
                             <label for="tableName">Name</label>
@@ -289,9 +227,9 @@
                             </div>
                         </div>
                     </div>
-                    <p class="muted" id="tableFormsHint"></p>
-                    <div class="card-footer">
-                        <span class="muted" id="tableDirtyHint"></span>
+                    <div class="toolbar" id="tableFormsHint"></div>
+                    <div class="toolbar">
+                        <span class="spacer"></span>
                         <button
                             class="btn"
                             id="saveTableBtn"
@@ -306,63 +244,17 @@
             </div>
 
             <div id="recordsView" class="hidden">
-                <div class="card">
-                    <div class="card-header">
-                        <div>
-                            <h2>Records</h2>
-                            <p class="muted">Submissions stored for <strong id="recordsTableName"></strong>.</p>
-                        </div>
-                        <div class="page-actions">
-                            <input
-                                type="search"
-                                id="recordSearch"
-                                aria-label="Search records"
-                                class="input"
-                                placeholder="Search all values…"
-                                data-input="debouncedRecordSearch"
-                            />
-                            <div class="dropdown">
-                                <button
-                                    class="btn"
-                                    data-click="toggleDropdown"
-                                    data-args='["$event", "$el"]'
-                                    aria-expanded="false"
-                                    aria-controls="newRecordMenu"
-                                >
-                                    New record<svg
-                                        class="dropdown-caret"
-                                        width="14"
-                                        height="14"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        aria-hidden="true"
-                                    >
-                                        <path d="m6 9 6 6 6-6" />
-                                    </svg>
-                                </button>
-                                <div class="dropdown-menu hidden" id="newRecordMenu">
-                                    <button data-click="openNewRecordModal">Create new record</button>
-                                    <button data-click="openImportRecords">Import records</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div id="recordsProxyNote" class="muted empty-hint hidden"></div>
-                    <div class="table-wrap">
-                        <table class="table">
-                            <thead>
-                                <tr id="recordsHead"></tr>
-                            </thead>
-                            <tbody id="recordsBody"></tbody>
-                        </table>
-                    </div>
-                    <p id="recordsEmpty" class="muted empty-hint">No records yet.</p>
-                    <div class="pager" id="recordsPager"></div>
+                <div id="recordsProxyNote" class="muted empty-hint hidden"></div>
+                <div class="table-wrap">
+                    <table class="table lines pinned">
+                        <thead>
+                            <tr id="recordsHead"></tr>
+                        </thead>
+                        <tbody id="recordsBody"></tbody>
+                    </table>
                 </div>
+                <p id="recordsEmpty" class="muted empty-hint">No records yet.</p>
+                <div class="table-footer" id="recordsPager"></div>
             </div>
         </div>
     </div>

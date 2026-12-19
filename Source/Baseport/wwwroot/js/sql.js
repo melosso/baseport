@@ -73,15 +73,6 @@ function sqlHintTables() {
     );
 }
 
-function renderQueryBreadcrumb() {
-    const el = document.getElementById('sqlQueryName');
-    if (!el) return;
-    el.innerHTML = currentQueryId
-        ? `Editor <span class="muted">›</span> <strong>${escapeHtml(currentQueryName)}</strong>`
-        : `<strong>${escapeHtml(currentQueryName || 'New Query')}</strong>`;
-    syncQueryActions();
-}
-
 function syncQueryActions() {
     const el = document.getElementById('sqlQueryActions');
     if (el) el.classList.toggle('hidden', !currentQueryId);
@@ -97,7 +88,7 @@ function deleteCurrentQuery() {
 
 function clearSqlOutput() {
     const status = document.getElementById('sqlStatus');
-    status.className = 'field-hint';
+    status.className = 'field-hint toolbar';
     status.style.color = '';
     status.innerText = '';
     document.getElementById('sqlResult').classList.add('hidden');
@@ -136,7 +127,8 @@ function applyQuery(q) {
     setSqlValue(q.sql);
     clearSqlOutput();
     showQueryPlaceholder(q.name);
-    renderQueryBreadcrumb();
+    syncQueryActions();
+    renderBreadcrumb(parseRoute());
     renderSchedule(q);
 }
 
@@ -193,7 +185,8 @@ function clearQuery() {
     currentQueryName = '';
     setSqlValue('');
     clearSqlOutput();
-    renderQueryBreadcrumb();
+    syncQueryActions();
+    renderBreadcrumb(parseRoute());
     renderSchedule(null);
 }
 
@@ -232,7 +225,8 @@ async function saveQuery() {
     const status = document.getElementById('sqlStatus');
     status.style.color = '';
     status.innerText = `Saved ${ui.when(data.updatedAt)}`;
-    renderQueryBreadcrumb();
+    syncQueryActions();
+    renderBreadcrumb(parseRoute());
     loadSavedQueries();
 }
 

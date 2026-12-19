@@ -1,52 +1,51 @@
 const SECTION_ICONS = {
-    tables: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='3' y='3' width='18' height='18' rx='2'/><path d='M3 9h18M9 21V9'/></svg>",
-    forms: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='4' y='3' width='16' height='18' rx='2'/><path d='M8 8h8M8 12h8M8 16h4'/></svg>",
-    actions:
-        "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M13 2 3 14h8l-1 8 10-12h-8z'/></svg>",
-    sql: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><rect x='2' y='4' width='20' height='16' rx='2'/><path d='m6 9 3 3-3 3m6 0h5'/></svg>",
-    schema: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><circle cx='12' cy='5' r='2'/><circle cx='5' cy='19' r='2'/><circle cx='19' cy='19' r='2'/><path d='M12 7v6M5 17l2.5-4M19 17l-2.5-4M12 13l-4.5 4M12 13l4.5 4'/></svg>",
-    auth: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85'/></svg>",
-    logs: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='m4 16 6-7 5 5 5-6'/><path d='M15 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0M9 9a1 1 0 1 0 2 0 1 1 0 1 0-2 0M3 16a1 1 0 1 0 2 0 1 1 0 1 0-2 0M19 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0'/></svg>",
-    settings:
-        "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/></svg>"
+    tables: ui.icon('table'),
+    forms: ui.icon('clipboard-text'),
+    actions: ui.icon('lightning'),
+    sql: ui.icon('terminal-window'),
+    schema: ui.icon('tree-structure'),
+    auth: ui.icon('users'),
+    logs: ui.icon('pulse'),
+    settings: ui.icon('gear')
 };
 
 const OBJECT_ICONS = {
     table: SECTION_ICONS.tables,
     form: SECTION_ICONS.forms,
-    list: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><circle cx='4' cy='6' r='1' fill='currentColor' stroke='none'/><circle cx='4' cy='12' r='1' fill='currentColor' stroke='none'/><circle cx='4' cy='18' r='1' fill='currentColor' stroke='none'/><path d='M9 6h11M9 12h11M9 18h11'/></svg>",
+    list: ui.icon('list-bullets'),
     query: SECTION_ICONS.sql,
-    folder: "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='16' height='16'><path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/></svg>"
+    folder: ui.icon('folder-simple')
+};
+
+const SECTION_HINTS = {
+    forms: 'Embed your data through forms, anywhere.',
+    actions: 'Run steps automatically when a record is created, updated or deleted.',
+    sql: 'Run your read-only queries.',
+    schema: 'Shows your tables, fields and their relations.',
+    auth: 'User accounts and authentication settings.',
+    logs: 'Recent API requests: every mutation, plus console reads.'
 };
 
 const SECTION_GROUPS = [
     [
-        'Workspace',
-        [
-            ['tables', 'Tables'],
-            ['forms', 'Forms'],
-            ['actions', 'Actions'],
-            ['sql', 'SQL']
-        ]
+        ['tables', 'Tables'],
+        ['forms', 'Forms'],
+        ['actions', 'Actions'],
+        ['sql', 'SQL']
     ],
     [
-        'System',
-        [
-            ['schema', 'Schema'],
-            ['auth', 'Users'],
-            ['logs', 'Logs'],
-            ['settings', 'Settings']
-        ]
+        ['schema', 'Schema'],
+        ['auth', 'Users'],
+        ['logs', 'Logs'],
+        ['settings', 'Settings']
     ]
 ];
 
-const SECTIONS = SECTION_GROUPS.flatMap(([, rows]) => rows);
+const SECTIONS = SECTION_GROUPS.flat();
 
-const SORT_ICON =
-    "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' viewBox='0 0 24 24' width='13' height='13'><path d='M7 4v16m0 0-3.5-3.5M7 20l3.5-3.5M17 20V4m0 0-3.5 3.5M17 4l3.5 3.5'/></svg>";
+const SORT_ICON = ui.icon('arrows-down-up');
 
-const CLEAR =
-    "<svg fill='none' stroke='currentColor' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' viewBox='0 0 24 24' width='12' height='12'><path d='m6 6 12 12M18 6 6 18'/></svg>";
+const CLEAR = ui.icon('x');
 
 const navSort = readNavStore('baseport.nav.sort');
 const navOrder = readNavStore('baseport.nav.order');
@@ -238,8 +237,8 @@ function renderSectionNav(current) {
     if (!nav) return;
     const next = document.createElement('div');
 
-    SECTION_GROUPS.forEach(([group, rows]) => {
-        next.append(ui.el('div', 'nav-eyebrow', { textContent: group }));
+    SECTION_GROUPS.forEach((rows, i) => {
+        if (i) next.append(ui.el('hr'));
         rows.forEach(([id, label]) => {
             const objects = sectionItems(id).filter((i) => !i.root);
             next.append(sectionButton(id, label, objects, id === current));
@@ -543,20 +542,52 @@ function renderBreadcrumb(route) {
     if (!document.getElementById('navDrawer').open) bar.hidden = !docked;
     bar.setAttribute('aria-label', group);
 
-    const browse = !docked && bar.childElementCount > 0;
-    const section = ui.el(browse ? 'button' : 'span', 'crumb', { textContent: label });
-    if (browse) {
-        section.type = 'button';
-        section.setAttribute('aria-haspopup', 'dialog');
-        section.setAttribute('aria-label', `Browse ${group.toLowerCase()}`);
-        section.onclick = () => openNavDrawer(true);
+    const name = crumbName(route);
+    const icon = ui.el('span', 'section-icon', { innerHTML: SECTION_ICONS[route.section] });
+    const heading = ui.el('h1', 'crumb', { textContent: name || label });
+    const trail = [icon];
+    if (name) {
+        const up = ui.el('a', 'crumb', { href: `${BASE}/${route.section}`, textContent: label });
+        up.onclick = (ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+            ev.preventDefault();
+            goSection(route.section);
+        };
+        trail.push(up, ui.el('span', 'crumb-sep', { textContent: '/' }));
     }
-    el.replaceChildren(section);
-    if (!route.id) return;
-    let name = sectionItems(route.section).find((item) => item.id === route.id)?.label;
-    if (route.id === 'new' && route.section === 'forms') name = 'New form';
-    if (route.id === 'new' && route.section === 'actions') name = 'New action';
-    if (name) el.append(ui.el('span', 'crumb', { textContent: name }));
+    trail.push(heading);
+    if (!docked && bar.childElementCount > 0) {
+        const browse = ui.el('button', 'topbar-btn', {
+            type: 'button',
+            title: `Browse ${group.toLowerCase()}`,
+            innerHTML: ui.icon('caret-down')
+        });
+        browse.setAttribute('aria-haspopup', 'dialog');
+        browse.setAttribute('aria-label', browse.title);
+        browse.onclick = () => openNavDrawer(true);
+        trail.push(browse);
+    }
+    const hint = crumbHint(route);
+    if (hint) trail.push(ui.el('p', 'page-sub', { textContent: hint, title: hint }));
+    el.replaceChildren(...trail);
+}
+
+function crumbName(route) {
+    if (!route.id) return '';
+    if (route.id === 'new') return route.section === 'forms' ? 'New form' : 'New action';
+    return sectionItems(route.section).find((item) => item.id === route.id)?.label || '';
+}
+
+function crumbHint(route) {
+    if (route.section === 'settings') return SETTINGS_HINTS[route.id] || '';
+    if (route.section === 'tables' && route.id) {
+        const table = currentTables.find((t) => t.id === route.id);
+        if (!table) return '';
+        return table.isProxy ? `${table.proxyMethod || 'POST'} ${table.proxyUrl || ''}` : table.description || '';
+    }
+    if (route.section === 'actions' && route.id)
+        return 'Steps run in order. Check recent runs for failures and unconfirmed deliveries.';
+    return SECTION_HINTS[route.section] || '';
 }
 
 function isNarrowViewport() {

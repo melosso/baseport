@@ -1,61 +1,6 @@
 let accountsData = [];
 let accountsPage = 1;
-let accountsPerPage = 10;
-
-function makePager(container, opts) {
-    container.innerHTML = '';
-    if (!opts.total) return;
-
-    const { page, total, perPage, onPage, onPerPage } = opts;
-    const pages = Math.max(1, Math.ceil(total / perPage));
-
-    const mkBtn = (label, title, target, disabled) => {
-        const b = document.createElement('button');
-        b.className = 'pager-btn';
-        b.title = title;
-        b.disabled = disabled;
-        b.textContent = label;
-        b.onclick = () => onPage(target);
-        return b;
-    };
-
-    const left = document.createElement('div');
-    left.className = 'pager-controls';
-    left.appendChild(mkBtn('«', 'First page', 1, page <= 1));
-    left.appendChild(mkBtn('‹', 'Previous page', page - 1, page <= 1));
-
-    const counter = document.createElement('span');
-    counter.textContent = `${page} / ${pages}`;
-    left.appendChild(counter);
-
-    left.appendChild(mkBtn('›', 'Next page', page + 1, page >= pages));
-    left.appendChild(mkBtn('»', 'Last page', pages, page >= pages));
-
-    const right = document.createElement('div');
-    right.className = 'pager-controls';
-
-    const rows = document.createElement('span');
-    rows.textContent = `${total} row${total === 1 ? '' : 's'}`;
-    right.appendChild(rows);
-
-    const per = document.createElement('div');
-    per.className = 'per-page';
-    per.innerHTML = '<label>Rows per page</label><select></select>';
-
-    const sel = per.querySelector('select');
-    [10, 25, 50, 100].forEach((n) => {
-        const o = document.createElement('option');
-        o.value = String(n);
-        o.textContent = String(n);
-        o.selected = n === perPage;
-        sel.appendChild(o);
-    });
-    sel.onchange = () => onPerPage(Number(sel.value));
-
-    right.appendChild(per);
-    container.appendChild(left);
-    container.appendChild(right);
-}
+let accountsPerPage = 25;
 
 async function loadAccounts() {
     accountsData = await fetch('/api/_admin/accounts').then((r) => r.json());
@@ -75,15 +20,13 @@ async function renderAccounts() {
 
     document.getElementById('accountsEmpty').classList.toggle('hidden', meta.total > 0);
 
-    makePager(document.getElementById('accountsPager'), {
-        page: meta.page,
-        total: meta.total,
-        perPage: meta.pageSize,
+    ui.pager(document.getElementById('accountsPager'), {
+        ...meta,
         onPage: (p) => {
             accountsPage = p;
             renderAccounts();
         },
-        onPerPage: (n) => {
+        onPageSize: (n) => {
             accountsPerPage = n;
             accountsPage = 1;
             renderAccounts();
