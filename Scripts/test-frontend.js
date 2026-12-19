@@ -878,6 +878,23 @@ test('SqlProtocolsMatchServer', () => {
     );
 });
 
+test('SchemaLinksSurviveSanitizer', () => {
+    let policy;
+    const parsed = [];
+    const DOMPurify = {
+        sanitize: (html) => {
+            parsed.push(html);
+            return { querySelector: (tag) => ({ innerHTML: tag }) };
+        }
+    };
+    const window = { DOMPurify, trustedTypes: true };
+    const trustedTypes = { createPolicy: (_, rules) => (policy = rules) };
+    new Function('window', 'trustedTypes', 'DOMPurify', read('js/trusted-types.js'))(window, trustedTypes, DOMPurify);
+
+    assert.strictEqual(policy.createHTML('<path d="M 0 0"/>'), 'svg');
+    assert.deepStrictEqual(parsed, ['<svg><path d="M 0 0"/></svg>'], 'a bare path parsed as html is stripped');
+});
+
 test('SchemaLayoutPlacesReferencingTablesLeft', () => {
     const schema = read('js/schema.js');
     const slice = schema.slice(

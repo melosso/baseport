@@ -164,8 +164,8 @@ function renderSchemaLinks() {
         nodeEl.querySelectorAll('.schema-field').forEach((fieldEl) => {
             const fr = fieldEl.getBoundingClientRect();
             const nr = nodeEl.getBoundingClientRect();
-            const sx = n.x + (fr.right - nr.left);
-            const sy = n.y + (fr.top - nr.top) + fr.height / 2;
+            const sx = n.x + (fr.right - nr.left) / schemaZoomLevel;
+            const sy = n.y + (fr.top - nr.top + fr.height / 2) / schemaZoomLevel;
             const target = schemaRefs[nodeEl.dataset.pid]?.[fieldEl.dataset.field];
             if (!target || !schemaNodes[target]) return;
             const t = schemaNodes[target];

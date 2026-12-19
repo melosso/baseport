@@ -383,7 +383,8 @@ class Bulk:
         self.batch = []
         self.written = 0
 
-        self.conn.execute("BEGIN")
+        # take the write lock before reading: upgrading a read transaction fails at once if the server wrote in between
+        self.conn.execute("BEGIN IMMEDIATE")
         self.indexes = self.conn.execute(
             "SELECT name, sql FROM sqlite_master"
             " WHERE type='index' AND tbl_name='_records' AND sql IS NOT NULL").fetchall()
@@ -461,8 +462,8 @@ def main():
     publish(shipments, "shipments", "Shipments", "Warehousing", SHIPMENTS_DOC)
 
     # has no forms: a table scoped per customer refuses public ones
-    invoices, fresh_i = table("Invoices", "One invoice per shipped order, visible to its own customer",
-                              invoice_fields(customers, orders))
+    invoices, _ = table("Invoices", "One invoice per shipped order, visible to its own customer",
+                        invoice_fields(customers, orders))
     publish(invoices, "invoices", "Invoices", "Sales", INVOICES_DOC, methods=("GET",))
     call("PATCH", f"/api/_admin/tables/{invoices}", {"scopeField": "Customer"})
 
@@ -483,10 +484,11 @@ def main():
     if fresh_s:
         shipment_forms(shipments)
 
-    if fresh_loc and fresh_p and fresh_c and fresh_sl and fresh_o and fresh_l and fresh_s and fresh_i:
+    ours = {locations, products, customers, stock_levels, orders, lines, shipments, invoices}
+    if not any(t["recordCount"] for t in call("GET", "/api/_admin/tables")[0] if t["id"] in ours):
         fill(args.db, counts, locations, products, customers, stock_levels, orders, lines, shipments, invoices)
     else:
-        print("  Records: skipped, some tables already existed")
+        print("  Records: skipped, the tables already hold records")
 
     seed_queries()
     seed_scope(args.db, invoices)
