@@ -15,6 +15,8 @@ OAS_SCHEMA_SHA256="ec53db6e114b768ff2d273b232bda210f51b70c5e57d57ac8daf7e8496a6e
 PREACT_VERSION="10.29.8"
 HTM_VERSION="3.1.1"
 DOMPURIFY_VERSION="3.5.1"
+INTER_VERSION="5.3.2"
+PHOSPHOR_VERSION="2.1.1"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -55,13 +57,15 @@ echo "$OAS_SCHEMA_SHA256  $TMP/oas.json" | sha256sum -c --quiet - || { echo "Ope
 mv "$TMP/oas.json" "$ROOT/Source/Baseport.Tests/Fixtures/oas-3.2-schema.json"
 echo "   verified, saved Baseport.Tests/Fixtures/oas-3.2-schema.json"
 
-echo "[Onest font]"
-FONTS_DIR="$ROOT/Source/Baseport/wwwroot/fonts"
-mkdir -p "$FONTS_DIR"
-CSS="$(curl -fsSL -H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36' \
-    'https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600&display=swap')"
-LATIN_URL="$(printf '%s\n' "$CSS" | grep -B1 'U+0000-00FF' | grep -o 'https://fonts.gstatic.com/[^)]*woff2' | head -1)"
-LATIN_EXT_URL="$(printf '%s\n' "$CSS" | grep -B1 'U+0100-02BA' | grep -o 'https://fonts.gstatic.com/[^)]*woff2' | head -1)"
-curl -fsSL "$LATIN_URL" -o "$FONTS_DIR/onest-latin.woff2"
-curl -fsSL "$LATIN_EXT_URL" -o "$FONTS_DIR/onest-latin-ext.woff2"
-echo "   saved:   wwwroot/fonts/onest-latin.woff2, onest-latin-ext.woff2"
+echo "[Inter font]"
+FONTS_DIR="../../fonts"
+mkdir -p "$VENDOR_DIR/$FONTS_DIR"
+vendor "@fontsource-variable/inter" "$INTER_VERSION" "files/inter-latin-wght-normal.woff2" "$FONTS_DIR/inter-latin.woff2"
+vendor "@fontsource-variable/inter" "$INTER_VERSION" "files/inter-latin-ext-wght-normal.woff2" "$FONTS_DIR/inter-latin-ext.woff2"
+vendor "@fontsource-variable/inter" "$INTER_VERSION" "LICENSE" "$FONTS_DIR/LICENSE-inter.txt"
+
+echo "[Phosphor icons]"
+vendor "@phosphor-icons/core" "$PHOSPHOR_VERSION" "assets" "../../.phosphor"
+vendor "@phosphor-icons/core" "$PHOSPHOR_VERSION" "LICENSE" "$FONTS_DIR/LICENSE-phosphor.txt"
+python3 "$ROOT/Scripts/build-icons.py" "$VENDOR_DIR/../../.phosphor" "$VENDOR_DIR/../../icons.css"
+rm -rf "$VENDOR_DIR/../../.phosphor"
