@@ -40,7 +40,7 @@ public sealed class PrivateUploadTests : FormTestHost
     private sealed record Setup(string Form, string Revision, string Bucket, string Owner);
 
     // Two file fields on one form: Contract in a private bucket, Photo in the database.
-    private async Task<Setup> CreateFormAsync(AppDbContext db, string types = "")
+    private async Task<Setup> CreateFormAsync(AppDbContext db, string types = "", string? showIf = null)
     {
         var owner = await SignInAsync(db);
         db.Fields.AddRange(
@@ -55,6 +55,9 @@ public sealed class PrivateUploadTests : FormTestHost
         document["actions"] = new JsonArray("submit", "view", "update");
         document["config"] = new JsonObject { ["ownerField"] = "Internal", ["audience"] = "authenticated" };
         document["layout"]!["fieldSettings"] = new JsonObject { ["Contract"] = new JsonObject { ["bucket"] = bucket.Id } };
+        if (showIf != null)
+            foreach (var row in document["layout"]!["rows"]!.AsArray().Where(r => r!["cols"]!.ToJsonString().Contains("Contract")))
+                row!["showIf"] = showIf;
         var saved = await SaveDraftAsync(draft.Id, document, draft.Tag);
         AssertStatus(200, saved);
         var published = await PublishAsync(draft.Id, saved.Tag);
@@ -233,6 +236,45 @@ public sealed class PrivateUploadTests : FormTestHost
 
         await db.Records.ExecuteDeleteAsync(Ct);
         Assert.Equal(1, await FileStore.ReclaimPrivateAsync(db, TimeSpan.Zero, Ct));
+        Assert.Empty(Objects());
+    }
+
+    [Fact]
+    public async Task InactiveFileFieldIsDiscarded()
+    {
+        await using var db = TestDb.Open(Connection);
+        var setup = await CreateFormAsync(db, showIf: "data.Subject === 'Other'");
+
+        AssertStatus(200, await UploadAsync(setup, null, ("Contract", "a.txt", "one")));
+
+        Assert.Empty(db.FormAttachments);
+        Assert.Empty(Objects());
+    }
+
+    [Fact]
+    public async Task WithdrawnFormRefusesUploadsAndDownloads()
+    {
+        await using var db = TestDb.Open(Connection);
+        var setup = await CreateFormAsync(db);
+        AssertStatus(200, await UploadAsync(setup, null, ("Contract", "a.txt", "one")));
+        var id = (await db.FormAttachments.SingleAsync(Ct)).Id;
+        AssertStatus(200, await UnpublishAsync(setup.Form, (await GetDraftAsync(setup.Form)).Tag));
+
+        AssertStatus(404, await UploadAsync(setup, null, ("Contract", "a.txt", "two")));
+        AssertStatus(404, await DownloadAsync(setup, id, setup.Owner));
+        Assert.Equal("one", (string?)(await SendAsync("GET", AdminAttachmentRoute, attachment: id)).Body);
+    }
+
+    [Fact]
+    public async Task LowDiskRefusesTheSubmission()
+    {
+        await using var db = TestDb.Open(Connection);
+        var setup = await CreateFormAsync(db);
+        var floor = FileStore.MinFreeBytes;
+        FileStore.MinFreeBytes = long.MaxValue / 2;
+        try { AssertStatus(507, await UploadAsync(setup, null, ("Contract", "a.txt", "one"))); }
+        finally { FileStore.MinFreeBytes = floor; }
+        Assert.Empty(db.Records);
         Assert.Empty(Objects());
     }
 
