@@ -40,23 +40,17 @@ public static class FragmentEndpoints
             var html = new StringBuilder();
             foreach (var t in ordered)
             {
-
-                var badges = t.IsProxy ? Html.Badge("proxy") : "";
-
-                var name = $"<strong>{Html.Text(t.Name)}</strong> {badges}" +
-                           (t.Description.Length > 0 ? $"<div class=\"muted\">{Html.Text(t.Description)}</div>" : "");
-
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/tables/{t.Id}")}>")
-                    .Append(Html.RawCell(name))
-                    .Append(Html.RawCell(Html.Num(t.Fields.Count)))
-                    .Append(Html.RawCell(Html.Num(formCounts.FirstOrDefault(f => f.TableId == t.Id)?.Count ?? 0)))
-
-                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("∞") : Html.Num(recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0)))
-                    .Append(Html.RawCell(t.ApiEnabled ? Html.Text(t.ApiName) : Html.Muted("Off")))
-                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.BytesHtml(DataSize(t))))
+                    .Append(Html.RawCell(Html.Object("table", "blue", t.Name) + (t.IsProxy ? " " + Html.Badge("proxy") : "")))
+                    .Append(Description(t.Description))
+                    .Append(Html.RawCell(Html.Num(t.Fields.Count), "r"))
+                    .Append(Html.RawCell(Html.Num(formCounts.FirstOrDefault(f => f.TableId == t.Id)?.Count ?? 0), "r"))
+                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.Num(recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0), "r"))
+                    .Append(Html.RawCell(t.ApiEnabled ? $"<code>{Html.Text(t.ApiName)}</code>" : Html.Muted("Off")))
+                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.BytesHtml(DataSize(t)), "r"))
                     .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") :
-                        $"<span class=\"muted\" title=\"Estimated from row and index-column counts; SQLite's dbstat isn't compiled into this build, this isn't an exact measurement.\">~{Html.BytesHtml(IndexSize(t))}</span>"))
-                    .Append(Html.RawCell($"<div class=\"field-row-actions\"><button class=\"btn btn-ghost btn-sm\"{Html.Click("navigate", $"/tables/{t.Id}")}>Open</button></div>"))
+                        $"<span class=\"muted\" title=\"Estimated from row and index-column counts; SQLite's dbstat isn't compiled into this build, this isn't an exact measurement.\">~{Html.BytesHtml(IndexSize(t))}</span>", "r"))
+                    .Append(Open($"/tables/{t.Id}"))
                     .Append("</tr>");
             }
             return Results.Text(html.ToString(), Fragment);
@@ -78,16 +72,18 @@ public static class FragmentEndpoints
             var result = await QueryEngine.ListAsync(db, table, Array.Empty<FieldDefinition>(), sortField, descending, q, page ?? 1, pageSize ?? 25,
                 systemSort: systemSort, ct: ctx.RequestAborted);
 
+            var zone = await ZoneAsync(db);
+            var choices = fields.ToDictionary(f => f.Name, f => FieldValidation.ParseOptions(f.OptionsJson));
             var html = new StringBuilder();
             foreach (var record in result.Records)
             {
                 var data = JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject ?? new JsonObject();
                 html.Append("<tr>");
                 foreach (var f in fields)
-                    html.Append(Html.Cell(Html.DisplayValue(data[f.Name])));
-                html.Append(Html.Cell(record.CreatedAt.ToLocalTime(), "muted"))
-                    .Append(Html.Cell(record.UpdatedAt.ToLocalTime(), "muted"))
-                    .Append(Html.RawCell(Html.Button("Delete", "deleteRecord", record.Id, Html.Shorten(identifier is null ? "" : Html.DisplayValue(data[identifier.Name])))))
+                    html.Append(ValueCell(f, data[f.Name], choices));
+                html.Append(Html.Cell(Html.When(record.CreatedAt, zone), "muted"))
+                    .Append(Html.Cell(Html.When(record.UpdatedAt, zone), "muted"))
+                    .Append(Html.RawCell(Html.IconButton("trash", "Delete record", "deleteRecord", record.Id, Html.Shorten(identifier is null ? "" : Html.DisplayValue(data[identifier.Name]))), "actions"))
                     .Append("</tr>");
             }
 
@@ -127,11 +123,11 @@ public static class FragmentEndpoints
                     _ => action.TriggerKind
                 };
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", path)}>")
-                    .Append(Html.RawCell($"<strong>{Html.Text(action.Name.Length == 0 ? "Untitled action" : action.Name)}</strong>"))
+                    .Append(Html.RawCell(Html.Object("lightning", "orange", action.Name.Length == 0 ? "Untitled action" : action.Name)))
                     .Append(Html.Cell(action.TableName))
                     .Append(Html.Cell(trigger))
-                    .Append(Html.RawCell(action.IsEnabled ? Html.Badge("Enabled") : Html.Badge("Disabled", "badge-required")))
-                    .Append(Html.RawCell($"<div class=\"field-row-actions\">{Html.Button("Open", "navigate", path)}</div>"))
+                    .Append(Html.RawCell(Status(action.IsEnabled ? "Enabled" : "Disabled", action.IsEnabled)))
+                    .Append(Open(path))
                     .Append("</tr>");
             }
             Paging(ctx, current, size, total, pages);
@@ -157,7 +153,7 @@ public static class FragmentEndpoints
             var authors = entries.Select(e => e.Form.DraftAuthorId ?? e.Latest?.AuthorId).OfType<string>().Distinct().ToArray();
             var users = await db.UserAccounts.Where(u => authors.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             var forms = entries.Select(e => e.Form);
-            string Status(FormConfig f) => f.IsPublished
+            string StatusOf(FormConfig f) => f.IsPublished
                 ? f.DraftJson == null ? "Published" : "Unpublished changes"
                 : latest[f.Id] == null ? "Draft" : "Unpublished";
 
@@ -173,13 +169,14 @@ public static class FragmentEndpoints
                     "title" => forms.OrderBy(f => f.Title, StringComparer.OrdinalIgnoreCase),
                     "kind" => forms.OrderBy(f => f.Kind, StringComparer.OrdinalIgnoreCase),
                     "table" => forms.OrderBy(f => tables.GetValueOrDefault(f.TableId) ?? "", StringComparer.OrdinalIgnoreCase),
-                    "status" => forms.OrderBy(Status),
+                    "status" => forms.OrderBy(StatusOf),
                     _ => forms.OrderByDescending(f => f.CreatedAt),
                 };
                 if (string.Equals(order, "desc", StringComparison.OrdinalIgnoreCase)) ordered = ordered.Reverse();
             }
 
             var origin = $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+            var zone = await ZoneAsync(db);
             var html = new StringBuilder();
             foreach (var f in ordered)
             {
@@ -187,24 +184,26 @@ public static class FragmentEndpoints
                 var author = f.DraftAuthorId ?? release?.AuthorId;
                 var editor = author == null ? "Unknown" : users.GetValueOrDefault(author) ?? author;
                 var shown = f.IsPublished ? FormDocument.Published(f) : FormDocument.Current(f);
-                var actions = string.Join(" ", shown.Actions.Select(Html.Tag));
+                var (icon, color, kinds) = f.Kind == FormKinds.List ? ("list-bullets", "green", "List")
+                    : shown.Actions.Contains(FormActions.Submit) ? ("clipboard-text", "blue", Actions(shown.Actions))
+                    : ("magnifying-glass", "orange", Actions(shown.Actions));
                 var audience = shown.Config.TryGetProperty("audience", out var value) && value.ToString() == "authenticated"
                     ? "Sign-in required" : "Public";
                 var version = f.IsPublished && release != null
-                    ? $"<div class=\"muted\">v{release.Version} {Html.Text(release.PublishedAt?.ToLocalTime())}</div>" : "";
+                    ? $" <span class=\"muted\" title=\"{(release.PublishedAt is { } at ? Html.When(at, zone) : "")}\">v{release.Version}</span>" : "";
                 var embed = f.IsPublished
-                    ? $"<input class=\"input embed-input\" aria-label=\"Embed code\" type=\"text\" readonly data-embed-src=\"{Html.Text($"{origin}/embed.js?id={f.Id}")}\"{Html.Click("selectText", "$el")}>" : "";
+                    ? Html.IconButton("copy", "Copy embed code", "copyEmbed", $"{origin}/embed.js?id={f.Id}") : "";
 
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/forms/{f.Id}")}>")
-                    .Append(Html.RawCell($"<strong>{Html.Text(shown.Title.Length > 0 ? shown.Title : "Untitled form")}</strong>" +
-                                         (shown.Description.Length > 0 ? $"<div class=\"muted\">{Html.Text(shown.Description)}</div>" : "")))
-                    .Append(Html.RawCell(Html.Badge(f.Kind == FormKinds.List ? "List" : "Form") + " " + actions))
+                    .Append(Html.RawCell(Html.Object(icon, color, shown.Title.Length > 0 ? shown.Title : "Untitled form")))
+                    .Append(Description(shown.Description))
+                    .Append(Html.Cell(kinds))
                     .Append(Html.Cell(tables.GetValueOrDefault(f.TableId) ?? "-"))
-                    .Append(Html.RawCell(Html.Badge(Status(f)) + version))
+                    .Append(Html.RawCell(Status(StatusOf(f), f.IsPublished) + version))
                     .Append(Html.Cell(audience))
                     .Append(Html.Cell(editor))
                     .Append(Html.RawCell(embed))
-                    .Append(Html.RawCell($"<div class=\"field-row-actions\"><button class=\"btn btn-ghost btn-sm\"{Html.Click("navigate", $"/forms/{f.Id}")}>Open</button></div>"))
+                    .Append(Open($"/forms/{f.Id}"))
                     .Append("</tr>");
             }
             return Results.Text(html.ToString(), Fragment);
@@ -226,18 +225,19 @@ public static class FragmentEndpoints
             var total = accounts.Count;
             var slice = accounts.Skip((current - 1) * size).Take(size).ToList();
 
+            var zone = await ZoneAsync(db);
             var html = new StringBuilder();
             foreach (var a in slice)
             {
                 html.Append("<tr>")
-                    .Append(Html.Cell(a.Id.Length > 8 ? a.Id[..8] + "…" : a.Id, "mono-id"))
+                    .Append(Html.Cell(a.Id, "mono-id"))
                     .Append(Html.RawCell($"<strong>{Html.Text(a.Username)}</strong>"))
                     .Append(Html.RawCell(a.Email.Length > 0 ? Html.Text(a.Email) : Html.Muted("-"), "muted"))
-                    .Append(Html.RawCell(a.Role == AccountRoles.Admin ? Html.Tag("admin") : Html.Muted("consumer")))
-                    .Append(Html.RawCell(AccessState(a)))
-                    .Append(Html.Cell(a.UpdatedAt.ToLocalTime(), "muted"))
-                    .Append(Html.Cell(a.CreatedAt.ToLocalTime(), "muted"))
-                    .Append(Html.RawCell(Html.IconButton(PencilIcon, "Edit", "openAccountForm", a.Id), "row-actions"))
+                    .Append(Html.RawCell(a.Role == AccountRoles.Admin ? Html.Badge(a.Role, "badge-purple") : Html.Text(a.Role)))
+                    .Append(Html.RawCell(AccessState(a, zone)))
+                    .Append(Html.Cell(Html.When(a.UpdatedAt, zone), "muted"))
+                    .Append(Html.Cell(Html.When(a.CreatedAt, zone), "muted"))
+                    .Append(Html.RawCell(Html.IconButton("pencil-simple", $"Edit {a.Username}", "openAccountForm", a.Id), "actions"))
                     .Append("</tr>");
             }
 
@@ -282,18 +282,19 @@ public static class FragmentEndpoints
 
             var logs = await ordered.Skip((current - 1) * size).Take(size).ToListAsync();
 
+            var zone = await ZoneAsync(db);
             var html = new StringBuilder();
             foreach (var l in logs)
             {
                 html.Append("<tr>")
-                    .Append(Html.Cell(l.CreatedAt.ToLocalTime(), "muted"))
-                    .Append(Html.Cell(l.UserId.Length > 8 ? l.UserId[..8] + "…" : (l.UserId.Length > 0 ? l.UserId : "-"), "mono-id"))
-                    .Append(Html.RawCell($"<code>{Html.Text(l.Method)}</code>"))
+                    .Append(Html.Cell(Html.When(l.CreatedAt, zone, seconds: true), "muted"))
+                    .Append(Html.Cell(l.UserId.Length > 0 ? l.UserId : "-", "mono-id"))
+                    .Append(Html.RawCell(Html.Badge(l.Method, MethodColor(l.Method))))
                     .Append(Html.RawCell($"<code>{Html.Text(l.Path)}</code>"))
 
                     .Append(l.Status >= 400 || l.Method == ClientErrorEndpoints.ClientMethod
-                        ? $"<td style=\"color:#d63d3d\">{Html.Text(l.Status > 0 ? l.Status.ToString() : "-")}</td>"
-                        : Html.Cell(l.Status))
+                        ? Html.Cell(l.Status > 0 ? l.Status.ToString() : "-", "r status-bad")
+                        : Html.Cell(l.Status, "r"))
                     .Append(Html.Cell(l.TableName.Length > 0 ? l.TableName : "-", "muted"))
                     .Append(Html.Cell(l.Message.Length > 0 ? l.Message : "-", "muted"))
                     .Append("</tr>");
@@ -333,15 +334,17 @@ public static class FragmentEndpoints
 
             if (result.Columns.Count == 0) return Results.Text("", Fragment);
 
-            var html = new StringBuilder("<div class=\"table-wrap\"><table class=\"table\"><thead><tr>");
-            foreach (var c in result.Columns) html.Append($"<th>{Html.Text(c)}</th>");
+            var html = new StringBuilder("<div class=\"table-wrap\"><table class=\"table lines\"><thead><tr>");
+            var numeric = result.Columns.Select((_, i) => result.Rows.Any(row => IsNumber(row[i])) &&
+                                                          result.Rows.All(row => row[i] is null || IsNumber(row[i]))).ToArray();
+            for (var i = 0; i < result.Columns.Count; i++)
+                html.Append($"<th{(numeric[i] ? " class=\"r\"" : "")}>{Html.Text(result.Columns[i])}</th>");
             html.Append("</tr></thead><tbody>");
             foreach (var row in result.Rows)
             {
                 html.Append("<tr>");
-                foreach (var value in row)
-
-                    html.Append(value is null ? Html.RawCell(Html.Muted("NULL")) : Html.Cell(value));
+                for (var i = 0; i < row.Count; i++)
+                    html.Append(row[i] is null ? Html.RawCell(Html.Muted("NULL"), numeric[i] ? "r" : null) : TextCell(Html.Text(row[i]), numeric[i] ? "r" : null));
                 html.Append("</tr>");
             }
             html.Append("</tbody></table></div>");
@@ -360,15 +363,71 @@ public static class FragmentEndpoints
         ctx.Response.Headers["X-Count-Exact"] = countExact ? "1" : "0";
     }
 
-    private static string AccessState(UserAccount a)
+    private static async Task<TimeZoneInfo> ZoneAsync(AppDbContext db) =>
+        TimeZoneInfo.TryFindSystemTimeZoneById((await db.SettingsAsync())?.TimeZone ?? "UTC", out var zone) ? zone : TimeZoneInfo.Utc;
+
+    private static string Open(string path) => Html.RawCell(Html.IconButton("caret-right", "Open", "navigate", path), "actions");
+
+    private static string Description(string text) => TextCell(Html.Text(text), "muted");
+
+    private static string Status(string text, bool on) => $"<span class=\"{(on ? "status-ok" : "status-off")}\">{Html.Text(text)}</span>";
+
+    private static string Actions(IEnumerable<string> actions) =>
+        string.Join(", ", actions.Select(a => char.ToUpperInvariant(a[0]) + a[1..]));
+
+    private static string MethodColor(string method) => method switch
     {
-        if (a.IsDisabled) return Html.Tag("disabled");
-        if (!a.ApiEnabled) return Html.Muted("no API");
-        if (a.ApiTokenExpiresAt is { } expiry && expiry <= DateTime.UtcNow) return Html.Tag("token expired");
-        return Html.Tag("API") + " " + Html.Muted($"until {a.ApiTokenExpiresAt?.ToLocalTime():d}");
+        "POST" => "badge-blue",
+        "PUT" or "PATCH" => "badge-orange",
+        "DELETE" or ClientErrorEndpoints.ClientMethod => "badge-red",
+        _ => ""
+    };
+
+    private static bool IsNumber(string? value) =>
+        value is { Length: > 0 } && !(value.Length > 1 && value[0] == '0' && char.IsAsciiDigit(value[1])) &&
+        double.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out _);
+
+    // Long text keeps one row: the cell ellipsizes and the title carries the rest.
+    private static string TextCell(string html, string? className = null) =>
+        html.Length > 80 ? $"<td class=\"{className} long\" title=\"{html}\">{html}</td>" : Html.RawCell(html, className);
+
+    private static readonly string[] ChoiceColors = ["badge-blue", "badge-orange", "badge-green", "", "badge-red", "badge-purple"];
+
+    private static string ValueCell(FieldDefinition field, JsonNode? value, IReadOnlyDictionary<string, IReadOnlyList<string>> choices)
+    {
+        if (value is null) return Html.RawCell("");
+        switch (field.DataType)
+        {
+            case "select" or "multiselect":
+                var options = choices[field.Name];
+                var values = value is JsonArray many ? many.Select(Html.DisplayValue) : [Html.DisplayValue(value)];
+                return Html.RawCell(string.Join(" ", values.Where(v => v.Length > 0).Select(v =>
+                {
+                    var at = options.ToList().IndexOf(v);
+                    return Html.Badge(v, at < 0 ? null : ChoiceColors[at % ChoiceColors.Length]);
+                })));
+            case "reference":
+                var id = Html.DisplayValue(value);
+                return Html.RawCell(id.Length == 0 ? "" : Html.Badge(id, "badge-ref"));
+            case "currency" when FieldValidation.TryNumber(value, out var amount):
+                return Html.RawCell(Html.Num(amount, field.Scale ?? 2), "r");
+            case "password":
+                return Html.RawCell(Html.Muted("••••••••"));
+            case "number":
+                return Html.Cell(Html.DisplayValue(value), "r");
+            default:
+                return TextCell(Html.Text(Html.DisplayValue(value)));
+        }
     }
 
-    private const string PencilIcon =
-        "<svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" " +
-        "stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z\"/></svg>";
+    private static string AccessState(UserAccount a, TimeZoneInfo zone)
+    {
+        if (a.IsDisabled) return Status("Disabled", false);
+        if (!a.ApiEnabled) return Html.Muted("No API");
+        if (a.ApiTokenExpiresAt is not { } expiry) return Html.Muted("No token");
+        return expiry <= DateTime.UtcNow
+            ? "<span class=\"status-bad\">Token expired</span>"
+            : $"{Status("API", true)} {Html.Muted($"until {Html.When(expiry, zone)[..10]}")}";
+    }
 }

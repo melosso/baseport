@@ -60,29 +60,36 @@ public static class Html
         return $"{Num(v, unit == "B" ? 0 : 1)} {unit}";
     }
 
-    public static string Tag(object? value) => $"<span class=\"tag\">{Text(value)}</span>";
-
     public static string Badge(object? value, string? extra = null) =>
         $"<span class=\"badge{(extra is null ? "" : " " + extra)}\">{Text(value)}</span>";
 
-    public static string Button(string label, string function, params string[] args) =>
-        $"<button class=\"btn btn-ghost btn-sm\"{Click(function, args)}>{Text(label)}</button>";
+    public static string Icon(string name, string? extra = null) =>
+        $"<i class=\"ph ph-{name}{(extra is null ? "" : " " + extra)}\" aria-hidden=\"true\"></i>";
+
+    public static string Object(string icon, string color, string name) =>
+        $"<span class=\"object\">{Icon(icon + "-fill", color)}<strong>{Text(name)}</strong></span>";
 
     public static string IconButton(string icon, string title, string function, params string[] args) =>
-        $"<button class=\"icon-btn\" title=\"{Text(title)}\"{Click(function, args)}>{icon}</button>";
+        $"<button type=\"button\" class=\"icon-btn{(icon == "trash" ? " danger" : "")}\" title=\"{Text(title)}\" aria-label=\"{Text(title)}\"{Click(function, args)}>{Icon(icon)}</button>";
+
+    public static string When(DateTime utc, TimeZoneInfo zone, bool seconds = false) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone)
+            .ToString(seconds ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     public static string Click(string function, params string[] args) =>
         $" data-click=\"{Text(function)}\"" + (args.Length == 0 ? "" : $" data-args=\"{Text(JsonSerializer.Serialize(args))}\"");
-
-    private static readonly System.Text.Json.JsonSerializerOptions DisplayJson =
-        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static string DisplayValue(System.Text.Json.Nodes.JsonNode? node)
     {
         if (node is null) return "";
         if (node is System.Text.Json.Nodes.JsonArray arr)
             return string.Join(", ", arr.Select(DisplayValue));
-        if (node is System.Text.Json.Nodes.JsonObject) return node.ToJsonString(DisplayJson);
+        if (node is System.Text.Json.Nodes.JsonObject obj)
+        {
+            var named = obj.Any(m => m.Value is not null && m.Value.GetValueKind() != JsonValueKind.String);
+            return string.Join(", ", obj.Select(m => (m.Key, Shown: DisplayValue(m.Value))).Where(m => m.Shown.Length > 0)
+                .Select(m => named ? $"{m.Key} {m.Shown}" : m.Shown));
+        }
         return node.ToString();
     }
 

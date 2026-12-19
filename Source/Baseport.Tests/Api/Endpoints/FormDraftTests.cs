@@ -33,13 +33,13 @@ public sealed class FormDraftTests : FormTestHost
         var id = draft.Id;
         var rows = await Rows();
         Assert.Contains("Draft", rows);
-        Assert.DoesNotContain("data-embed-src", rows);
+        Assert.DoesNotContain("copyEmbed", rows);
 
         var published = await PublishAsync(id, draft.Tag);
         rows = await Rows();
         Assert.Contains("Published", rows);
         Assert.Contains("v1", rows);
-        Assert.Contains("data-embed-src", rows);
+        Assert.Contains("copyEmbed", rows);
 
         var document = draft.Document;
         document["title"] = "New <title>";
@@ -56,7 +56,7 @@ public sealed class FormDraftTests : FormTestHost
         Assert.Contains("Unpublished", rows);
         Assert.Contains("Sign-in required", rows);
         Assert.Contains("New &lt;title&gt;", rows);
-        Assert.DoesNotContain("data-embed-src", rows);
+        Assert.DoesNotContain("copyEmbed", rows);
     }
 
     [Fact]

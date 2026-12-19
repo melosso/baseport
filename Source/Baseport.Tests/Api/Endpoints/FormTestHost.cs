@@ -118,7 +118,7 @@ public abstract class FormTestHost : IDisposable
         var values = request.RouteValues;
         bool HasParameter(string name) => path.Contains("{" + name + "}", StringComparison.Ordinal);
 
-        var key = HasParameter("publicId") ? "publicId" : "fpid";
+        var key = HasParameter("publicId") ? "publicId" : HasParameter("tableId") ? "tableId" : "fpid";
         request.Method = method;
         request.Path = path.Replace("{" + key + "}", id);
         if (id != null) values[key] = id;
@@ -159,7 +159,7 @@ public abstract class FormTestHost : IDisposable
         ctx.Response.Body = output;
         await route.RequestDelegate!(ctx);
 
-        var isHtml = path is HostedRoute or FormListFragment;
+        var isHtml = path == HostedRoute || path.StartsWith("/api/_admin/fragments/", StringComparison.Ordinal);
         JsonNode? content = output.Length == 0 ? null
             : isHtml ? JsonValue.Create(Encoding.UTF8.GetString(output.ToArray()))
             : JsonNode.Parse(output.ToArray());

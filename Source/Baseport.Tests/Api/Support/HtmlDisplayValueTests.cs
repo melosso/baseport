@@ -18,6 +18,14 @@ public class HtmlDisplayValueTests
         Assert.DoesNotContain("\\u", shown);
     }
 
+    [Theory]
+    [InlineData("""{"Street":"Main 1","City":"Ghent","Zip":""}""", "Main 1, Ghent")]
+    [InlineData("""{"Net":100,"Vat":21}""", "Net 100, Vat 21")]
+    [InlineData("""{"Name":"A","Rows":2,"Gone":null}""", "Name A, Rows 2")]
+    [InlineData("{}", "")]
+    public void ObjectReadsAsText(string json, string expected) =>
+        Assert.Equal(expected, Html.DisplayValue(JsonNode.Parse(json)));
+
     [Fact]
     public void ObjectListDisplaysTypedValues()
     {
