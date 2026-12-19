@@ -878,6 +878,35 @@ test('SqlProtocolsMatchServer', () => {
     );
 });
 
+test('SchemaLayoutReducesLinkCrossings', () => {
+    const schema = read('js/schema.js');
+    const slice = schema.slice(
+        schema.indexOf('// referencing tables left of'),
+        schema.indexOf('function renderSchemaLinks')
+    );
+    const layout = (schemaRefs) =>
+        new Function('schemaRefs', 'tables', slice + '; return layoutSchema(tables, () => 100);')(
+            schemaRefs,
+            Object.keys(schemaRefs).map((id) => ({ id, name: id }))
+        );
+
+    const refs = { l1: { A: 'a', D: 'd' }, l2: { B: 'b', C: 'c' }, a: {}, b: {}, c: {}, d: {}, aLoose: {} };
+    const nodes = layout(refs);
+    const links = Object.entries(refs).flatMap(([id, r]) => Object.values(r).map((to) => [nodes[id].y, nodes[to].y]));
+    const crossed = links.some(([a, b]) => links.some(([c, d]) => a < c && b > d));
+    assert.ok(!crossed, 'links cross although an order without crossings exists');
+    assert.ok(
+        ['a', 'b', 'c', 'd'].every((id) => nodes[id].y < nodes.aLoose.y),
+        'an unlinked table sits between linked ones'
+    );
+
+    const star = layout({ a: {}, hub: {}, z: {}, p: { H: 'hub', A: 'a' }, q: { H: 'hub' }, r: { H: 'hub', Z: 'z' } });
+    const [low, high] = [star.a.y, star.z.y].sort((m, n) => m - n);
+    assert.ok(low < star.hub.y && star.hub.y < high, 'the most linked table is not in the middle');
+
+    assert.strictEqual(Object.keys(layout({ a: {}, b: {} })).length, 2, 'a schema without links lost tables');
+});
+
 test('SchemaLinksSurviveSanitizer', () => {
     let policy;
     const parsed = [];

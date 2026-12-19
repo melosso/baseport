@@ -122,28 +122,107 @@ function layoutSchema(tables, heightOf) {
     const name = Object.fromEntries(tables.map((t) => [t.id, t.name]));
     ids.forEach((id) => columns[level[id]].push(id));
 
-    const rank = {};
-    columns.forEach((column) => {
-        const weight = (id) => {
-            const placed = targets(id).filter((x) => rank[x] !== undefined);
-            return placed.length ? placed.reduce((sum, x) => sum + rank[x], 0) / placed.length : Infinity;
-        };
-        column.sort((a, b) => weight(a) - weight(b) || name[a].localeCompare(name[b]));
-        column.forEach((id, i) => {
-            rank[id] = i;
-        });
+    const links = ids.flatMap((id) => targets(id).map((x) => [id, x]));
+    const linkCount = Object.fromEntries(ids.map((id) => [id, links.filter((l) => l.includes(id)).length]));
+    const loose = ids.filter((id) => !linkCount[id]).sort((a, b) => name[a].localeCompare(name[b]));
+
+    // most linked table in the middle, the rest alternating around it
+    columns.forEach((column, lvl) => {
+        const middleOut = [];
+        column
+            .filter((id) => linkCount[id])
+            .sort((a, b) => linkCount[b] - linkCount[a] || name[a].localeCompare(name[b]))
+            .forEach((id, i) => (i % 2 ? middleOut.unshift(id) : middleOut.push(id)));
+        columns[lvl] = middleOut;
     });
 
-    const nodes = {};
-    columns.forEach((column, lvl) => {
-        let y = 0;
-        column.forEach((id) => {
-            const h = heightOf(id);
-            nodes[id] = { x: (deepest - lvl) * 320, y, w: 240, h };
-            y += h + 44;
+    const height = Object.fromEntries(ids.map((id) => [id, heightOf(id)]));
+    const place = () => {
+        const nodes = {};
+        const tall = columns.map((column) => column.reduce((sum, id) => sum + height[id] + 44, 0));
+        const tallest = Math.max(...tall);
+        columns.forEach((column, lvl) => {
+            let y = Math.round((tallest - tall[lvl]) / 2);
+            [...column, ...(lvl ? [] : loose)].forEach((id) => {
+                nodes[id] = { x: (deepest - lvl) * 320, y, w: 240, h: height[id] };
+                y += height[id] + 44;
+            });
         });
+        return nodes;
+    };
+    const middle = (n) => n.y + n.h / 2;
+
+    let best = place();
+    let bestScore = scoreSchemaLinks(best, links);
+    const keepBetter = () => {
+        const nodes = place();
+        const score = scoreSchemaLinks(nodes, links);
+        const fewer = score.crossings - bestScore.crossings || score.length - bestScore.length;
+        if (fewer >= 0) return false;
+        best = nodes;
+        bestScore = score;
+        return true;
+    };
+    for (let sweep = 0; sweep < 8; sweep++) {
+        const leftward = sweep % 2 === 0;
+        const order = columns.map((_, lvl) => lvl);
+        (leftward ? order : order.reverse()).forEach((lvl) => {
+            const nodes = place();
+            const weight = {};
+            columns[lvl].forEach((id) => {
+                const near = links
+                    .filter((l) => l.includes(id))
+                    .map(([from, to]) => (from === id ? to : from))
+                    .filter((x) => (leftward ? level[x] < lvl : level[x] > lvl));
+                weight[id] = near.length
+                    ? near.reduce((sum, x) => sum + middle(nodes[x]), 0) / near.length
+                    : middle(nodes[id]);
+            });
+            columns[lvl].sort((a, b) => weight[a] - weight[b]);
+        });
+        keepBetter();
+    }
+
+    // shortcut: swapping rescores every pair of links, so it stops at 150 links; score incrementally past that
+    let improved = links.length <= 150;
+    if (improved) columns.forEach((column) => column.sort((a, b) => best[a].y - best[b].y));
+    while (improved) {
+        improved = false;
+        columns.forEach((column) => {
+            for (let i = 1; i < column.length; i++) {
+                [column[i - 1], column[i]] = [column[i], column[i - 1]];
+                if (keepBetter()) improved = true;
+                else [column[i - 1], column[i]] = [column[i], column[i - 1]];
+            }
+        });
+    }
+    return best;
+}
+
+// treats each link as a straight line between card centres
+function scoreSchemaLinks(nodes, links) {
+    const lines = links.map((link) => {
+        const [a, b] = link.map((id) => nodes[id]).sort((m, n) => m.x - n.x);
+        const ay = a.y + a.h / 2;
+        const by = b.y + b.h / 2;
+        return {
+            link,
+            x1: a.x,
+            x2: b.x,
+            rise: Math.abs(by - ay),
+            at: (x) => ay + ((by - ay) * (x - a.x)) / (b.x - a.x)
+        };
     });
-    return nodes;
+    let crossings = 0;
+    lines.forEach((p, i) =>
+        lines.slice(i + 1).forEach((q) => {
+            if (p.link.some((id) => q.link.includes(id))) return;
+            const from = Math.max(p.x1, q.x1);
+            const to = Math.min(p.x2, q.x2);
+            if (from < to && (p.at(from) - q.at(from)) * (p.at(to) - q.at(to)) < 0) crossings++;
+        })
+    );
+    return { crossings, length: lines.reduce((sum, l) => sum + l.rise, 0) };
 }
 
 function renderSchemaLinks() {
@@ -261,113 +340,128 @@ function resetSchemaLayout() {
 function exportSchemaWebp() {
     const canvas = document.getElementById('schemaCanvas');
     if (!canvas || !canvas.clientWidth) return;
-    const dpr = window.devicePixelRatio || 1;
+    const ratio = Math.max(2, window.devicePixelRatio || 1);
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     const z = schemaZoomLevel;
     const out = document.createElement('canvas');
-    out.width = Math.round(W * dpr);
-    out.height = Math.round(H * dpr);
+    out.width = Math.round(W * ratio);
+    out.height = Math.round(H * ratio);
     const ctx = out.getContext('2d');
-    const cs = getComputedStyle(canvas);
-    const hsl = (n) => `hsl(${cs.getPropertyValue('--' + n).trim()})`;
-    const card = hsl('card');
-    const fg = hsl('foreground');
-    const muted = hsl('muted');
-    const mutedFg = hsl('muted-foreground');
-    const border = hsl('border');
-    const round = (x, y, w, h, r) => {
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
-        else ctx.rect(x, y, w, h);
-    };
+    const view = canvas.getBoundingClientRect();
+    const left = view.left + canvas.clientLeft;
+    const top = view.top + canvas.clientTop;
+    const styles = getComputedStyle(canvas);
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = muted;
+    ctx.scale(ratio, ratio);
+    ctx.fillStyle = getComputedStyle(document.body).backgroundColor;
     ctx.fillRect(0, 0, W, H);
-    ctx.beginPath();
-    ctx.rect(0, 0, W, H);
-    ctx.clip();
-    ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * schemaPan.x, dpr * schemaPan.y);
-
-    const nodeEls = [...document.querySelectorAll('.schema-node')];
-    nodeEls.forEach((el) => {
-        const n = schemaNodes[el.dataset.pid];
-        if (!n) return;
-        const nr = el.getBoundingClientRect();
-        const anchors = [...el.querySelectorAll('.schema-field')].map((f) => {
-            const fr = f.getBoundingClientRect();
-            return {
-                el: f,
-                x: n.x + (fr.left - nr.left) / z,
-                y: n.y + (fr.top - nr.top) / z + fr.height / 2 / z
-            };
-        });
-        const pid = el.dataset.pid;
-
-        ctx.strokeStyle = `hsl(${cs.getPropertyValue('--muted-foreground').trim()} / .55)`;
-        ctx.lineWidth = 1.5;
-        anchors.forEach((a) => {
-            const target = schemaRefs[pid]?.[a.el.dataset.field];
-            if (!target || !schemaNodes[target]) return;
-            const t = schemaNodes[target];
-            const dx = Math.max(40, (t.x - a.x) / 2);
+    ctx.fillStyle = styles.backgroundColor;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `hsl(${styles.getPropertyValue('--border').trim()})`;
+    for (let x = 12; x < W; x += 24) {
+        for (let y = 12; y < H; y += 24) {
             ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.bezierCurveTo(a.x + dx, a.y, t.x - dx, t.y + t.h / 2, t.x, t.y + t.h / 2);
-            ctx.stroke();
-        });
-
-        round(n.x, n.y, n.w, n.h, 6);
-        ctx.fillStyle = card;
-        ctx.fill();
-        ctx.strokeStyle = border;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        const hr = el.querySelector('.schema-node-head').getBoundingClientRect();
-        ctx.strokeStyle = border;
-        ctx.beginPath();
-        ctx.moveTo(n.x, n.y + (hr.bottom - nr.top) / z);
-        ctx.lineTo(n.x + n.w, n.y + (hr.bottom - nr.top) / z);
-        ctx.stroke();
-
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = fg;
-        ctx.font = "600 13px -apple-system, Ubuntu, Roboto, Arial, 'Liberation Sans', sans-serif";
-        ctx.fillText(
-            el.querySelector('.schema-node-name').textContent,
-            n.x + 12,
-            n.y + (hr.top - nr.top) / z + hr.height / 2 / z
-        );
-
-        anchors.forEach((a) => {
-            const codeEl = a.el.querySelector('code');
-            ctx.font = "12px ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace";
-            const tw = ctx.measureText(codeEl.textContent).width;
-            ctx.fillStyle = muted;
-            round(a.x, a.y - 8, tw + 12, 16, 3);
+            ctx.arc(x, y, 1, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = fg;
-            ctx.fillText(codeEl.textContent, a.x + 6, a.y);
-            const typeEl = a.el.querySelector('.type-badge');
-            if (typeEl) {
-                ctx.fillStyle = mutedFg;
-                ctx.font = "11px -apple-system, Ubuntu, Roboto, Arial, 'Liberation Sans', sans-serif";
-                ctx.fillText(typeEl.textContent, a.x + tw + 18, a.y);
-            }
-        });
+        }
+    }
+
+    ctx.save();
+    ctx.translate(schemaPan.x, schemaPan.y);
+    ctx.scale(z, z);
+    document.querySelectorAll('#schemaLinks path').forEach((path) => {
+        const link = getComputedStyle(path);
+        ctx.strokeStyle = link.stroke;
+        ctx.lineWidth = parseFloat(link.strokeWidth);
+        ctx.stroke(new Path2D(path.getAttribute('d')));
+    });
+    ctx.restore();
+
+    document.querySelectorAll('.schema-node').forEach((node) => {
+        [node, ...node.querySelectorAll('*')].forEach((el) => paintSchemaElement(ctx, el, left, top, z));
     });
 
-    out.toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'schema.webp';
-        a.click();
-        URL.revokeObjectURL(url);
-    }, 'image/webp');
+    out.toBlob(
+        (blob) => {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'schema.webp';
+            a.click();
+            URL.revokeObjectURL(url);
+        },
+        'image/webp',
+        1
+    );
+}
+
+// paints the box and text the browser laid out, so the export follows the stylesheet
+function paintSchemaElement(ctx, el, left, top, z) {
+    const cs = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    const x = box.left - left;
+    const y = box.top - top;
+    const line = parseFloat(cs.borderBottomWidth) * z;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, box.width, box.height, parseFloat(cs.borderTopLeftRadius) * z);
+    if (cs.boxShadow !== 'none') {
+        // canvas shadows ignore the transform, so they are sized in output pixels
+        const scale = ctx.getTransform().a * z;
+        ctx.shadowColor = 'rgb(0 0 0 / 0.08)';
+        ctx.shadowOffsetY = 4 * scale;
+        ctx.shadowBlur = 12 * scale;
+    }
+    ctx.fillStyle = cs.backgroundColor;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    if (line) {
+        ctx.strokeStyle = cs.borderBottomColor;
+        ctx.lineWidth = line;
+        ctx.beginPath();
+        if (parseFloat(cs.borderTopWidth)) {
+            const radius = Math.max(0, parseFloat(cs.borderTopLeftRadius) * z - line / 2);
+            ctx.roundRect(x + line / 2, y + line / 2, box.width - line, box.height - line, radius);
+        } else {
+            ctx.moveTo(x, y + box.height - line / 2);
+            ctx.lineTo(x + box.width, y + box.height - line / 2);
+        }
+        ctx.stroke();
+    }
+
+    ctx.fillStyle = cs.color;
+    ctx.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * z}px ${cs.fontFamily}`;
+    const room = box.width - (parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) * z;
+    el.childNodes.forEach((child) => {
+        if (child.nodeType !== Node.TEXT_NODE) return;
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        const clipped = cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth;
+        const full = child.textContent;
+        // a wrapped label has one rect per line, so each character goes to the line it sits on
+        const lines = [];
+        for (let i = 0; i < full.length; i++) {
+            range.setStart(child, i);
+            range.setEnd(child, i + 1);
+            const at = range.getClientRects()[0];
+            if (!at?.width) continue;
+            const last = lines[lines.length - 1];
+            if (last && Math.abs(last.top - at.top) < 1) last.text += full[i];
+            else lines.push({ text: full[i], left: at.left, top: at.top });
+        }
+        lines.forEach((row) => {
+            let text = row.text;
+            if (clipped) {
+                while (text && ctx.measureText(text + '…').width > room) text = text.slice(0, -1);
+                text += '…';
+            }
+            ctx.fillText(text, row.left - left, row.top - top + ctx.measureText(text).fontBoundingBoxAscent);
+        });
+    });
+    ctx.restore();
 }
 
 (function initSchemaCanvas() {
