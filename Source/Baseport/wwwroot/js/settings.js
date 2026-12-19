@@ -76,8 +76,7 @@ async function loadSettings() {
     ui.fillOptions(document.getElementById('settingsCurrency'), ui.currencyOptions(), settingsData.currency || 'EUR');
     ui.fillOptions(document.getElementById('settingsTimeZone'), ui.timeZoneOptions(), settingsData.timeZone || 'UTC');
     ui.timeZone(settingsData.timeZone || 'UTC');
-    document.getElementById('settingsAllowedOrigins').value = settingsData.allowedOrigins || '';
-    renderAllowedOrigins(settingsData.allowedOrigins || '');
+    renderSites();
     document.getElementById('settingsBackupRetention').value = settingsData.backupRetention ?? 5;
     document.getElementById('settingsS3ExportEnabled').checked = settingsData.s3ExportEnabled === true;
     document.getElementById('settingsS3Bucket').value = settingsData.s3Bucket || '';
@@ -479,7 +478,7 @@ async function saveJob(key, patch, btn) {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}`, {
             method: 'PUT',
             body: patch,
-            failure: 'The job couldn\'t be saved.'
+            failure: "The job couldn't be saved."
         });
         if (!res) return;
         ui.toast('Job updated.', 'success');
@@ -497,7 +496,7 @@ async function runJobNow(key, name, btn) {
     await ui.busy(btn, async () => {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}/run`, {
             method: 'POST',
-            failure: 'The job couldn\'t be started.'
+            failure: "The job couldn't be started."
         });
         if (!res) return;
         ui.toast('Job finished.', 'success');
@@ -691,37 +690,80 @@ function deleteCurrentTable() {
     });
 }
 
-function renderAllowedOrigins(stored) {
-    const list = document.getElementById('allowedOriginList');
-    const empty = document.getElementById('allowedOriginsEmpty');
-    if (!list) return;
-    const origins = (stored || '')
-        .split('\n')
-        .map((o) => o.trim())
-        .filter(Boolean);
-    list.replaceChildren(
-        ...origins.map((origin) => {
-            const li = document.createElement('li');
-            li.textContent = origin;
-            return li;
-        })
-    );
-    empty.classList.toggle('hidden', origins.length > 0);
+function siteList() {
+    return (settingsData.allowedOrigins || '').split('\n').filter(Boolean);
 }
 
-async function saveAllowedOrigins(btn) {
-    await ui.busy(btn, async () => {
-        const saved = await ui.send('/api/_admin/settings', {
-            method: 'PUT',
-            body: {
-                allowedOrigins: document.getElementById('settingsAllowedOrigins').value
-            },
-            ok: 'Allowed sites saved.'
-        });
-        if (!saved) return;
-        document.getElementById('settingsAllowedOrigins').value = saved.allowedOrigins || '';
-        renderAllowedOrigins(saved.allowedOrigins || '');
+function renderSites() {
+    const sites = siteList();
+    document.getElementById('siteEmpty').classList.toggle('hidden', sites.length > 0);
+    document.getElementById('siteBody').replaceChildren(
+        ...sites.map((origin) => {
+            const tr = ui.el('tr', 'row-link');
+            tr.onclick = () => openSiteSheet(origin);
+            const actions = ui.el('td', 'cell-actions end');
+            actions.append(ui.button('Edit', () => openSiteSheet(origin), { size: 'btn-sm', variant: 'btn-outline' }));
+            tr.append(ui.el('td', 'mono', { textContent: origin }), actions);
+            return tr;
+        })
+    );
+}
+
+async function saveSites(sites, success) {
+    const saved = await ui.send('/api/_admin/settings', {
+        method: 'PUT',
+        body: { allowedOrigins: sites.join('\n') },
+        success,
+        failure: 'Could not save the sites.'
     });
+    if (!saved) return;
+    settingsData.allowedOrigins = saved.allowedOrigins;
+    ui.closeSheet();
+    renderSites();
+}
+
+function openSiteSheet(origin) {
+    const others = siteList().filter((o) => o !== origin);
+    const field = ui.field('Origin', {
+        id: 'siteOrigin',
+        value: origin || '',
+        placeholder: 'https://shop.example.com',
+        mono: true,
+        help: 'Scheme and domain, without a path.'
+    });
+    const body = ui.el('div');
+    body.append(field);
+
+    const actions = ui.el('div', 'form-actions');
+    if (origin)
+        actions.append(
+            ui.button(
+                'Delete',
+                async () => {
+                    const ok = await ui.confirm({
+                        title: 'Delete site',
+                        message: others.length
+                            ? `Remove ${origin}? Forms embedded there stop loading.`
+                            : `Remove ${origin}? It is the last site, so any site may embed a form afterwards.`,
+                        confirmLabel: 'Delete',
+                        danger: true
+                    });
+                    if (ok) await saveSites(others, 'Site deleted.');
+                },
+                { variant: 'btn-danger' }
+            ),
+            ui.el('div', 'form-actions-spacer')
+        );
+    const save = ui.button(origin ? 'Save' : 'Add site', () =>
+        ui.busy(save, async () => {
+            const value = field.ctrl.value.trim();
+            if (!value) return ui.toast('Enter an origin.', 'error');
+            const sites = origin ? siteList().map((o) => (o === origin ? value : o)) : [...others, value];
+            await saveSites(sites, origin ? 'Site saved.' : 'Site added.');
+        })
+    );
+    actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }), save);
+    ui.sheet(origin || 'Add site', body, actions);
 }
 
 /* single sign-on: OpenID Connect providers */

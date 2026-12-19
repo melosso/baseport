@@ -388,38 +388,22 @@
     <div class="settings-pane hidden" data-pane="sites">
         <div class="card">
             <div class="toolbar">
-                <h2>Allowed sites</h2>
-                <p class="muted">Origins where published forms may be embedded.</p>
+                <h2>Sites</h2>
+                <span class="spacer"></span>
+                <button class="btn btn-outline" data-click="openSiteSheet">Add site</button>
             </div>
-            <div class="setting-row">
-                <div class="setting-label">
-                    <label for="settingsAllowedOrigins">Origins</label>
-                    <p class="muted">
-                        Beware to include the scheme and domain. Specify one origin per line. Leave empty to allow any
-                        site.
-                    </p>
-                </div>
-                <textarea
-                    id="settingsAllowedOrigins"
-                    class="input textarea"
-                    rows="6"
-                    spellcheck="false"
-                    placeholder="https://shop.example.com&#10;https://portal.example.org"
-                ></textarea>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Origin</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="siteBody"></tbody>
+                </table>
             </div>
-            <div class="toolbar end">
-                <button class="btn" data-click="saveAllowedOrigins" data-args='["$el"]'>Save</button>
-            </div>
-        </div>
-        <div class="card">
-            <div class="toolbar">
-                <h2>In use</h2>
-                <p class="muted">Origins currently accepted.</p>
-            </div>
-            <ul class="api-table-list" id="allowedOriginList"></ul>
-            <p id="allowedOriginsEmpty" class="muted empty-hint">
-                No restrictions configured. Any site may embed a form.
-            </p>
+            <p id="siteEmpty" class="muted empty-hint">No sites listed. Any site may embed a form.</p>
         </div>
     </div>
 

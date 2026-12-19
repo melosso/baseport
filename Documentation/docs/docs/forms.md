@@ -246,12 +246,7 @@ The embed exposes CSS variables such as `--baseport-accent` and `--baseport-bord
 
 ## Allowed sites
 
-**Settings > Sites** lists the origins allowed to embed forms, one per line:
-
-```
-https://shop.example.com
-https://portal.example.org
-```
+**Settings > Sites** lists the origins allowed to embed forms. Choose **Add site** and enter a scheme and domain, such as `https://shop.example.com`.
 
 An empty list allows every origin. The list drives the `embed` CORS policy and `frame-ancestors`, so browsers block embeds from other origins. It is a browser policy, not access control.
 

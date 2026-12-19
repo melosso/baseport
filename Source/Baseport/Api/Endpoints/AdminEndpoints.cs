@@ -500,10 +500,10 @@ public static class AdminEndpoints
                 return Results.BadRequest(new { errors = new[] { "S3 export needs a bucket, an access key and a secret key before it can be turned on." } });
             if (body["allowedOrigins"] is JsonValue ov && ov.TryGetValue<string>(out var origins))
             {
-
-                var parsed = AllowedOrigins.Parse(origins);
-                s.AllowedOrigins = AllowedOrigins.Serialize(parsed);
-                EmbedOrigins.Set(s.AllowedOrigins);
+                // Dropping a mistyped origin could empty the list, which allows every site.
+                if (AllowedOrigins.Invalid(origins) is { } invalid)
+                    return Results.BadRequest(new { errors = new[] { $"'{invalid}' is not a site. Enter a scheme and domain, such as https://shop.example.com." } });
+                s.AllowedOrigins = AllowedOrigins.Serialize(AllowedOrigins.Parse(origins));
             }
 
             if (body["currency"] is JsonValue cv && cv.TryGetValue<string>(out var currency))
@@ -581,6 +581,7 @@ public static class AdminEndpoints
             await db.SaveChangesAsync();
             UserTokens.Configure(s);
             ProxyTarget.Configure(s);
+            EmbedOrigins.Set(s.AllowedOrigins);
             FileStore.Configure(s);
             return Results.Ok(new
             {

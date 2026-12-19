@@ -12,9 +12,13 @@ public static class EmbedOrigins
 public static class AllowedOrigins
 {
 
+    private static string[] Split(string? stored) =>
+        (stored ?? "").Split(['\n', '\r', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    public static string? Invalid(string? stored) => Split(stored).FirstOrDefault(o => Normalize(o).Length == 0);
+
     public static IReadOnlyList<string> Parse(string? stored) =>
-        (stored ?? "")
-            .Split(new[] { '\n', '\r', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        Split(stored)
             .Select(Normalize)
             .Where(o => o.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
