@@ -219,7 +219,21 @@ public class FormValidationTests
         Assert.Empty(FieldValidation.ValidateForm(form, Fields));
 
         form.LayoutJson = @"{""rows"":[{""t"":""row"",""showIf"":""data.Ghost =="",""cols"":[{""t"":""col"",""w"":12,""items"":[""Customer""]}]}]}";
-        Assert.Contains(FieldValidation.ValidateForm(form, Fields), e => e.Contains("show-if"));
+        Assert.Contains(FieldValidation.ValidateForm(form, Fields), e => e.Contains("condition"));
+    }
+
+    [Theory]
+    [InlineData("data[data.Customer]")]
+    [InlineData("data.Customer.unknown()")]
+    [InlineData("data.Customer === 'unfinished")]
+    public void RejectsUnsupportedVisibilityExpressions(string expression)
+    {
+        var form = Form(FormKinds.Form, "{}");
+        form.LayoutJson = $$"""
+            {"rows":[{"t":"row","cols":[{"items":["Customer"]}]},
+                     {"t":"row","showIf":"{{expression}}","cols":[{"items":["OrderNo"]}]}]}
+            """;
+        Assert.Contains(FieldValidation.ValidateForm(form, Fields), error => error.Contains("condition"));
     }
 
     [Fact]

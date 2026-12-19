@@ -16,7 +16,6 @@ public static class RateLimit
     public const string Upload = "upload";
     public const string Docs = "docs";
     public const string Health = "health";
-    public const string Records = "records";
 
     private static readonly (string Name, int PerMinute)[] Policies =
     {
@@ -40,20 +39,31 @@ public static class RateLimit
     public static string PartitionKey(HttpContext ctx, string policy) =>
         $"{policy}:{ctx.Request.RouteValues["fpid"] ?? ""}:{ClientKey(ctx)}";
 
-    public static void AddBaseportRateLimiter(this IServiceCollection services) =>
+    // Take a slot only after the request body is read, or a slow upload holds it for every caller.
+    internal static ValueTask<RateLimitLease> RecordSlotAsync(HttpContext ctx) =>
+        ctx.RequestServices.GetRequiredService<PartitionedRateLimiter<bool>>()
+            .AcquireAsync(HttpMethods.IsGet(ctx.Request.Method), 1, ctx.RequestAborted);
+
+    internal static IResult Busy(HttpContext ctx)
+    {
+        ctx.Response.Headers.RetryAfter = "1";
+        return ApiProblems.Write(ctx, ApiProblem.TooManyRequests, "The API is busy. Wait a second and try again.");
+    }
+
+    public static void AddBaseportRateLimiter(this IServiceCollection services)
+    {
+        // SQLite calls occupy workers even through the async API. Limit reads across
+        // all tables and let one write prepare while another holds SQLite's write lock.
+        services.AddSingleton(_ => PartitionedRateLimiter.Create<bool, bool>(read =>
+            RateLimitPartition.GetConcurrencyLimiter(read, _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = read ? Math.Clamp(Environment.ProcessorCount - 2, 1, 16) : 2,
+                QueueLimit = 64,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            })));
+
         services.AddRateLimiter(options =>
         {
-            // SQLite calls occupy workers even through the async API. Limit reads across
-            // all tables and let one write prepare while another holds SQLite's write lock.
-            options.AddPolicy(Records, ctx => RateLimitPartition.GetConcurrencyLimiter(
-                HttpMethods.IsGet(ctx.Request.Method),
-                read => new ConcurrencyLimiterOptions
-                {
-                    PermitLimit = read ? Math.Clamp(Environment.ProcessorCount - 2, 1, 16) : 2,
-                    QueueLimit = 64,
-                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst
-                }));
-
             foreach (var (name, perMinute) in Policies)
             {
                 var policy = name;
@@ -66,13 +76,11 @@ public static class RateLimit
             options.OnRejected = async (ctx, token) =>
             {
                 ctx.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                var window = ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out _);
-                ctx.HttpContext.Response.Headers.RetryAfter = window ? "60" : "1";
+                ctx.HttpContext.Response.Headers.RetryAfter = "60";
                 await ctx.HttpContext.Response.WriteAsJsonAsync(
-                    ApiProblems.Body(ctx.HttpContext, ApiProblem.TooManyRequests, window
-                        ? "Too many requests. Wait a minute and try again."
-                        : "The API is busy. Wait a second and try again."),
+                    ApiProblems.Body(ctx.HttpContext, ApiProblem.TooManyRequests, "Too many requests. Wait a minute and try again."),
                     options: null, contentType: ApiProblems.ContentType, cancellationToken: token);
             };
         });
+    }
 }

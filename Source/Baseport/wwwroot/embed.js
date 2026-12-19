@@ -145,6 +145,19 @@
             @media (pointer: coarse), (max-width: 40rem) {
                 .baseport-embed :is(input:not([type='checkbox']), select, button) { min-height: 2.75rem; }
             }
+            .baseport-embed h4 { font-size: 1rem; margin: 1.25rem 0 1rem; overflow-wrap: anywhere; }
+            .baseport-embed [data-review] :is(button, dd, dt) { max-width: 100%; overflow-wrap: anywhere; }
+            .baseport-embed [data-review] header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--baseport-border); padding-top: .5rem; }
+            .baseport-embed [data-review] header button { margin: 0; padding: .375rem .75rem; }
+            .baseport-embed [data-review] dl { margin: .5rem 0 1.25rem; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: .625rem 1rem; }
+            .baseport-embed [data-lines] { margin-bottom: 1rem; }
+            .baseport-embed [data-lines] .baseport-table-wrap { box-sizing: border-box; margin-bottom: .25rem; }
+            .baseport-embed [data-lines] td input { min-width: 6rem; margin-bottom: 0; }
+            .baseport-embed [data-lines] td button { margin: 0; padding-inline: .75rem; white-space: nowrap; }
+            .baseport-embed [data-lines] :is(th, td) { padding-inline: .5rem; }
+            .baseport-embed button:disabled { cursor: default; opacity: .6; }
+            .baseport-embed [data-review] dt { font-size: .875rem; }
+            .baseport-embed [data-review] dd { margin: 0; font-weight: 500; white-space: pre-wrap; }
             .baseport-embed [hidden] { display: none !important; }
             .baseport-embed input:focus-visible,
             .baseport-embed select:focus-visible,
@@ -169,8 +182,8 @@
                 cursor: pointer;
                 margin: .25rem .5rem .25rem 0;
             }
-            .baseport-embed button[type='submit'] { background: #1a1a1a; color: #fff; }
-            .baseport-embed button[type='submit']:hover { background: #333; }
+            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]) { background: #1a1a1a; color: #fff; }
+            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]):hover { background: #333; }
             .baseport-embed .baseport-btn-custom { background: #fff; color: #1a1a1a; border-color: #c9c9c9; }
             .baseport-embed .baseport-btn-custom:hover { background: #f4f4f4; }
             .baseport-row, .baseport-group:has(> .baseport-col) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
@@ -227,6 +240,7 @@
         }
 
         function toast(message, kind) {
+            if (preview?.notify) return preview.notify(message, kind);
             const text = Array.isArray(message) ? message.join(' ') : String(message || '');
             if (!text.trim()) return;
             const host = toastHost();
@@ -238,6 +252,7 @@
             el.addEventListener('click', () => copyToast(el, text));
             host.appendChild(el);
             setTimeout(() => el.remove(), kind === 'error' ? 8000 : 4500);
+            return el;
         }
 
         function copyToast(el, text) {
@@ -272,6 +287,10 @@
         }
 
         let formEl = null;
+        let navigation, validationMessage;
+        const lineTables = new WeakMap();
+        let conditionInputs;
+        const clearAnswers = new WeakMap();
         let tableSchema = null;
         let formIsReadOnly = false;
         let formCurrency = 'EUR';
@@ -318,7 +337,7 @@
             : fetch(`${apiBase}/api/forms/${formId}/schema`).then((res) =>
                   res.ok ? res.json() : Promise.reject(res.status)
               );
-        schema
+        const rendered = schema
             .then((data) =>
                 (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
             )
@@ -354,9 +373,16 @@
                             container.textContent = 'Open a record using its link.';
                     }
                 }
+                if (preview?.design) {
+                    for (const control of container.querySelectorAll('input,select,textarea,button,a')) {
+                        if (!control.hasAttribute('data-field-name') && !control.hasAttribute('data-repair'))
+                            control.inert = true;
+                    }
+                }
                 if (!preview) document.getElementById('baseport-ssr')?.remove();
             })
             .catch((status) => {
+                if (preview) throw status;
                 container.innerHTML = '<p>This form is not available.</p>';
                 if (!preview && status === 404) {
                     const link = document.createElement('a');
@@ -749,7 +775,7 @@
                     data.columns.forEach((c) => {
                         const td = document.createElement('td');
                         const raw = row.data ? row.data[c.name] : null;
-                        if (c.render) setSafeHtml(td, renderCell(c.render, row.data));
+                        if (!preview && c.render) setSafeHtml(td, renderCell(c.render, row.data));
                         else if (c.dataType === 'currency' && raw !== null && raw !== undefined && raw !== '')
                             td.innerText = fmtCurrency(raw, c.currency);
                         else td.innerText = displayValue(raw);
@@ -856,11 +882,183 @@
             };
         }
 
+        // Pages hide their content for navigation only. Conditions alone remove answers.
+        function stepNavigation(pages, table) {
+            formEl.noValidate = true;
+            const review = document.createElement('section');
+            review.dataset.review = '';
+            const progress = document.createElement('h4');
+            progress.tabIndex = -1;
+            progress.setAttribute('aria-live', 'polite');
+            pages[0].before(progress);
+            const back = document.createElement('button');
+            back.type = 'button';
+            back.className = 'baseport-btn-custom';
+            back.textContent = 'Back';
+            const next = document.createElement('button');
+            next.type = 'button';
+            next.dataset.nextStep = '';
+            formEl.append(review, back, next);
+            const custom = [...formEl.querySelectorAll('[data-submit-action]')];
+            for (const button of custom) button.hidden = true;
+            const submit = document.createElement('button');
+            submit.type = preview ? 'button' : 'submit';
+            if (preview) submit.dataset.checkAnswers = '';
+            formEl.append(submit);
+            let active = [],
+                current;
+            const visible = (el) => !el.closest('[hidden][data-show-if]');
+            const content =
+                '[data-name], .baseport-table, .baseport-subtotal, .baseport-readonly, button:not([data-submit-action])';
+
+            function summarize() {
+                review.replaceChildren();
+                const data = extractFormData();
+                for (const page of active) {
+                    const edit = document.createElement('button');
+                    edit.type = 'button';
+                    edit.className = 'baseport-btn-custom';
+                    const header = document.createElement('header');
+                    const title = document.createElement('strong');
+                    title.textContent = page.dataset.title;
+                    edit.textContent = 'Edit';
+                    edit.setAttribute('aria-label', 'Edit ' + page.dataset.title);
+                    header.append(title, edit);
+                    edit.onclick = () => show(page);
+                    const list = document.createElement('dl');
+                    const add = (name, value) => {
+                        const label = document.createElement('dt');
+                        label.textContent = name;
+                        const answer = document.createElement('dd');
+                        answer.textContent = value;
+                        list.append(label, answer);
+                    };
+                    const seen = new Set();
+                    for (const el of page.querySelectorAll('[data-name], .baseport-subtotal, [data-lines]')) {
+                        if (!visible(el)) continue;
+                        if (el.matches('.baseport-subtotal')) {
+                            add(el.firstChild.textContent, el.lastChild.textContent);
+                            continue;
+                        }
+                        if (el.hasAttribute('data-lines')) {
+                            const { columns, rows, label } = lineTables.get(el);
+                            rows().forEach((row, i) => {
+                                const cells = columns.filter((c) => !['file', 'password'].includes(c.dataType));
+                                add(
+                                    label + ' \u00b7 Row ' + (i + 1),
+                                    cells
+                                        .map((c) => (c.label || c.name) + ' ' + cellText(c, row[c.name]))
+                                        .join(' \u00b7 ')
+                                );
+                            });
+                            continue;
+                        }
+                        const name = el.dataset.name;
+                        if (seen.has(name) || el.closest('[data-lines]')) continue;
+                        seen.add(name);
+                        const field = table.fields.find((f) => f.name === name);
+                        if (!field || field.dataType === 'password') continue;
+                        const value = data[name];
+                        let text = el.textContent;
+                        if (field.dataType === 'file')
+                            text = value?.name || (readOnlyData?.[name] ? 'Current file' : '');
+                        else if (field.dataType === 'reference')
+                            text =
+                                el.closest('.baseport-combobox')?.querySelector('.baseport-combobox-chip-label')
+                                    ?.textContent || '';
+                        else if (Object.hasOwn(data, name)) text = cellText(field, value);
+                        if (text && text !== '-') add(fieldLabel(field), text);
+                    }
+                    review.append(header, list);
+                }
+            }
+
+            function show(page, focus = true) {
+                if (current !== page && !formEl.hasAttribute('aria-busy')) validationMessage?.remove();
+                current = page;
+                const checking = page === review;
+                for (const section of pages) section.hidden = section !== page;
+                review.hidden = !checking;
+                const index = checking ? active.length : active.indexOf(page);
+                const label = checking ? 'Review answers' : page.dataset.title;
+                const text = 'Step ' + (index + 1) + ' of ' + (active.length + 1) + ' \u00b7 ' + label;
+                if (progress.textContent !== text) progress.textContent = text;
+                back.hidden = index === 0;
+                next.hidden = checking;
+                next.textContent = index === active.length - 1 ? 'Review answers' : 'Next';
+                const action = custom.find(visible);
+                submit.hidden = !checking || (!preview && custom.length > 0 && !action);
+                submit.textContent = preview
+                    ? 'Check answers'
+                    : editing
+                      ? 'Save changes'
+                      : action?.textContent || 'Submit';
+                if (checking) summarize();
+                else review.replaceChildren();
+                if (focus) progress.focus();
+            }
+
+            function refresh() {
+                active = pages.filter((page) => [...page.querySelectorAll(content)].some(visible));
+                show(current === review || active.includes(current) ? current : active[0] || review, false);
+            }
+            function reveal(input) {
+                const page = input?.closest('[data-step-id]');
+                if (page && active.includes(page) && page !== current) show(page);
+            }
+            function advance() {
+                if (current === review) return submit.hidden;
+                if (!next.disabled && checkAnswers(current)) show(active[active.indexOf(current) + 1] || review);
+                return true;
+            }
+            next.onclick = advance;
+            back.onclick = () => show(current === review ? active.at(-1) : active[active.indexOf(current) - 1]);
+            if (preview) submit.onclick = () => checkAnswers(formEl, true);
+            refresh();
+            return {
+                refresh,
+                reveal,
+                advance,
+                next,
+                restart() {
+                    current = null;
+                    refresh();
+                }
+            };
+        }
+
+        function checkAnswers(scope, confirm = false) {
+            const result = validate(scope);
+            markInvalid(result.invalid);
+            const first = scope.querySelector('.baseport-invalid, input:invalid, select:invalid, textarea:invalid');
+            if (first || result.errors.length) {
+                const target = invalidTarget(first);
+                navigation?.reveal(target);
+                target?.focus();
+                const label = first?.getAttribute('aria-label');
+                validationMessage?.remove();
+                validationMessage = toast(
+                    result.errors.length ? result.errors : (label ? label + '. ' : '') + first.validationMessage,
+                    'error'
+                );
+                return false;
+            }
+            if (confirm) toast('These answers pass the checks in this browser.', 'success');
+            return true;
+        }
+
+        function invalidTarget(el) {
+            if (el?.type !== 'hidden') return el;
+            return el.parentElement.querySelector('input:not([type=hidden]), button') || el;
+        }
+
         function renderForm(formConfig, table, parent) {
             const cfg = parseConfig(formConfig.configJson);
             const both = (formConfig.actions || []).includes('submit') && (formConfig.actions || []).includes('lookup');
+            conditionInputs = formConfig.conditionInputs || {};
             formEl = document.createElement('form');
             formEl.className = 'baseport-section';
+            if (preview) formEl.autocomplete = 'off';
 
             const shownTitle = editing
                 ? formIsReadOnly
@@ -879,14 +1077,31 @@
             pendingChildTables = [];
             const layout = parseLayout(formConfig.layoutJson, table);
             let hasSubmitButton = false;
+            navigation = null;
+            const pages = [];
+            const stepped = !(editing && formIsReadOnly) && layout.rows.some((row) => row.step?.title);
+            let target = formEl;
 
             layout.rows.forEach((row) => {
+                if (stepped && (row.step?.title || !pages.length)) {
+                    const page = document.createElement('section');
+                    page.dataset.stepId = row.step?.id || row.id;
+                    page.dataset.title = row.step?.title || 'Your details';
+                    if (preview?.design) {
+                        const label = document.createElement('h4');
+                        label.textContent = page.dataset.title;
+                        page.append(label);
+                    }
+                    pages.push(page);
+                    formEl.append(page);
+                    target = page;
+                }
                 const node = renderLayoutRow(row, table);
                 if (!node) return;
                 if (row.t === 'button' && row.action === 'submit') hasSubmitButton = true;
                 if (row.t === 'button_bar' && (row.buttons || []).some((b) => b.action === 'submit'))
                     hasSubmitButton = true;
-                formEl.appendChild(node);
+                target.appendChild(node);
             });
 
             if (editing && formIsReadOnly) {
@@ -899,16 +1114,18 @@
                 parent.append(formEl);
                 return;
             }
-            if (!hasSubmitButton) {
+            if (stepped && !preview?.design) navigation = stepNavigation(pages, table);
+            if (!navigation && !hasSubmitButton && (!preview || preview.design)) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
                 saveBtn.disabled = !!preview;
-                saveBtn.innerText = editing ? 'Save changes' : 'Submit Data';
+                saveBtn.innerText = editing ? 'Save changes' : 'Submit';
                 formEl.appendChild(saveBtn);
             }
 
             formEl.addEventListener('input', (e) => {
-                if (e.target && e.target.classList) {
+                if (navigation || e.target.closest?.('[data-lines]')) clearInvalid();
+                else if (e.target && e.target.classList) {
                     e.target.classList.remove('baseport-invalid');
                     e.target.removeAttribute('aria-invalid');
                 }
@@ -916,19 +1133,31 @@
             });
             triggerReactiveUpdate();
 
+            formEl.addEventListener('reset', () => {
+                for (const block of formEl.querySelectorAll('[data-lines], .baseport-combobox input[type=hidden]'))
+                    clearAnswers.get(block)?.();
+                clearInvalid();
+                navigation?.restart();
+            });
+            if (!navigation && preview && !preview.design) {
+                const check = document.createElement('button');
+                check.type = 'button';
+                check.dataset.checkAnswers = '';
+                check.textContent = 'Check answers';
+                check.onclick = () => {
+                    clearInvalid();
+                    checkAnswers(formEl, true);
+                };
+                formEl.appendChild(check);
+            }
             const original = editing ? extractFormData() : null;
             let pending = false;
             let session;
             let key;
             formEl.onsubmit = async (e) => {
                 e.preventDefault();
-                if (preview || pending) return;
-                const result = validate();
-                if (result.errors.length) {
-                    markInvalid(result.invalid);
-                    toast(result.errors, 'error');
-                    return;
-                }
+                if (pending || navigation?.advance() || preview) return;
+                if (!checkAnswers(formEl)) return;
                 const values = extractFormData();
                 const data = editing ? changedValues(values, original) : values;
                 formEl
@@ -1007,17 +1236,16 @@
                         toast('Thanks, your submission was received.', 'success');
                         if (res.recordId && formConfig.actions?.includes('view')) recordLink(formEl, res.recordId);
                         formEl.reset();
-                        pendingChildTables.forEach((entry) => entry.reset());
-                        triggerReactiveUpdate();
                     } else {
                         const block = pendingChildTables.find((entry) => entry.id === res.componentId);
                         const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
                         if (block) {
                             invalidInput = block.markInvalid(res.rowIndex, res.invalid || []);
-                            toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
+                            validationMessage = toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
                         } else {
                             markInvalid(res.invalid || []);
-                            toast(message, 'error');
+                            invalidInput = invalidTarget(formEl.querySelector('.baseport-invalid'));
+                            validationMessage = toast(message, 'error');
                         }
                     }
                 } catch {
@@ -1030,6 +1258,8 @@
                 } finally {
                     pending = false;
                     controls.forEach((control) => (control.disabled = false));
+                    triggerReactiveUpdate();
+                    if (invalidInput) navigation?.reveal(invalidInput);
                     formEl.removeAttribute('aria-busy');
                     invalidInput?.focus();
                 }
@@ -1042,6 +1272,7 @@
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'baseport-btn-custom';
+            if (row.action === 'submit') btn.dataset.submitAction = '';
             if (editing && (formIsReadOnly || row.action === 'reset')) {
                 btn.hidden = true;
                 return btn;
@@ -1092,124 +1323,50 @@
             if (dataType === 'number' || dataType === 'currency') return 'number';
             if (dataType === 'boolean') return 'checkbox';
             if (dataType === 'date') return 'date';
-            return 'text'; // also covers 'select': the server accepts any string for a line-item cell of that type
+            return 'text';
         }
 
-        function renderLineItems(rowCfg, table) {
-            const field = table.fields.find((f) => f.name === rowCfg.field);
-            const columns = field ? arrayColumns(field) : null;
-            if (!field || !columns) return null;
-
-            const html = htm.bind(preact.h);
-
-            const wrap = document.createElement('div');
-            const caption = document.createElement('label');
-            caption.innerText = field.label || field.name;
-            wrap.appendChild(caption);
-
-            const mount = document.createElement('div');
-            wrap.appendChild(mount);
-
-            const hidden = document.createElement('input');
-            hidden.type = 'hidden';
-            hidden.dataset.name = field.name;
-            hidden.dataset.kind = 'json';
-            wrap.appendChild(hidden);
-
-            if (editing && !Object.hasOwn(readOnlyData, field.name)) return null;
-            if (editing && field.isReadOnly) {
-                wrap.appendChild(renderRecordTable([field], readOnlyData));
-                return wrap;
-            }
-            let rows = Array.isArray(readOnlyData?.[field.name]) ? structuredClone(readOnlyData[field.name]) : [];
-
-            function sync() {
-                hidden.value = JSON.stringify(rows);
-                hidden.dispatchEvent(
-                    new Event('input', {
-                        bubbles: true
-                    })
-                );
-            }
-
-            function setRows(next) {
-                rows = next;
-                sync();
-                paint();
-            }
-
-            function cellInput(row, c) {
-                const type = lineItemInputType(c.dataType);
-                const onInput = (e) => {
-                    row[c.name] =
-                        type === 'checkbox'
-                            ? e.target.checked
-                            : type === 'number'
-                              ? e.target.value === ''
-                                  ? ''
-                                  : Number(e.target.value)
-                              : e.target.value;
-                    sync();
-                };
-                return type === 'checkbox'
-                    ? html`<input type="checkbox" checked=${!!row[c.name]} onInput=${onInput} />`
-                    : html`<input type=${type} value=${row[c.name] == null ? '' : row[c.name]} onInput=${onInput} />`;
-            }
-
-            function Table() {
-                return html`
-                <div class="baseport-table-wrap">
-                    <table class="baseport-table">
-                        <thead>
-                            <tr>
-                                ${columns.map((c) => html`<th>${c.label || c.name}</th>`)}
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${rows.map(
-                                (row, i) => html`
-                                <tr key=${i}>
-                                    ${columns.map((c) => html`<td>${cellInput(row, c)}</td>`)}
-                                    <td><button type="button" class="baseport-btn-custom"
-                                        onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
-                                </tr>
-                            `
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-                <button type="button" class="baseport-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
-            `;
-            }
-
-            function paint() {
-                preact.render(html`<${Table} />`, mount);
-            }
-
-            paint();
-            sync();
-            return wrap;
+        function renderLineItems(row, table) {
+            const field = table.fields.find((f) => f.name === row.field);
+            const columns = field && arrayColumns(field);
+            if (!columns || (editing && !Object.hasOwn(readOnlyData, field.name))) return null;
+            if (editing && field.isReadOnly) return renderRecordTable([field], readOnlyData);
+            return renderLines(row.title || field.label || field.name, columns, table, field);
         }
 
         function renderChildTable(row, table) {
-            const childDef = ((table && table.childTables) || []).find((c) => c.id === row.table);
-            if (!childDef || !childDef.columns.length) return null;
+            const child = table.childTables?.find((c) => c.id === row.table);
+            if (!child?.columns.length) return null;
+            return renderLines(row.title || child.name, child.columns, table, null, child);
+        }
 
+        function renderLines(label, columns, table, field, child) {
             const html = htm.bind(preact.h);
-
             const wrap = document.createElement('div');
+            wrap.dataset.lines = label;
             const caption = document.createElement('label');
-            caption.innerText = childDef.name;
-            wrap.appendChild(caption);
-
             const mount = document.createElement('div');
-            wrap.appendChild(mount);
+            wrap.append(caption, mount);
+            const limit = field ? Math.trunc(field.max ?? 1000) : table.maxChildOperations;
+            caption.textContent = label;
+            if (limit != null)
+                caption.textContent += field
+                    ? ' (up to ' + limit + ' rows)'
+                    : ' (up to ' + limit + ' linked rows per form)';
+            const hidden = document.createElement('input');
+            if (field) {
+                hidden.type = 'hidden';
+                hidden.dataset.name = field.name;
+                hidden.dataset.kind = 'json';
+                wrap.append(hidden);
+            }
 
-            const existing = editing?.children[childDef.componentId] || [];
-            let rows = existing.map((line) => ({ ...line.data }));
-            const original = new Map(rows.map((row, i) => [row, existing[i]]));
-            let changedRows = [];
+            const existing = child ? editing?.children[child.componentId] || [] : [];
+            const original = new Map();
+            const keys = new WeakMap();
+            let rows = [],
+                changedRows = [];
+            lineTables.set(wrap, { label, columns, rows: () => rows });
 
             function operations() {
                 if (wrap.hidden) return [];
@@ -1227,81 +1384,110 @@
                 return ops;
             }
 
-            function cellInput(r, c, index) {
-                if (formIsReadOnly || c.isReadOnly || (original.has(r) && !Object.hasOwn(r, c.name)))
-                    return displayValue(r[c.name]);
-                const label = `${childDef.name}, row ${index + 1}, ${c.label || c.name}`;
+            function cellInput(row, c, index) {
+                if (formIsReadOnly || c.isReadOnly || (original.has(row) && !Object.hasOwn(row, c.name)))
+                    return cellText(c, row[c.name]);
+                const name = `${label}, row ${index + 1}, ${c.label || c.name}`;
                 const type = lineItemInputType(c.dataType);
-                const onInput = (e) => {
-                    r[c.name] =
+                const onInput = ({ target }) => {
+                    row[c.name] =
                         type === 'checkbox'
-                            ? e.target.checked
-                            : type === 'number'
-                              ? e.target.value === ''
-                                  ? ''
-                                  : Number(e.target.value)
-                              : e.target.value;
+                            ? target.checked
+                            : type === 'number' && target.value !== ''
+                              ? Number(target.value)
+                              : target.value;
+                    if (field) hidden.value = JSON.stringify(rows);
                 };
                 return type === 'checkbox'
-                    ? html`<input aria-label=${label} type="checkbox" checked=${!!r[c.name]} onInput=${onInput} />`
-                    : html`<input aria-label=${label} type=${type} value=${r[c.name] == null ? '' : r[c.name]} onInput=${onInput} />`;
+                    ? html`<input aria-label=${name} data-column=${c.name} type="checkbox" checked=${!!row[c.name]} onInput=${onInput} />`
+                    : html`<input aria-label=${name} data-column=${c.name} type=${type} required=${!!c.isRequired} step=${type === 'number' ? 'any' : undefined} value=${row[c.name] ?? ''} onInput=${onInput} />`;
             }
 
-            function setRows(next) {
-                rows = next;
-                paint();
+            function paint(notify = false) {
+                if (field) hidden.value = JSON.stringify(rows);
+                for (const row of rows) if (!keys.has(row)) keys.set(row, randomUuid());
+                preact.render(html`<${Table} />`, mount);
+                if (notify) wrap.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            function add() {
+                if (child && pendingChildTables.reduce((n, entry) => n + entry.rows().length, 0) >= limit) {
+                    toast('Save up to ' + limit + ' linked row changes at a time.', 'error');
+                    return;
+                }
+                const row = {};
+                for (const c of columns)
+                    if (!c.isReadOnly && c.dataType === 'boolean' && c.isRequired) row[c.name] = false;
+                rows.push(row);
+                paint(true);
+                mount.querySelector('tbody tr:last-child input')?.focus();
+            }
+
+            function remove(index) {
+                rows.splice(index, 1);
+                paint(true);
+                (
+                    mount.querySelectorAll('tbody button')[Math.min(index, rows.length - 1)] || mount.lastElementChild
+                ).focus();
             }
 
             function Table() {
                 return html`
-                <div class="baseport-table-wrap">
-                    <table class="baseport-table">
-                        <thead>
-                            <tr>
-                                ${childDef.columns.map((c) => html`<th>${c.label || c.name}</th>`)}
+                    <div class="baseport-table-wrap">
+                        <table class="baseport-table">
+                            <thead><tr>
+                                ${columns.map((c) => html`<th>${c.label || c.name}</th>`)}
                                 <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${rows.map(
-                                (r, i) => html`
-                                <tr key=${i}>
-                                    ${childDef.columns.map((c) => html`<td>${cellInput(r, c, i)}</td>`)}
-                                    <td><button type="button" class="baseport-btn-custom"
-                                        aria-label=${`Remove row ${i + 1}`} onClick=${() => setRows(rows.filter((_, idx) => idx !== i))}>✕</button></td>
-                                </tr>
-                            `
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-                <button type="button" class="baseport-btn-custom" onClick=${() => setRows([...rows, {}])}>+ Add row</button>
-            `;
+                            </tr></thead>
+                            <tbody>
+                                ${rows.map(
+                                    (row, i) => html`
+                                    <tr key=${keys.get(row)}>
+                                        ${columns.map((c) => html`<td>${cellInput(row, c, i)}</td>`)}
+                                        <td><button type="button" class="baseport-btn-custom"
+                                            aria-label=${'Remove row ' + (i + 1)} onClick=${() => remove(i)}>Remove</button></td>
+                                    </tr>
+                                `
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                    <button type="button" class="baseport-btn-custom" disabled=${rows.length >= limit} onClick=${add}>Add row</button>
+                `;
             }
 
-            function paint() {
-                preact.render(html`<${Table} />`, mount);
+            function reset() {
+                original.clear();
+                rows = existing.map((line) => {
+                    const row = { ...line.data };
+                    original.set(row, line);
+                    return row;
+                });
+                paint();
             }
-
-            paint();
-            pendingChildTables.push({
-                id: childDef.componentId,
-                name: childDef.name,
-                rows: operations,
-                markInvalid: (index, invalid) => {
-                    if (editing) index = changedRows[index];
-                    const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('input');
-                    let first;
-                    inputs?.forEach((input, i) => {
-                        if (!invalid.includes(childDef.columns[i].name)) return;
-                        input.classList.add('baseport-invalid');
-                        input.setAttribute('aria-invalid', 'true');
-                        first ??= input;
-                    });
-                    return first;
-                },
-                reset: () => setRows([])
-            });
+            clearAnswers.set(wrap, reset);
+            if (field && Array.isArray(readOnlyData?.[field.name])) {
+                rows = structuredClone(readOnlyData[field.name]);
+                paint();
+            } else reset();
+            if (child)
+                pendingChildTables.push({
+                    id: child.componentId,
+                    name: label,
+                    rows: operations,
+                    markInvalid: (index, invalid) => {
+                        if (editing) index = changedRows[index];
+                        const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('input');
+                        let first;
+                        inputs?.forEach((input) => {
+                            if (!invalid.includes(input.dataset.column)) return;
+                            input.classList.add('baseport-invalid');
+                            input.setAttribute('aria-invalid', 'true');
+                            first ??= input;
+                        });
+                        return first || inputs?.[0];
+                    }
+                });
             return wrap;
         }
 
@@ -1317,7 +1503,12 @@
         }
 
         function renderLayoutRow(row, table) {
-            const node = renderLayoutRowInner(row, table);
+            let node = renderLayoutRowInner(row, table);
+            if (preview?.design) {
+                if (!node) node = preview.design.repair(row);
+                node.dataset.componentId = row.id;
+                if (row.showIf) preview.design.condition(node, row);
+            }
             if (node && row.showIf) node.dataset.showIf = row.showIf;
             return node;
         }
@@ -1383,7 +1574,12 @@
                 const total = row.cols.length || 1;
                 colDiv.style.flexGrow = col.w || 12 / total;
                 (col.items || []).forEach((item) => {
-                    if (typeof item === 'string') renderField(item, table, colDiv);
+                    if (typeof item !== 'string') return;
+                    if (!preview?.design) return renderField(item, table, colDiv);
+                    const example = document.createElement('div');
+                    example.inert = true;
+                    renderField(item, table, example);
+                    colDiv.append(preview.design.field(row, item, example));
                 });
                 wrap.appendChild(colDiv);
             });
@@ -1669,10 +1865,17 @@
                 search.hidden = false;
             }
 
+            clearAnswers.set(hidden, () => {
+                clearTimeout(debounceTimer);
+                controller?.abort();
+                closeList();
+                hideChip();
+            });
+
             function selectOption(id, label) {
                 hidden.value = id;
                 hidden.dispatchEvent(
-                    new Event('change', {
+                    new Event('input', {
                         bubbles: true
                     })
                 );
@@ -1689,7 +1892,7 @@
                 e.preventDefault();
                 hidden.value = '';
                 hidden.dispatchEvent(
-                    new Event('change', {
+                    new Event('input', {
                         bubbles: true
                     })
                 );
@@ -1869,29 +2072,87 @@
             }
         }
 
-        let previewUpdate;
-        function triggerReactiveUpdate() {
-            if (!formEl) return;
-            const data = { ...readOnlyData, ...extractFormData() };
-            if (preview) {
-                clearTimeout(previewUpdate);
-                for (const field of tableSchema.fields)
-                    if (['file', 'password'].includes(field.dataType)) delete data[field.name];
-                previewUpdate = setTimeout(() => preview.update(formEl, data), 180);
-                return;
+        // Remove inactive dependencies before calculating totals, regardless of the visual order.
+        function applyVisibility(data, blocks, results) {
+            const missing = (name) =>
+                data[name] == null ||
+                (typeof data[name] === 'string' && !data[name].trim()) ||
+                (Array.isArray(data[name]) && !data[name].length);
+            const pending = new Set(blocks);
+            let changed;
+            do {
+                changed = false;
+                for (const block of pending) {
+                    const dependencies = conditionInputs[block.dataset.showIf] || [];
+                    if (results.get(block) && !dependencies.some(missing)) continue;
+                    pending.delete(block);
+                    block.hidden = true;
+                    for (const input of block.querySelectorAll('[data-name]')) delete data[input.dataset.name];
+                    changed = true;
+                }
+            } while (changed && pending.size);
+            for (const block of pending) block.hidden = false;
+            for (const block of blocks) {
+                if (block.hidden && !block.dataset.inactive) clearAnswers.get(block)?.();
+                if (block.hidden) block.dataset.inactive = 'true';
+                else delete block.dataset.inactive;
             }
-            formEl.querySelectorAll('[data-show-if]').forEach((el) => {
-                el.hidden = !safeEval(el.dataset.showIf, data);
-            });
             formEl.querySelectorAll('[data-show-if] :is(input, select, textarea)').forEach((el) => {
                 if (el.closest('[hidden][data-show-if]')) {
                     if (!el.disabled) el.dataset.conditionDisabled = 'true';
                     el.disabled = true;
+                    if (el.type === 'checkbox') el.checked = false;
+                    else if (el.dataset.kind !== 'json' || el.type !== 'hidden') el.value = '';
+                    el.classList.remove('baseport-invalid');
+                    el.removeAttribute('aria-invalid');
+                    clearAnswers.get(el)?.();
                 } else if (el.dataset.conditionDisabled) {
                     delete el.dataset.conditionDisabled;
                     el.disabled = false;
                 }
             });
+        }
+
+        let previewUpdate,
+            revision = 0;
+        function triggerReactiveUpdate() {
+            if (!formEl || preview?.design) return;
+            const data = { ...readOnlyData, ...extractFormData() };
+            const blocks = [...formEl.querySelectorAll('[data-show-if]')];
+            if (preview) {
+                clearTimeout(previewUpdate);
+                for (const field of tableSchema.fields)
+                    if (['file', 'password'].includes(field.dataType)) delete data[field.name];
+                if (navigation) navigation.next.disabled = true;
+                const current = ++revision;
+                previewUpdate = setTimeout(async () => {
+                    const results = await Promise.all(
+                        blocks.map(async (block) => {
+                            const result = await preview.update(formEl, data, block.dataset.showIf);
+                            return [block, result?.visible];
+                        })
+                    );
+                    if (current !== revision || !formEl.isConnected) return;
+                    applyVisibility(data, blocks, new Map(results));
+                    for (const el of formEl.querySelectorAll('[data-expr]')) {
+                        const result = await preview.update(formEl, data, el.dataset.expr);
+                        if (current !== revision || !formEl.isConnected) return;
+                        if (!result) continue;
+                        if (el.tagName === 'INPUT') el.value = result.sampleOutput;
+                        else el.textContent = result.sampleOutput;
+                    }
+                    if (navigation) {
+                        navigation.next.disabled = false;
+                        navigation.refresh();
+                    }
+                }, 180);
+                return;
+            }
+            applyVisibility(
+                data,
+                blocks,
+                new Map(blocks.map((block) => [block, safeEval(block.dataset.showIf, data)]))
+            );
             formEl.querySelectorAll('input[data-expr], .baseport-subtotal-value[data-expr]').forEach((el) => {
                 if (el.dataset.expr === 'GETDATE()') {
                     el.value = new Date().toISOString().split('T')[0];
@@ -1906,20 +2167,32 @@
                 } else if (el.dataset.kind === 'num') el.value = val === '' ? '' : val;
                 else el.value = val;
             });
+            navigation?.refresh();
+        }
+
+        function clearInvalid() {
+            validationMessage?.remove();
+            formEl.querySelectorAll('.baseport-invalid').forEach((el) => {
+                el.classList.remove('baseport-invalid');
+                el.removeAttribute('aria-invalid');
+            });
         }
 
         function markInvalid(names) {
             (names || []).forEach((name) => {
                 formEl.querySelectorAll('input, select, textarea').forEach((el) => {
-                    if (el.dataset.name === name) el.classList.add('baseport-invalid');
+                    if (el.dataset.name === name) {
+                        el.classList.add('baseport-invalid');
+                        el.setAttribute('aria-invalid', 'true');
+                    }
                 });
             });
         }
 
-        function validate() {
+        function validate(scope = formEl) {
             const errors = [];
             const invalid = [];
-            const els = formEl.querySelectorAll('input, select, textarea');
+            const els = scope.querySelectorAll('input, select, textarea');
             (tableSchema.fields || []).forEach((field) => {
                 if (
                     field.dataType === 'calculated' ||
@@ -1934,7 +2207,7 @@
                 if (!group.length) return;
                 if (field.dataType === 'boolean') {
                     if (field.isRequired && !group.some((el) => el.type === 'checkbox' && el.checked)) {
-                        errors.push(field.name + ' is required.');
+                        errors.push(fieldLabel(field) + ' is required.');
                         invalid.push(field.name);
                     }
                     return;
@@ -1944,7 +2217,7 @@
                     if (field.dataType === 'file' && readOnlyData?.[field.name]) return;
                     const slugAutoFills = field.dataType === 'slug' && slugSourceField(field);
                     if (field.isRequired && !slugAutoFills) {
-                        errors.push(field.name + ' is required.');
+                        errors.push(fieldLabel(field) + ' is required.');
                         invalid.push(field.name);
                     }
                     return;
@@ -1954,17 +2227,31 @@
                         const parsed = JSON.parse(group[0].value);
                         if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw 0;
                     } catch (e) {
-                        errors.push(field.name + ' must be a JSON object.');
+                        errors.push(fieldLabel(field) + ' must be a JSON object.');
                         invalid.push(field.name);
                         return;
                     }
                 }
                 if (field.dataType === 'array') {
+                    const columns = arrayColumns(field);
                     try {
                         const parsed = JSON.parse(group[0].value);
-                        if (!Array.isArray(parsed) || parsed.some((x) => x !== null && typeof x === 'object')) throw 0;
+                        if (
+                            !Array.isArray(parsed) ||
+                            parsed.some((x) => x === null || Array.isArray(x) || (typeof x === 'object') !== !!columns)
+                        )
+                            throw 0;
+                        if (parsed.length > (field.max ?? 1000)) {
+                            errors.push(fieldLabel(field) + ' allows up to ' + (field.max ?? 1000) + ' rows.');
+                            invalid.push(field.name);
+                        }
                     } catch (e) {
-                        errors.push(field.name + ' must be a JSON array of text/number/boolean values.');
+                        errors.push(
+                            fieldLabel(field) +
+                                (columns
+                                    ? ' must be an array of rows.'
+                                    : ' must be a JSON array of text, numbers or booleans.')
+                        );
                         invalid.push(field.name);
                         return;
                     }
@@ -1972,7 +2259,7 @@
                 if (field.pattern) {
                     try {
                         if (!group.every((el) => el.type === 'checkbox' || new RegExp(field.pattern).test(el.value))) {
-                            errors.push(field.name + ' does not match the required format.');
+                            errors.push(fieldLabel(field) + ' does not match the required format.');
                             invalid.push(field.name);
                         }
                     } catch (e) {}
@@ -1981,20 +2268,20 @@
                     (field.dataType === 'number' || field.dataType === 'currency') &&
                     !group.every((el) => el.value === '' || !isNaN(Number(el.value)))
                 ) {
-                    errors.push(field.name + ' must be a number.');
+                    errors.push(fieldLabel(field) + ' must be a number.');
                     invalid.push(field.name);
                 }
                 if (field.dataType === 'select') {
                     const sel = group.find((el) => el.tagName === 'SELECT');
                     if (sel && sel.value && !(field.options || []).includes(sel.value)) {
-                        errors.push(field.name + ' has an invalid selection.');
+                        errors.push('Choose a listed option for ' + fieldLabel(field) + '.');
                         invalid.push(field.name);
                     }
                 }
                 if (field.dataType === 'multiselect') {
                     const chosen = group.filter((el) => el.type === 'checkbox' && el.checked).map((el) => el.value);
                     if (chosen.some((v) => !(field.options || []).includes(v))) {
-                        errors.push(field.name + ' has an invalid selection.');
+                        errors.push('Choose a listed option for ' + fieldLabel(field) + '.');
                         invalid.push(field.name);
                     }
                 }
@@ -2015,12 +2302,13 @@
             for (let i = 0; i < len; i++) out += chars[arr[i] % chars.length];
             return out;
         }
+        return rendered;
     } // end mountBaseportForm
 
     window.Baseport = window.Baseport || {};
     window.Baseport.mountForm = mountBaseportForm;
-    window.Baseport.previewForm = (container, schema, update) =>
-        mountBaseportForm(container, '', '', '', { schema, update });
+    window.Baseport.previewForm = (container, schema, update, design, notify) =>
+        mountBaseportForm(container, '', '', '', { schema, update, design, notify });
 
     const script = document.currentScript;
     if (script && new URL(script.src).searchParams.get('id')) {

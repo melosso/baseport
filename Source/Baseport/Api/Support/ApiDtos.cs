@@ -139,7 +139,12 @@ public static class ApiDtos
         TableName = table?.Name
     };
 
-    public static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields, IEnumerable<object>? childTables = null, string currency = "EUR", string timeZone = "UTC") => new
+    public static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields, IEnumerable<object>? childTables = null, string currency = "EUR", string timeZone = "UTC") =>
+        PublicFormSchema(form, table, visibleFields, childTables, currency, timeZone, FormPlan.Read(form.LayoutJson)?.ConditionInputs());
+
+    internal static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields,
+        IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs)
+    => new
     {
 
         Currency = currency,
@@ -156,6 +161,7 @@ public static class ApiDtos
             form.Description,
             form.LayoutJson,
             ConfigJson = RecordPolicy.PublicConfig(form),
+            ConditionInputs = conditionInputs,
             RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields)
         },
         Table = new
@@ -180,6 +186,7 @@ public static class ApiDtos
                 f.IsRequired,
                 f.IsReadOnly
             }),
+            MaxChildOperations = RecordTransactions.MaxOperations - 1,
             ChildTables = childTables ?? Enumerable.Empty<object>()
         }
     };

@@ -10,7 +10,7 @@ internal static class FormEdits
     private sealed record LineSet(FormPlan.Child Component, TableDefinition Table, List<FieldDefinition> Fields,
         FormEndpoints.ChildTableBlock Block, IReadOnlyList<FieldDefinition> Columns, IReadOnlyList<Record> Rows);
 
-    private sealed record Snapshot(Record Parent, JsonObject Data, IReadOnlyList<LineSet> Lines, bool CanUpdate, string Tag);
+    private sealed record Snapshot(Record Parent, IReadOnlyList<LineSet> Lines, bool CanUpdate, string Tag);
 
     private static IResult Forbidden(HttpContext ctx) => ApiProblems.Write(ctx, ApiProblem.Forbidden, "This change is not permitted.");
     private static IResult Stale(HttpContext ctx) => ApiProblems.Write(ctx, ApiProblem.PreconditionFailed,
@@ -24,17 +24,21 @@ internal static class FormEdits
 
         var visible = loaded.Fields.Where(f => loaded.Plan.Renders(f) && FormPlan.Readable(f)).ToList();
         var parent = await ProjectAsync(db, loaded.Table, loaded.Fields, visible, loaded.Caller, state.Parent);
+        var readableNames = parent.Select(p => p.Key).ToArray();
         if (!loaded.Plan.ApplyConditions(parent, [])) return Results.NotFound();
         var children = new Dictionary<string, List<object>>();
         foreach (var set in state.Lines)
         {
-            if (!Active(set.Component, parent)) continue;
+            if (!loaded.Plan.ChildActive(set.Component, parent)) continue;
             var rows = new List<object>();
             var readable = await RecordAccess.RedactAsync(db, set.Table, set.Fields, loaded.Caller, set.Rows, ct);
             foreach (var row in readable)
                 rows.Add(new { row.Id, Data = Project(JsonNode.Parse(row.JsonData)!.AsObject(), set.Columns) });
             children.Add(set.Component.ComponentId, rows);
         }
+        // Leave an empty control available for reactivation without exposing its stored value or a redacted field.
+        if (state.CanUpdate)
+            foreach (var name in readableNames) parent.TryAdd(name, null);
         await tx.CommitAsync(ct);
         ctx.Response.Headers.ETag = state.Tag;
         return Results.Ok(new { recordId, loaded.Form.PublishedRevision, state.CanUpdate, parent, children });
@@ -54,12 +58,6 @@ internal static class FormEdits
         foreach (var field in selected.Where(f => string.IsNullOrWhiteSpace(f.ReadRule)))
             data.TryAdd(field.Name, null);
         return data;
-    }
-
-    private static bool Active(FormPlan.Child child, JsonObject data)
-    {
-        try { return child.Condition == null || JsExpr.EvaluateBool(child.Condition, key => data[key]); }
-        catch (FormatException) { return false; }
     }
 
     private static async Task<Snapshot?> ReadAsync(AppDbContext db, PublishedForm loaded, string id, CancellationToken ct)
@@ -87,15 +85,16 @@ internal static class FormEdits
         }
 
         // Include membership and each stored version, even if an edit touched only a line.
+        // Never hash stored values: the visitor could test guesses for a hidden field against the tag.
         var version = JsonSerializer.Serialize(new
         {
             form.Id,
             form.PublishedRevision,
             caller,
             canUpdate,
-            rows = lines.SelectMany(s => s.Rows).Prepend(parent).Select(r => new { r.Id, r.UpdatedAt.Ticks, Data = ActionRunner.Hash(r.JsonData) })
+            rows = lines.SelectMany(s => s.Rows).Prepend(parent).Select(r => new { r.Id, r.UpdatedAt.Ticks })
         });
-        return new(parent, data, lines, canUpdate, $"\"{ActionRunner.Hash(version)}\"");
+        return new(parent, lines, canUpdate, $"\"{ActionRunner.Hash(version)}\"");
     }
 
     internal static async Task<IResult> UpdateAsync(AppDbContext db, HttpContext ctx, string fpid, string recordId, CancellationToken ct)
@@ -163,15 +162,21 @@ internal static class FormEdits
             if (inputs.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && patch.ContainsKey(f.Name) &&
                 !request.Files.Any(file => file.Field == f.Name))) return Forbidden(ctx);
 
-            var active = state.Data.DeepClone().AsObject();
+            var active = await ProjectAsync(db, loaded.Table, loaded.Fields, loaded.Fields.Where(f =>
+                loaded.Plan.Renders(f) && FormPlan.Readable(f)).ToList(), loaded.Caller, state.Parent);
+            if (!loaded.Plan.ApplyConditions(active, [])) return Forbidden(ctx);
             foreach (var pair in patch) active[pair.Key] = pair.Value?.DeepClone();
-            if (!loaded.Plan.ApplyConditions(active, []) || patch.Any(p => !active.ContainsKey(p.Key))) return Forbidden(ctx);
+            if (!loaded.Plan.ApplyConditions(active, inputs, editing: true) || patch.Any(p => !active.ContainsKey(p.Key))) return Forbidden(ctx);
+            // A stored answer from a previously hidden field cannot satisfy a new requirement.
+            foreach (var field in inputs)
+                if (FormContract.NeedsInput(field) && loaded.Plan.Bindings[field.Name] != null && !active.ContainsKey(field.Name))
+                    patch.TryAdd(field.Name, null);
             if (await ChangeAsync(db, ctx, loaded, loaded.Table, loaded.Fields, inputs, state.Parent, patch, ct) is { } denied) return denied;
 
             foreach (var set in state.Lines)
             {
                 if (request.Children[set.Component.ComponentId] is not JsonArray { Count: > 0 } ops) continue;
-                if (!Active(set.Component, active)) return Forbidden(ctx);
+                if (!loaded.Plan.ChildActive(set.Component, active)) return Forbidden(ctx);
                 if (await LinesAsync(db, ctx, loaded, set, recordId, ops, ct) is { } refusal) return refusal;
             }
 

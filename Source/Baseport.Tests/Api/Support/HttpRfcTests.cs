@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
@@ -73,7 +74,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     }
 
     private async Task<Reply> Send(string method, string path, string? body = null, string? match = null,
-        string? none = null, string? accept = null, string type = "application/json", string key = "owner", byte[]? bytes = null)
+        string? none = null, string? accept = null, string type = "application/json", string key = "owner", byte[]? bytes = null, Stream? stream = null)
     {
         using var scope = _app.Services.CreateScope();
         var ctx = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
@@ -87,17 +88,17 @@ public sealed class HttpRfcTests : IAsyncDisposable
         if (match != null) req.Headers.IfMatch = match;
         if (none != null) req.Headers.IfNoneMatch = none;
         if (accept != null) req.Headers.Accept = accept;
-        if (body != null || bytes != null)
+        if (body != null || bytes != null || stream != null)
         {
             req.ContentType = type;
-            req.Body = new MemoryStream(bytes ?? Encoding.UTF8.GetBytes(body!));
-            req.ContentLength = req.Body.Length;
+            req.Body = stream ?? new MemoryStream(bytes ?? Encoding.UTF8.GetBytes(body!));
+            req.ContentLength = stream == null ? req.Body.Length : 1000;
             ctx.Features.Set<IHttpRequestBodyDetectionFeature>(new Detection(true));
         }
-        using var stream = new MemoryStream();
-        ctx.Response.Body = stream;
+        using var output = new MemoryStream();
+        ctx.Response.Body = output;
         await _send(ctx);
-        return new(ctx.Response.StatusCode, ctx.Response.Headers, Encoding.UTF8.GetString(stream.ToArray()));
+        return new(ctx.Response.StatusCode, ctx.Response.Headers, Encoding.UTF8.GetString(output.ToArray()));
     }
 
     private static void Problem(Reply response, int status)
@@ -238,6 +239,46 @@ public sealed class HttpRfcTests : IAsyncDisposable
         Problem(limited, 429);
         Assert.Equal("60", limited.Headers.RetryAfter.ToString());
         Assert.Equal("no-store", limited.Headers.CacheControl.ToString());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/transaction/v1/execute", "invalid")]
+    [InlineData("POST", Collection, "owner")]
+    [InlineData("PATCH", null, "owner")]
+    public async Task StalledBodiesDoNotHoldWriteSlots(string method, string? path, string key)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        path ??= (await Send("POST", Collection, Body)).Headers.Location.ToString();
+        var pipes = Enumerable.Range(0, 3).Select(_ => new Pipe()).ToArray();
+        var stalled = pipes.Select(p => Send(method, path, key: key, stream: p.Reader.AsStream())).ToArray();
+        Assert.Equal(201, (await Send("POST", Collection, Body).WaitAsync(TimeSpan.FromSeconds(10), ct)).Status);
+        Assert.DoesNotContain(stalled, t => t.IsCompleted);
+        foreach (var pipe in pipes) await pipe.Writer.CompleteAsync();
+        await Task.WhenAll(stalled);
+    }
+
+    [Fact]
+    public async Task FullRecordQueuesAnswer429()
+    {
+        async Task Full(string slots, params (string Method, string Path, string? Body)[] requests)
+        {
+            var ctx = new DefaultHttpContext { RequestServices = _app.Services };
+            ctx.Request.Method = slots;
+            var held = Enumerable.Range(0, 100).Select(_ => RateLimit.RecordSlotAsync(ctx).AsTask()).ToArray();
+            foreach (var (method, path, body) in requests)
+            {
+                var busy = await Send(method, path, body);
+                Problem(busy, 429);
+                Assert.Equal("1", busy.Headers.RetryAfter.ToString());
+            }
+            foreach (var slot in held) (await slot).Dispose();
+        }
+
+        var item = (await Send("POST", Collection, Body)).Headers.Location.ToString();
+        await Full("GET", ("GET", Collection, null), ("GET", item, null));
+        await Full("POST", ("POST", Collection, Body), ("PATCH", item, Body), ("PUT", item, Body), ("DELETE", item, null), ("OPTIONS", item, null),
+            ("POST", "/api/transaction/v1/execute", """{"operations":[{"op":"delete","apiName":"notes","recordId":"x"}]}"""));
+        Assert.Equal(200, (await Send("GET", item)).Status);
     }
 
     [Fact]

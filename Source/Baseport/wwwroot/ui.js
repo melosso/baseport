@@ -737,10 +737,11 @@ const ui = (() => {
         closeSheet();
     }
 
-    function sheet(title, bodyEl, actionsEl, { trackChanges = true } = {}) {
+    function sheet(title, bodyEl, actionsEl, { trackChanges = true, restoreFocus } = {}) {
         closeSheet();
         sheetDirty = false;
-        sheetTrigger = document.activeElement;
+        const trigger = document.activeElement;
+        sheetTrigger = restoreFocus || (() => trigger?.focus({ preventScroll: true }));
         document.getElementById('appShell')?.setAttribute('inert', '');
         const overlay = el('div', 'overlay', {
             id: 'sheetOverlay'
@@ -792,7 +793,7 @@ const ui = (() => {
         document.querySelector('.sheet')?.remove();
         document.removeEventListener('keydown', escapeToClose);
         document.getElementById('appShell')?.removeAttribute('inert');
-        sheetTrigger?.focus({ preventScroll: true });
+        sheetTrigger?.();
         sheetTrigger = null;
         sheetDirty = false;
     }

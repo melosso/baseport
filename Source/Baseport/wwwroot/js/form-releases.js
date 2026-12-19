@@ -8,59 +8,44 @@ function copyLiveForm() {
 
 async function previewCurrentForm() {
     const session = formSession;
-    if (session.invalidLayout) return ui.toast('Fix the layout JSON before previewing.', 'error');
-    const schema = await ui.send(`/api/_admin/forms/${formEditingId}/preview`, {
-        method: 'POST',
-        body: formSnapshot(),
-        failure: 'Could not preview the draft.'
-    });
-    if (!schema || session !== formSession) return;
-    const body = ui.el('div');
-    const target = ui.el('div');
-    body.append(
-        ui.el('p', 'muted', { textContent: 'Sample data only. Submission, uploads and links are disabled.' }),
-        target
-    );
-    const sizes = ui.el('div', 'row');
-    const sheet = ui.sheet('Draft preview', body, sizes, { trackChanges: false });
-    for (const [label, width] of [
-        ['Phone', '375px'],
-        ['Tablet', '768px'],
-        ['Desktop', '1140px']
-    ]) {
-        const button = ui.button(
-            label,
-            () => {
-                target.style.maxWidth = width;
-                for (const option of sizes.children) {
-                    option.setAttribute('aria-pressed', String(option === button));
-                    option.classList.toggle('btn-outline', option !== button);
-                }
-            },
-            { variant: 'btn-outline' }
-        );
-        sizes.append(button);
+    if (session.invalidLayout) return ui.toast('Fix the JSON in Advanced layout before testing.', 'error');
+    if (session.mode === 'test') return showDesign(true);
+    const snapshot = structuredClone(formSnapshot());
+    session.preview = snapshot;
+    let schema;
+    try {
+        schema = await ui.send(`/api/_admin/forms/${formEditingId}/preview`, {
+            method: 'POST',
+            body: snapshot,
+            failure: 'Could not open Test.'
+        });
+    } catch {
+        if (session === formSession) ui.toast('Could not open Test. Check your connection.', 'error');
+        return;
     }
-    sheet.style.width = 'min(100vw, 75rem)';
-    sizes.lastElementChild.click();
-    let revision = 0;
-    window.Baseport.previewForm(target, schema, (form, sample) => {
-        if (!form.isConnected) return;
-        const current = ++revision;
-        const fieldNames = schema.table.fields.map((f) => f.name);
-        form.querySelectorAll('[data-show-if], [data-expr]').forEach(async (el) => {
-            const expression = el.dataset.showIf || el.dataset.expr;
-            const result = await ui.send('/api/_admin/validate-expression', {
+    const currentPreview = () =>
+        session === formSession &&
+        session.preview === snapshot &&
+        JSON.stringify(snapshot) === JSON.stringify(formSnapshot());
+    if (!schema || !currentPreview()) return;
+    const fieldNames = schema.table.fields.map((f) => f.name);
+    const painted = await paintForm(schema, async (form, sample, expression) => {
+        if (!form.isConnected || !currentPreview()) return;
+        try {
+            return await ui.send('/api/_admin/validate-expression', {
                 method: 'POST',
                 body: { expression, fieldNames, sample },
-                failure: 'Could not evaluate the preview.'
+                failure: 'Could not evaluate this condition. Check the expression in Conditions.'
             });
-            if (!result || current !== revision) return;
-            if (el.dataset.showIf) el.hidden = !result.visible;
-            else if (el.tagName === 'INPUT') el.value = result.sampleOutput;
-            else el.textContent = result.sampleOutput;
-        });
+        } catch {
+            if (form.isConnected && currentPreview())
+                ui.toast('Could not test this form. Check your connection and try again.', 'error');
+        }
     });
+    if (painted && currentPreview()) {
+        workspaceMode('test');
+        session.testMessage = ui.toast('Use sample answers. Test won’t upload files or submit the form.', 'info');
+    }
 }
 
 function formProperty(body, label, value) {
@@ -163,6 +148,14 @@ async function releaseChange(session, path, success, method = 'POST', body, head
     try {
         if (session.saving) await session.saving;
         if (session !== formSession || session.conflict) return;
+        if (
+            path === '/publish' &&
+            (hasUnsavedFormChanges() || headers['X-Form-Review'] !== session.editor.reviewHash)
+        ) {
+            ui.closeSheet();
+            ui.toast('The draft changed. Review it again before publishing.', 'error');
+            return;
+        }
         const result = await changeForm(path, success, method, body, headers);
         if (session !== formSession) return;
         if (!result) {
@@ -186,8 +179,8 @@ async function releaseChange(session, path, success, method = 'POST', body, head
 }
 
 async function reviewForm() {
-    if (!(await saveForm())) return;
     const session = formSession;
+    if (!(await saveForm()) || session !== formSession || hasUnsavedFormChanges()) return;
     const { editor } = session;
     const { comparison, diagnostics, document: doc } = editor;
     const body = ui.el('div');
@@ -214,12 +207,26 @@ async function reviewForm() {
                         ui.closeSheet();
                         if (
                             issue.path.startsWith('layout.fieldSettings.') &&
+                            session.mode === 'design' &&
+                            selectDesignField(issue.path.slice('layout.fieldSettings.'.length), issue.componentId)
+                        )
+                            return;
+                        if (row || issue.path.startsWith('layout')) openStructure(issue.componentId);
+                        else if (issue.path !== 'title') workspaceMode('settings');
+                        if (
+                            issue.path.startsWith('layout.fieldSettings.') &&
                             focusFormField(issue.path.slice('layout.fieldSettings.'.length))
                         )
                             return;
                         if (row && issue.path.endsWith('showIf'))
                             return focusRow(issue.componentId, '[data-condition]');
-                        const control = target || document.getElementById('formTitle');
+                        const control =
+                            target ||
+                            (issue.path.startsWith('layout')
+                                ? document.querySelector('#formStructure summary')
+                                : issue.path.startsWith('config')
+                                  ? document.getElementById('formAudience')
+                                  : document.getElementById('formTitle'));
                         if (row) control.tabIndex = -1;
                         control.focus();
                         control.scrollIntoView({ block: 'center' });

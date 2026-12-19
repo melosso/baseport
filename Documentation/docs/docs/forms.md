@@ -17,9 +17,9 @@ The form renders at the tag's position.
 
 ## Drafts and publication
 
-Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Autosave updates only the draft. **Preview** renders the open editor with sample results. File selection, live references, redirects and submission are disabled. The preview sends sample inputs for expression evaluation, so use fictitious values.
+Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Autosave updates only the draft. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
 
-Choose **Review and publish** to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
+Choose **Review** to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
 
 If saving fails, keep the tab open and choose **Retry save**. If another editor saved first, use **Compare drafts** and copy any changes you need before choosing **Reload saved draft**. Reloading discards local edits.
 
@@ -54,13 +54,38 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 ### Arrange fields
 
-Select a field in the palette to add it or jump to its current position. Enter and Space work from the keyboard. Select the field on the canvas to change its label, help text, default or input rules. **Move to** places it in another column or a new row. Choose **Group** to add a heading, then choose a column layout and width. Use the arrows to reorder rows. **Undo** and **Redo** apply to layout edits.
+Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. **Move** places it before, after or beside another field. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
 
-For a contact form, remove the internal Status input and give Status a table default of Pending. Add a Details row. Choose **Show when**, select the question that controls visibility and enter the answer under **Equals**. The server checks the condition on submission. With **Preview**, check the form at phone, tablet and desktop widths before publishing.
+### Conditions
+
+To ask for details only when a visitor chooses **Other** for Country, put Details on its own line.
+
+1. Select **Details** on the canvas and open **Conditions**.
+2. Under **Show this field when**, choose **Country**. Under **Answer is**, choose **Other**.
+3. Choose **Apply conditions**. To require an answer on that branch, turn on **Required when visible** in the field properties.
+4. Choose **Test**. Select **Other**, enter details, then switch to **Belgium**. Details disappears. Return to **Other** to check that the input is empty.
+
+Fields grouped together share their visibility rule. **Show this group when** lists the controlling fields. To remove the rule, choose **Always visible** and apply the change. To keep Status internal, remove it from the form and set its table default to Pending.
+
+### Steps and review
+
+Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row in **Advanced layout**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
+
+For example, start **Contact** at Name, **Delivery** at City and **Request details** at Details. Apply the Country condition above. Choose **Test** and try both answers. If every question in a step is hidden, the visitor skips it and the step count changes.
+
+**Next** checks the current answers. **Back** keeps active answers, including repeated rows. On **Review answers**, choose **Edit** beside a step to correct it. An answer that becomes inactive disappears from the review and the submission. Passwords stay out of the summary. Only the final **Submit** or **Save changes** writes records. Closing the page loses unsent changes.
+
+For API clients, a top-level layout row can carry `"step": {"id": "delivery0001", "title": "Delivery"}`. Use a title of 1–120 characters. Omit the ID when creating a step to let the server assign one. Keep the ID when moving or renaming the step. Apply `showIf` to individual rows. An older client can display the same version 1 rows on one page. The server validates every active answer together even when a client skips navigation.
+
+### Repeated rows
+
+Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Child table** for related records. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** in Advanced layout to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
+
+### Field settings
 
 The editor stores overrides by field name in `layout.fieldSettings`. A field can have `label`, `helpText`, `defaultValue`, `required`, `readOnly` and, for references, `referenceLabel`. For example, a reference can display a product code while another reference to the same table displays the product name. Labels must be readable without a field rule. Choose lookup results and list columns separately.
 
-Table requirements and read-only rules still apply. A form can require an optional, unconditional input or make an editable field read-only. A required read-only field needs a default. Use table defaults for fields outside the layout. Form defaults are public and belong only on ordinary, unconditional inputs. The server ignores submitted values for removed or read-only fields.
+Table requirements and read-only rules still apply. A form can require an otherwise optional input while it is visible. A field required by the table must stay visible on a submission form unless the server supplies its value. A required read-only field needs a default. Use table defaults for fields outside the layout. Form defaults are public and belong only on ordinary, unconditional inputs. The server ignores submitted values for removed or read-only fields.
 
 ### Review before publication
 
@@ -72,7 +97,11 @@ Each diagnostic includes `code`, `componentId`, `path` and `message`. A field re
 
 The admin request limit is 1 MiB. Layout and configuration together allow 256 KiB of UTF-8 JSON, 8,192 values, 12 levels of nesting and 256 entries per array. Duplicate properties in layout or configuration are rejected.
 
-Public submissions accept editable fields in the published layout. The server discards values for inactive inputs and applies table defaults. A lookup result field alone does not grant write access.
+Public submissions accept editable fields in the published layout. The server applies defaults and checks dependencies before it evaluates each visibility condition. A missing, blank or inactive answer cannot satisfy a condition, including a comparison using `!==`. A lookup result field alone does not grant write access.
+
+The schema exposes `form.conditionInputs`, which maps each visibility expression to the field names it references. In the layout, `showIf` controls visibility and `layout.fieldSettings.Details.required` requires Details on the active branch. Use explicit references such as `data.Country`. Cycles and dynamic lookups such as `data[data.Key]` prevent publication.
+
+On create the server discards answers to inactive questions. On edit it preserves stored values and rejects attempts to write an inactive question. When a required question becomes visible again, provide a fresh answer. A previously hidden answer cannot satisfy the new requirement.
 
 ### Release history
 

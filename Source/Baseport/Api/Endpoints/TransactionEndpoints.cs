@@ -16,6 +16,8 @@ public static class TransactionEndpoints
                 .Select(o => new RecordTransactions.Operation((o.Op ?? "").ToLowerInvariant(), o.ApiName ?? "", o.RecordId, o.Value))
                 .ToList();
 
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             var outcome = await RecordTransactions.ExecuteAsync(db, ops, body.Transaction, caller, ctx.RequestAborted);
             if (outcome.Problem is { } problem)
             {
@@ -24,7 +26,7 @@ public static class TransactionEndpoints
             }
 
             return Results.Ok(new TransactionResultDto(outcome.Ids.Select(id => new TransactionIdDto(id)).ToList()));
-        }).RequireRateLimiting(RateLimit.Records);
+        });
     }
 
     internal static Dictionary<string, object?>? Extensions(RecordTransactions.Outcome outcome) =>

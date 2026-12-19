@@ -68,6 +68,20 @@ function test(name, fn) {
 function loadFormsModule() {
     const ids = [
         'formEditor',
+        'formHistoryTools',
+        'formTools',
+        'formOptions',
+        'formPanel',
+        'formWorkspace',
+        'formStage',
+        'formCanvas',
+        'formAdd',
+        'formOptionsBtn',
+        'formStructure',
+        'builderViewport',
+        'builderUndo',
+        'builderRedo',
+        'formAudienceHint',
         'formEditorTitle',
         'formTitle',
         'formDescription',
@@ -113,13 +127,10 @@ function loadFormsModule() {
         'lookupStepMatch',
         'lookupStepShow',
         'lookupStepNotFound',
-        'formSuccessRedirect',
-        'listUndo',
-        'listRedo',
-        'lookupResultUndo',
-        'lookupResultRedo'
+        'formSuccessRedirect'
     ];
     const dom = install(ids);
+    global.window.Baseport = { previewForm: async () => {} };
     global.ui = {
         toast() {},
         button(label, handler) {
@@ -131,6 +142,7 @@ function loadFormsModule() {
         field(label, { id, value }) {
             const input = dom.element('input');
             input.value = value || '';
+            input.ctrl = input;
             dom.byId[id] = input;
             return input;
         },
@@ -187,10 +199,11 @@ module.checkedValues = checkedValues;
 module.goToLookupStep = goToLookupStep;
 module.insertColumn = insertColumn;
 module.getListColumns = () => listColumns;
-module.undoListColumns = undoListColumns;
-module.redoListColumns = redoListColumns;
-module.undoLookupResult = undoLookupResult;
-module.redoLookupResult = redoLookupResult;
+module.undoLayout = undoLayout;
+module.redoLayout = redoLayout;
+module.showDraft = showDraft;
+module.close = closeFormEditor;
+module.remember = rememberFormEdit;
 `
     );
     return {
@@ -1837,7 +1850,7 @@ test('SqlEditorBuiltWhenVisible', () => {
 
 test('ButtonActionOptions', () => {
     const forms = read('forms.js');
-    const btn = forms.slice(forms.indexOf("row.t === 'button'"), forms.indexOf("row.t === 'group'"));
+    const btn = forms.slice(forms.indexOf('function rowFields('), forms.indexOf('function clientArrayColumns('));
     ['submit', 'reset', 'cancel', 'validate', 'link', 'run'].forEach((action) => {
         assert.ok(btn.includes(`'${action}'`), `button action dropdown is missing '${action}'`);
     });
@@ -1845,7 +1858,7 @@ test('ButtonActionOptions', () => {
 
 test('ButtonActionRevealsField', () => {
     const forms = read('forms.js');
-    const btn = forms.slice(forms.indexOf("row.t === 'button'"), forms.indexOf("row.t === 'group'"));
+    const btn = forms.slice(forms.indexOf('function rowFields('), forms.indexOf('function clientArrayColumns('));
     assert.ok(/row\.action === 'cancel'[\s\S]*?'href'/.test(btn), 'cancel never gets an href field');
     assert.ok(/row\.action === 'link'[\s\S]*?'hrefExpr'/.test(btn), 'link never gets an hrefExpr field');
     assert.ok(
@@ -2183,6 +2196,46 @@ test('EmbedRendersChildTable', () => {
     assert.ok(embed.includes('block.markInvalid(res.rowIndex'));
 });
 
+test('StepBreakFollowsTheNextRowWithoutOverwritingAnotherStep', () => {
+    const remove = loadFunction('forms.js', 'removeLayoutRow');
+    const order = { id: 'order1234567', title: 'Order' };
+    const contact = { id: 'phone1234567', title: 'Phone' };
+    const rows = [{ step: order }, {}, { step: contact }];
+    remove(rows, 0);
+    assert.strictEqual(rows[0].step, order);
+    remove(rows, 0);
+    assert.strictEqual(rows[0].step, contact);
+    remove(rows, 0);
+    assert.deepEqual(rows, []);
+});
+
+test('StepValidationUsesOnlyActiveControlsAndTheDeclaredArrayShape', () => {
+    const makeValidator = new Function(
+        'tableSchema',
+        'arrayColumns',
+        'fieldLabel',
+        'return ' + loadFunction('embed.js', 'validate').toString()
+    );
+    const items = { name: 'Items', dataType: 'array', max: 2, optionsJson: '{"fields":[{"name":"Quantity"}]}' };
+    const validate = makeValidator(
+        { fields: [items, { name: 'Email', dataType: 'text', isRequired: true }] },
+        loadFunction('embed.js', 'arrayColumns'),
+        loadFunction('embed.js', 'fieldLabel')
+    );
+    const control = (name, value, hidden = false) => ({ dataset: { name }, value, closest: () => hidden });
+    const check = (rows, ...other) =>
+        validate({ querySelectorAll: () => [control('Items', JSON.stringify(rows)), ...other] }).invalid;
+    assert.deepEqual(check([{ Quantity: 2 }]), []);
+    assert.deepEqual(check([{}], control('Email', '', true)), []);
+    assert.deepEqual(check([{}], control('Email', '')), ['Email']);
+    assert.deepEqual(check([{}, {}, {}]), ['Items']);
+    assert.deepEqual(check([1]), ['Items']);
+    assert.deepEqual(check([null]), ['Items']);
+    items.optionsJson = '[]';
+    assert.deepEqual(check([{ Quantity: 2 }]), ['Items']);
+    assert.deepEqual(check(['Chair', 2]), []);
+});
+
 test('LinkedSubmissionRetriesAfterLostResponse', async () => {
     const src = read('embed.js');
     const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
@@ -2205,10 +2258,10 @@ test('LinkedSubmissionRetriesAfterLostResponse', async () => {
         'formEl',
         'fetch',
         'File',
-        `const preview = null, editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
+        `const navigation = null, preview = null, editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
-        validate = () => ({errors:[]}), extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
+        checkAnswers = () => true, extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
         toast = () => {}, triggerReactiveUpdate = () => {};
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
@@ -2266,43 +2319,10 @@ test('EmbedLoadsPreact', () => {
 
 test('UndoSnapshotsAtChokePoint', () => {
     const forms = read('forms.js');
-    assert.ok(forms.includes('function createHistory(undoBtnId, redoBtnId)'), 'the shared history factory is missing');
-
-    const renderCanvas = forms.slice(
-        forms.indexOf('function renderCanvas('),
-        forms.indexOf('function buildRowElement(')
-    );
-    assert.ok(renderCanvas.includes('layoutHistory.push()'), 'renderCanvas no longer snapshots layout history');
-    assert.ok(
-        forms.includes('function undoLayout()') && forms.includes('function redoLayout()'),
-        'layout undo/redo entry points are missing'
-    );
-
-    const renderListBuilder = forms.slice(
-        forms.indexOf('function renderListBuilder('),
-        forms.indexOf('const LINK_EXPR_PLACEHOLDER')
-    );
-    assert.ok(
-        renderListBuilder.includes('listColumnsHistory.push()'),
-        'renderListBuilder no longer snapshots list-column history'
-    );
-    assert.ok(
-        forms.includes('function undoListColumns()') && forms.includes('function redoListColumns()'),
-        'list-column undo/redo entry points are missing'
-    );
-
-    const renderLookupResultBuilder = forms.slice(
-        forms.indexOf('function renderLookupResultBuilder('),
-        forms.indexOf('function wireLookupResultDrag(')
-    );
-    assert.ok(
-        renderLookupResultBuilder.includes('lookupResultHistory.push()'),
-        'renderLookupResultBuilder no longer snapshots lookup-result history'
-    );
-    assert.ok(
-        forms.includes('function undoLookupResult()') && forms.includes('function redoLookupResult()'),
-        'lookup-result undo/redo entry points are missing'
-    );
+    for (const entry of ['saveLayoutSnapshot', 'insertColumn', 'insertLookupResultField']) {
+        const code = forms.slice(forms.indexOf('function ' + entry + '(')).split('\n}')[0];
+        assert.ok(code.includes('rememberFormEdit()'), entry + ' bypassed form history');
+    }
 });
 
 test('EmbedRendersBlocks', () => {
@@ -2345,23 +2365,9 @@ test('SumRewrittenToPropertyAccess', () => {
 
 test('UndoButtonsShowDisabled', () => {
     const html = read('admin/views/forms.html');
-    [
-        ['builderUndo', 'builderRedo'], // submit layout
-        ['listUndo', 'listRedo'], // list columns
-        ['lookupResultUndo', 'lookupResultRedo'] // lookup show fields
-    ].forEach(([undoId, redoId]) => {
-        assert.ok(new RegExp(`id='${undoId}'[^>]*disabled`).test(html), `${undoId} does not start disabled`);
-        assert.ok(new RegExp(`id='${redoId}'[^>]*disabled`).test(html), `${redoId} does not start disabled`);
-    });
-    const forms = read('forms.js');
-    assert.ok(
-        /undoBtn\.disabled = index <= 0/.test(forms),
-        'the shared history factory does not disable undo at the start of history'
-    );
-    assert.ok(
-        /redoBtn\.disabled = index >= stack\.length - 1/.test(forms),
-        'the shared history factory does not disable redo at the end of history'
-    );
+    for (const id of ['builderUndo', 'builderRedo']) {
+        assert.ok(new RegExp(`id='${id}'[^>]*disabled`).test(html), `${id} does not start disabled`);
+    }
     const appCss = read('app.css');
     assert.ok(
         /\.seg-btn:disabled\s*\{/.test(appCss),
@@ -2406,9 +2412,65 @@ test('FormsSidebarIcons', () => {
     );
 });
 
-test('SaveKeepsLayout', () => {
-    const forms = read('forms.js');
-    assert.match(forms, /layout: formKind === 'form' \? layout :/);
+test('SaveKeepsLayout', async () => {
+    const { dom, module } = loadFormsModule();
+    const previous = global.fetch;
+    try {
+        const config = { legacyFlag: 'preserve' };
+        const form = {
+            id: 'contact12345',
+            tableId: 'contacts',
+            kind: 'form',
+            hasDraft: true,
+            document: { title: 'Original', description: '', actions: ['submit'], isReadOnly: false, config }
+        };
+        global.ui.handle = async (res) => res.body;
+        global.currentTables = [
+            { id: 'contacts', name: 'Contacts', fields: [{ id: 'name12345678', name: 'Name', dataType: 'text' }] }
+        ];
+        for (const layout of [
+            [['Name', 'spacer']],
+            {
+                rows: [
+                    {
+                        id: 'legacyRow001',
+                        t: 'group',
+                        title: 'Profile',
+                        cols: [
+                            { items: ['Name'], w: 6 },
+                            { items: [], w: 6 }
+                        ]
+                    }
+                ],
+                legacyOptions: { keep: true }
+            },
+            {
+                rows: [
+                    { id: 'missingLine1', t: 'line_items', field: 'Unavailable' },
+                    { id: 'missingChild', t: 'child_table', table: 'Unavailable' }
+                ]
+            }
+        ]) {
+            form.document.layout = layout;
+            const expected = structuredClone(layout);
+            const writes = [];
+            global.fetch = async (url, options) => {
+                if (options?.body) writes.push(JSON.parse(options.body));
+                return { body: form, headers: new Headers({ ETag: 'tag' }) };
+            };
+            await module.editForm(form.id);
+            assert.equal(module.changed(), false);
+            await module.saveForm();
+            assert.equal(writes.length, 0);
+            dom.byId.formTitle.value = 'Edited';
+            await module.saveForm();
+            assert.equal(writes.length, 1);
+            assert.deepEqual(writes[0].layout, expected);
+            assert.deepEqual(writes[0].config, config);
+        }
+    } finally {
+        global.fetch = previous;
+    }
 });
 
 test('NewLookupStartsWizard', () => {
@@ -2576,7 +2638,7 @@ test('RunButtonRevealsExpression', () => {
     ["row.action === 'run'", "btn.action === 'run'"].forEach((needle) => {
         assert.ok(forms.includes(needle), `${needle} editor branch is missing`);
     });
-    const btnEditor = forms.slice(forms.indexOf("row.t === 'button'"), forms.indexOf("row.t === 'group'"));
+    const btnEditor = forms.slice(forms.indexOf('function rowFields('), forms.indexOf('function clientArrayColumns('));
     assert.ok(
         /row\.action === 'run'\)[\s\S]{0,150}labeledInput\('Expression', row, 'expr'/.test(btnEditor),
         "the standalone button's run action has no expression input"
@@ -2653,78 +2715,51 @@ test('StepIndicatorIsControl', () => {
     assert.strictEqual(module.getLookupOnboardStep(), 0, 'the step indicator cannot jump backward either');
 });
 
-test('ListAndLookupUndo', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text'
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-
-    module.applyFormShape('list', []);
-    module.applyKindConfig({});
-    assert.strictEqual(dom.byId.listUndo.disabled, true, 'list undo is not disabled with nothing to undo yet');
-
-    module.insertColumn('Sku');
-    assert.deepStrictEqual(
-        module.getListColumns().map((c) => c.name),
-        ['Sku']
-    );
-    assert.strictEqual(dom.byId.listUndo.disabled, false, 'inserting a column does not enable list undo');
-
-    module.undoListColumns();
-    assert.deepStrictEqual(module.getListColumns(), [], 'list undo did not remove the inserted column');
-    assert.strictEqual(dom.byId.listRedo.disabled, false, 'undoing does not enable list redo');
-
-    module.redoListColumns();
-    assert.deepStrictEqual(
-        module.getListColumns().map((c) => c.name),
-        ['Sku'],
-        'list redo did not restore the column'
-    );
-});
-
-test('LookupUndoIndependent', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text'
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-    module.applyKindConfig({
-        matchFields: ['Sku'],
-        resultFields: []
+for (const kind of ['list', 'lookup']) {
+    test('SharedFormHistory_' + kind, () => {
+        const { dom, module } = loadFormsModule();
+        const list = kind === 'list';
+        global.currentTables = [
+            { id: 'contacts', name: 'Contacts', fields: [{ id: 'name12345678', name: 'Name', dataType: 'text' }] }
+        ];
+        module.showDraft(
+            {
+                id: 'contact12345',
+                tableId: 'contacts',
+                kind: list ? 'list' : 'form',
+                hasDraft: true,
+                document: {
+                    title: 'Original',
+                    description: '',
+                    actions: list ? [] : ['lookup'],
+                    isReadOnly: list,
+                    layout: { rows: [] },
+                    config: list ? { columns: [] } : { resultFields: [] }
+                }
+            },
+            'tag'
+        );
+        const fields = () => (list ? module.getListColumns().map((c) => c.name) : module.getLookupResultOrder());
+        assert.equal(dom.byId.builderUndo.disabled, true);
+        (list ? module.insertColumn : module.insertLookupResultField)('Name');
+        assert.deepEqual(fields(), ['Name']);
+        assert.equal(dom.byId.builderUndo.disabled, false);
+        dom.byId.formTitle.value = 'Edited';
+        module.remember();
+        module.undoLayout();
+        assert.equal(dom.byId.formTitle.value, 'Original');
+        assert.deepEqual(fields(), ['Name']);
+        module.undoLayout();
+        assert.deepEqual(fields(), []);
+        assert.equal(dom.byId.builderRedo.disabled, false);
+        module.redoLayout();
+        assert.deepEqual(fields(), ['Name']);
+        dom.byId.formTitle.value = 'Replacement';
+        module.remember();
+        assert.equal(dom.byId.builderRedo.disabled, true);
+        module.close();
     });
-    assert.strictEqual(
-        dom.byId.lookupResultUndo.disabled,
-        true,
-        'lookup-result undo is not disabled with nothing to undo yet'
-    );
-
-    module.insertLookupResultField('Name');
-    assert.strictEqual(
-        dom.byId.lookupResultUndo.disabled,
-        false,
-        'inserting a Show field does not enable lookup-result undo'
-    );
-
-    module.undoLookupResult();
-    assert.deepStrictEqual(module.getLookupResultOrder(), [], 'lookup-result undo did not remove the inserted field');
-
-    module.redoLookupResult();
-    assert.deepStrictEqual(module.getLookupResultOrder(), ['Name'], 'lookup-result redo did not restore the field');
-});
+}
 
 /* single sign-on and the redesigned sign-in screens */
 

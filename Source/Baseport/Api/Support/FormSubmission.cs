@@ -92,6 +92,10 @@ internal static class FormSubmission
         }
 
         if (!plan.ApplyConditions(parent, inputs)) return new(null, Results.NotFound());
+        // Record preparation reapplies table defaults, including those on inactive fields.
+        foreach (var block in plan.Children)
+            if (request.Children[block.ComponentId] is JsonArray { Count: > 0 } && !plan.ChildActive(block, parent))
+                return Fail(ApiProblem.BadRequest, "This child component is inactive.");
         published.Policy?.Stamp(parent, caller);
         attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.FieldId).Name]?.ToString() != a.Path);
         var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
@@ -117,16 +121,6 @@ internal static class FormSubmission
             var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(db, table, component, ct);
             if (child is null || block is null) return new(null, Results.NotFound());
             if (request.Children[component.ComponentId] is not JsonArray rows || rows.Count == 0) continue;
-            if (component.Condition is { } condition)
-            {
-                if (!JsExpr.Validate(condition, plan.Bindings.Keys.ToArray()).Valid) return new(null, Results.NotFound());
-                try
-                {
-                    if (!JsExpr.EvaluateBool(condition, key => parent[key]))
-                        return Fail(ApiProblem.BadRequest, "This child component is inactive.");
-                }
-                catch (FormatException) { return new(null, Results.NotFound()); }
-            }
             var columns = FormEndpoints.VisibleChildColumns(childFields, block)
                 .Where(f => FormPlan.Editable(f) && f.Name != child.ScopeField).ToList();
             for (var index = 0; index < rows.Count; index++)

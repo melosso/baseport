@@ -474,8 +474,8 @@ public static class FieldValidation
         var errs = new List<string>();
         var expr = row.ValueKind == JsonValueKind.Object && row.TryGetProperty("showIf", out var si) ? si.GetString() ?? "" : "";
         if (string.IsNullOrWhiteSpace(expr)) return errs;
-        var r = JsExpr.Validate(expr, fieldNames);
-        if (!r.Valid) errs.AddRange(r.Errors.Select(x => $"Row {rowIdx + 1} show-if: {x}"));
+        var r = JsExpr.Validate(expr, fieldNames, condition: true);
+        if (!r.Valid) errs.AddRange(r.Errors.Select(x => $"Check the condition on row {rowIdx + 1}. {x}"));
         return errs;
     }
 
@@ -806,7 +806,7 @@ public static class FieldValidation
             else if (plan.Empty)
                 errs.Add("A submit form needs at least one field in its layout.");
             else if (plan.ConditionOrder() is null)
-                errs.Add("A show-if condition must use fields in this layout and cannot depend on itself, even indirectly.");
+                errs.Add("Choose fields on this form. A condition cannot depend on itself, even indirectly.");
             else
             {
                 foreach (var field in fields)
@@ -816,7 +816,7 @@ public static class FieldValidation
                     if (!actions.Contains(FormActions.Submit) || !FormContract.NeedsInput(field) ||
                         config.TryGetProperty("ownerField", out var owner) && owner.ValueKind == JsonValueKind.String && owner.GetString() == field.Name) continue;
                     if (!plan.Bindings.TryGetValue(field.Name, out var condition) || condition != null || field.IsReadOnly)
-                        errs.Add($"Required field '{DisplayName(field)}' needs an unconditional input or a table default.");
+                        errs.Add($"Keep '{DisplayName(field)}' visible or set a table default. The table requires a value.");
                 }
             }
 

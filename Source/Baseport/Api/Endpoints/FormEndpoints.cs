@@ -197,6 +197,7 @@ $$"""
             if (current.Form.PublishedRevision != loaded.Form.PublishedRevision || current.Table.IsProxy != loaded.Table.IsProxy)
                 return RevisionConflict(ctx);
             var (_, table, fields, plan) = current;
+            inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f) && f.Name != table.ScopeField).ToList();
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
 
@@ -517,13 +518,21 @@ $$"""
                 child.Id,
                 child.Name,
                 RefField = block.RefField.Name,
-                Columns = visibleChild.Select(f => new { f.Name, f.Label, f.DataType, f.Currency, IsReadOnly = !FormPlan.Editable(f) || f.Name == child.ScopeField })
+                Columns = visibleChild.Select(f => new
+                {
+                    f.Name,
+                    f.Label,
+                    f.DataType,
+                    f.Currency,
+                    IsRequired = FormContract.NeedsInput(f),
+                    IsReadOnly = !FormPlan.Editable(f) || f.Name == child.ScopeField
+                })
             });
         }
 
         var settings = await db.SettingsAsync();
         return Results.Ok(ApiDtos.PublicFormSchema(form, table, visible, childTables,
-            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC"));
+            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC", plan.ConditionInputs()));
     }
 
     internal static IResult RevisionConflict(HttpContext ctx) =>
@@ -689,7 +698,7 @@ $$"""
         if (plan.ConfigureFields(table, contract: FormContract.Read(form.ContractJson)) is { } issue) return [issue];
         foreach (var child in plan.Children)
         {
-            if (child.Condition is { } condition && !JsExpr.Validate(condition, plan.Bindings.Keys.ToArray()).Valid)
+            if (child.Condition is { } condition && !JsExpr.Validate(condition, plan.Bindings.Keys.ToArray(), condition: true).Valid)
                 return [new("child.condition", child.ComponentId, "showIf", "Use only fields from this form in the child table condition.")];
             if (table.IsProxy)
                 return [new("child.proxy", child.ComponentId, "table", "A proxy submission cannot create a local parent for child rows.")];

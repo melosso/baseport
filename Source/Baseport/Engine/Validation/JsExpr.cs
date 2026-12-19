@@ -30,6 +30,7 @@ public static class JsExpr
 
     public sealed class ValidationResult
     {
+        internal bool Condition { get; init; }
         public bool Valid;
         public readonly List<string> Errors = new();
         public readonly List<string> ReferencedFields = new();
@@ -74,7 +75,8 @@ public static class JsExpr
                     if (src[i] == '\\' && i + 1 < src.Length) { sb.Append(src[i + 1]); i += 2; }
                     else { sb.Append(src[i]); i++; }
                 }
-                if (i < src.Length) i++;
+                if (i == src.Length) throw new FormatException("Close the quoted text.");
+                i++;
                 toks.Add(new Token { Kind = Tok.Str, Text = sb.ToString(), Pos = start });
                 continue;
             }
@@ -222,9 +224,12 @@ public static class JsExpr
         return node;
     }
 
-    public static ValidationResult Validate(string expr, IReadOnlyCollection<string> fieldNames)
+    public static ValidationResult Validate(string expr, IReadOnlyCollection<string> fieldNames) =>
+        Validate(expr, fieldNames, condition: false);
+
+    internal static ValidationResult Validate(string expr, IReadOnlyCollection<string> fieldNames, bool condition)
     {
-        var r = new ValidationResult { Valid = true };
+        var r = new ValidationResult { Valid = true, Condition = condition };
         Node? tree;
         try { tree = ParseTree(expr); }
         catch (FormatException ex) { r.Errors.Add(ex.Message); r.Valid = false; return r; }
@@ -253,6 +258,10 @@ public static class JsExpr
                 r.Errors.Add($"Unknown identifier '{id.Name}'.");
                 return;
             case MemberN m:
+                if (r.Condition && m.Base is not IdN { Name: "data" } &&
+                    (parent is not CallN method || method.Callee != m ||
+                     m.Prop is not ("toFixed" or "toString" or "toUpperCase" or "toLowerCase" or "trim" or "includes" or "startsWith" or "endsWith" or "replace")))
+                    r.Errors.Add($"Unsupported condition method '{m.Prop}'.");
                 Walk(m.Base, m, r, fieldNames);
                 if (m.Base is IdN b && b.Name == "data")
                 {
@@ -261,6 +270,8 @@ public static class JsExpr
                 }
                 return;
             case IndexN ix:
+                if (r.Condition && (ix.Base is not IdN { Name: "data" } || ix.Idx is not StrN))
+                    r.Errors.Add("Name the field directly in a condition.");
                 Walk(ix.Base, ix, r, fieldNames);
                 Walk(ix.Idx, ix, r, fieldNames);
                 if (ix.Base is IdN ib && ib.Name == "data" && ix.Idx is StrN s)
@@ -274,12 +285,16 @@ public static class JsExpr
                 {
                     if (!Builtins.Contains(idc.Name)) { r.Errors.Add($"Unknown function '{idc.Name}'."); return; }
 
+                    if (r.Condition && call.Args.Count == 0 && idc.Name is "abs" or "floor" or "ceil" or "sqrt" or "pow" or "sign" or "trunc")
+                        r.Errors.Add($"Supply a value for {idc.Name}.");
                     if (idc.Name == "SUM" && (call.Args.Count != 2 || call.Args[0] is not IdN || call.Args[1] is not StrN))
                     {
                         r.Errors.Add("SUM expects SUM(field, 'column').");
                         return;
                     }
                 }
+                else if (r.Condition && call.Callee is not MemberN { Base: not IdN { Name: "data" } })
+                    r.Errors.Add("A field cannot be called as a function.");
                 else Walk(call.Callee, call, r, fieldNames);
                 foreach (var a in call.Args) Walk(a, call, r, fieldNames);
                 return;

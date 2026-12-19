@@ -34,11 +34,13 @@ public static class PublicApiEndpoints
             return Results.Content(document.Json, "application/json");
         }).RequireRateLimiting(RateLimit.Docs);
 
-        app.MapMethods("/api/v1/{apiName}/records", ["OPTIONS"], OptionsAsync).RequireRateLimiting(RateLimit.Records);
-        app.MapMethods("/api/v1/{apiName}/records/{rid}", ["OPTIONS"], OptionsAsync).RequireRateLimiting(RateLimit.Records);
+        app.MapMethods("/api/v1/{apiName}/records", ["OPTIONS"], OptionsAsync);
+        app.MapMethods("/api/v1/{apiName}/records/{rid}", ["OPTIONS"], OptionsAsync);
 
         app.MapGet("/api/v1/{apiName}/records", async (AppDbContext db, HttpContext ctx, string apiName, string? q, string? sort, string? order, int? page, int? pageSize, string? cursor, string[]? filter) =>
         {
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
@@ -84,7 +86,7 @@ public static class PublicApiEndpoints
                 result.NextCursor,
                 links = ApiLinks.PageLinks(ctx.Request, result)
             });
-        }).RequireRateLimiting(RateLimit.Records);
+        });
 
         app.MapGet("/api/v1/{apiName}/subscribe", async (IServiceScopeFactory scopes, HttpContext ctx, string apiName) =>
         {
@@ -128,6 +130,8 @@ public static class PublicApiEndpoints
 
         app.MapGet("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
         {
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
@@ -149,7 +153,7 @@ public static class PublicApiEndpoints
             ctx.Response.Headers.CacheControl = "private, no-cache";
             ctx.Response.Headers.Append(HeaderNames.Vary, "Accept, Authorization");
             return ApiConditional.Check(ctx, tag) ?? Results.Ok(dto);
-        }).RequireRateLimiting(RateLimit.Records);
+        });
 
         app.MapPost("/api/v1/{apiName}/records", async (AppDbContext db, HttpContext ctx, string apiName) =>
         {
@@ -162,6 +166,8 @@ public static class PublicApiEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return ApiProblems.Write(ctx, BodyProblem(ctx), formErrors);
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj) is { } createRefusal)
                 return ApiError(ctx, ApiProblem.Forbidden, createRefusal);
             var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope);
@@ -184,7 +190,7 @@ public static class PublicApiEndpoints
             var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
             ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
             return Results.Created(ApiLinks.Self(apiName, record.Id), dto);
-        }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
+        }).WithRequestTimeout(Timeouts.Long);
 
         // To-do: adding a final check that a rejected PATCH leaves the record unchanged, and tightening the OpenAPI tests so clients can rely on the documented headers.
 
@@ -205,6 +211,8 @@ public static class PublicApiEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (obj, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return ApiProblems.Write(ctx, BodyProblem(ctx), formErrors);
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             var replace = HttpMethods.IsPut(ctx.Request.Method);
 
             if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Update, AccessCaller.Of(caller), rid, request: obj))
@@ -229,10 +237,12 @@ public static class PublicApiEndpoints
             // PUT transforms the input into a record envelope (RFC 9110 §9.3.4).
             if (!replace) ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
             return Results.Ok(dto);
-        }).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Records);
+        }).WithRequestTimeout(Timeouts.Long);
 
         app.MapDelete("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
         {
+            using var slot = await RateLimit.RecordSlotAsync(ctx);
+            if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
             var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
@@ -253,7 +263,7 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it before deleting.");
             }
             return Results.Ok(new { deleted = rid });
-        }).RequireRateLimiting(RateLimit.Records);
+        });
 
     }
 
@@ -372,6 +382,8 @@ public static class PublicApiEndpoints
 
     private static async Task<IResult> OptionsAsync(AppDbContext db, HttpContext ctx, string apiName)
     {
+        using var slot = await RateLimit.RecordSlotAsync(ctx);
+        if (!slot.IsAcquired) return RateLimit.Busy(ctx);
         if (await ApiAuth.ResolveAsync(db, ctx) is not { } caller) return ApiError(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token.");
         var table = await db.Tables.FirstOrDefaultAsync(t => t.ApiName == apiName && t.ApiEnabled);
         if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");

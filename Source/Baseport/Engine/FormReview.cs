@@ -93,7 +93,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         void Expression(JsonNode? value, string component, string path)
         {
             if (value is not JsonValue v || !v.TryGetValue<string>(out var text) || string.IsNullOrWhiteSpace(text)) return;
-            var result = JsExpr.Validate(text, names);
+            var result = JsExpr.Validate(text, names, condition: path.EndsWith(".showIf", StringComparison.Ordinal));
             if (!result.Valid && path.EndsWith(".showIf", StringComparison.Ordinal))
                 issues.Add(new("condition.invalid", component, path, "Check the row condition. " + result.Errors[0]));
             foreach (var name in result.ReferencedFields.Distinct())
@@ -115,6 +115,21 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         void Visit(JsonObject row, string path)
         {
             var id = Identify(row, path);
+            // A step only groups consecutive top-level blocks. Eligibility still belongs to each block.
+            if (row.ContainsKey("step"))
+            {
+                if (row.Parent != rows || row["step"] is not JsonObject step)
+                    issues.Add(new("step.invalid", id, path + ".step", "Start a step on a top-level row."));
+                else if (step.Any(pair => pair.Key is not ("id" or "title")))
+                    issues.Add(new("step.invalid", id, path + ".step", "Use only an ID and a title for a step. Set conditions on its rows."));
+                else
+                {
+                    Identify(step, path + ".step");
+                    if (step["title"] is not JsonValue title || !title.TryGetValue<string>(out var text) ||
+                        string.IsNullOrWhiteSpace(text) || text.Length > 120)
+                        issues.Add(new("step.title", id, path + ".step.title", "Enter a step title of up to 120 characters."));
+                }
+            }
             foreach (var key in new[] { "expr", "hrefExpr", "showIf" }) Expression(row[key], id, path + "." + key);
             if (row["t"]?.ToString() == "line_items") Bind(root, row["field"]?.ToString() ?? "", id, path + ".field");
             if (row["cols"] is JsonArray cols)

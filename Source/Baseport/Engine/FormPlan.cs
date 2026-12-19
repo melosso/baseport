@@ -44,6 +44,14 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
     private sealed record Settings(string? Label, string? HelpText, string? DefaultValue, bool Required, bool ReadOnly, string? ReferenceLabel);
 
     private JsonElement FieldSettings { get; init; }
+    private readonly HashSet<string> _requiredWhenVisible = [];
+    private HashSet<string> Conditions { get; init; } = [];
+
+    internal Dictionary<string, List<string>> ConditionInputs()
+    {
+        var names = Bindings.Keys.ToArray();
+        return Conditions.ToDictionary(expr => expr, expr => JsExpr.Validate(expr, names, condition: true).ReferencedFields);
+    }
 
     internal FormDiagnostic? ConfigureFields(TableDefinition table, bool apply = false, FormContract? contract = null)
     {
@@ -80,8 +88,8 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                 var errors = FieldValidation.ValidateFieldValue(field, RecordEngine.CoerceText(field.DataType, value), (_, _) => false);
                 if (errors.Count != 0) return Invalid(errors[0]);
             }
-            if (settings.Required && (!Editable(field) || Bindings[field.Name] != null))
-                return Invalid("Only an unconditional, editable input can be required.");
+            if (settings.Required && !Editable(field))
+                return Invalid("Only editable fields can require an answer.");
             if ((field.IsRequired || settings.Required) && settings.ReadOnly && string.IsNullOrWhiteSpace(settings.DefaultValue ?? field.DefaultValue))
                 return Invalid("A required read-only field needs a default.");
             if (!apply) continue;
@@ -89,6 +97,8 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
             field.Label = settings.Label ?? field.Label;
             field.HelpText = settings.HelpText ?? field.HelpText;
             field.DefaultValue = settings.DefaultValue ?? field.DefaultValue;
+            if (settings.Required && !field.IsRequired && Bindings[field.Name] != null)
+                _requiredWhenVisible.Add(field.Name);
             field.IsRequired |= settings.Required;
             field.IsReadOnly |= settings.ReadOnly;
         }
@@ -107,6 +117,13 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
         if (rows.ValueKind != JsonValueKind.Array) return null;
         var bindings = new Dictionary<string, string?>(StringComparer.Ordinal);
         var children = new List<Child>();
+        var conditions = new HashSet<string>();
+        string? Condition(JsonElement row)
+        {
+            var expression = Text(row, "showIf");
+            if (expression != null) conditions.Add(expression);
+            return expression;
+        }
 
         foreach (var row in rows.EnumerateArray())
         {
@@ -118,7 +135,7 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                 continue;
             }
 
-            var condition = Text(row, "showIf");
+            var condition = Condition(row);
             switch (Text(row, "t"))
             {
                 case "group" or "row":
@@ -127,7 +144,7 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                 case "container":
                     foreach (var nested in ArrayOf(row, "rows"))
                         if (Text(nested, "t") == "row")
-                            AddColumns(nested, Both(condition, Text(nested, "showIf")));
+                            AddColumns(nested, Both(condition, Condition(nested)));
                     break;
                 case "line_items" when Text(row, "field") is { } field:
                     bindings.TryAdd(field, condition);
@@ -147,7 +164,7 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                     break;
             }
         }
-        return new FormPlan(bindings.AsReadOnly(), children.AsReadOnly()) { FieldSettings = Property(layout, "fieldSettings") };
+        return new FormPlan(bindings.AsReadOnly(), children.AsReadOnly()) { FieldSettings = Property(layout, "fieldSettings"), Conditions = conditions };
 
         void AddColumns(JsonElement row, string? condition)
         {
@@ -181,42 +198,64 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
 
     // Evaluate dependencies first, regardless of visual order. A value from an inactive
     // input must never make a second input writable.
-    internal IReadOnlyList<string>? ConditionOrder()
+    internal IReadOnlyList<(string Name, List<string> Dependencies)>? ConditionOrder()
     {
         var names = Bindings.Keys.ToArray();
         var pending = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var (name, expression) in Bindings)
         {
             if (expression is null) continue;
-            var result = JsExpr.Validate(expression, names);
+            var result = JsExpr.Validate(expression, names, condition: true);
             if (!result.Valid) return null;
             pending.Add(name, result.ReferencedFields);
         }
 
-        var order = new List<string>();
+        var order = new List<(string, List<string>)>();
         while (pending.Count > 0)
         {
             var ready = pending.Where(p => !p.Value.Any(pending.ContainsKey)).Select(p => p.Key).ToArray();
             if (ready.Length == 0) return null;
-            foreach (var name in ready) pending.Remove(name);
-            order.AddRange(ready);
+            foreach (var name in ready)
+            {
+                order.Add((name, pending[name]));
+                pending.Remove(name);
+            }
         }
         return order;
     }
 
-    internal bool ApplyConditions(JsonObject values, List<FieldDefinition> inputs)
+    internal static bool HasAnswer(JsonNode? value) => value != null &&
+        !(value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && string.IsNullOrWhiteSpace(text)) &&
+        value is not JsonArray { Count: 0 };
+
+    internal bool ChildActive(Child child, JsonObject values)
+    {
+        if (child.Condition == null) return true;
+        var check = JsExpr.Validate(child.Condition, Bindings.Keys.ToArray(), condition: true);
+        if (!check.Valid || check.ReferencedFields.Any(key => !HasAnswer(values[key]))) return false;
+        try { return JsExpr.EvaluateBool(child.Condition, key => values[key]); }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or ArithmeticException) { return false; }
+    }
+
+    internal bool ApplyConditions(JsonObject values, List<FieldDefinition> inputs, bool editing = false)
     {
         var order = ConditionOrder();
         if (order is null) return false;
         if (order.Count == 0) return true;
-        RecordEngine.ApplyDefaults(inputs, values);
+        if (!editing) RecordEngine.ApplyDefaults(inputs, values);
         try
         {
-            foreach (var name in order)
-                if (!JsExpr.EvaluateBool(Bindings[name]!, key => values[key]))
-                    values.Remove(name);
+            foreach (var (name, dependencies) in order)
+            {
+                if (dependencies.All(key => HasAnswer(values[key])) && JsExpr.EvaluateBool(Bindings[name]!, key => values[key]))
+                    continue;
+                values.Remove(name);
+                // Only relax a form-added requirement on this request's detached fields.
+                if (_requiredWhenVisible.Contains(name) && inputs.Find(f => f.Name == name) is { } field)
+                    field.IsRequired = false;
+            }
         }
-        catch (FormatException) { return false; }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or ArithmeticException) { return false; }
         return true;
     }
 

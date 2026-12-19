@@ -80,3 +80,24 @@ cd .. && npx prettier@3 --check "Source/Baseport/wwwroot/**/*.js" "Scripts/*.js"
 JavaScript is formatted with Prettier using `.prettierrc.json`; `--write` instead of `--check` applies it. Template literals are left as written (`embeddedLanguageFormatting: off`), because the embed's `html` templates are markup.
 
 Build must be warning-free, both test suites must be green.
+
+### Form editor browser checks
+
+Run from the root with .NET 11, Node and Playwright 1.64.1 with Firefox installed. The browser loads the console assets from disk and routes requests through ASP.NET middleware with an in-memory SQLite database. The harness signs in through the console login API with a temporary operator, checks cookie revocation, cross-site writes and embed preflights, and skips the sign-in screen and connection polling. It never opens a listener or reads an installation database. Request traces contain only methods, paths and response codes. The order fixture exercises step ordering, conditional questions, line items, linked rows, a rejected delivery address and correction before a single successful transaction. The hosted and embedded journeys check persisted rows and receipts at desktop and phone widths.
+
+```sh
+dotnet build Scripts/FormBrowser.cs
+node Scripts/test-form-editor.js
+```
+
+To reproduce the **expected failures** on the original assets, run the following with commit `5712a8c` available locally.
+
+```sh
+mkdir -p TestResults/form-editor
+git archive 5712a8c Source/Baseport/wwwroot | tar -x -C TestResults/form-editor
+node Scripts/test-form-editor.js --baseline
+```
+
+With the archived assets in place, run `node Scripts/test-form-editor.js --compat` to check that the original editor can reopen a draft saved by the new editor.
+
+Firefox 157.0 measured 538 CSS px of usable canvas at 1280 × 840 (562 including padding). The first field started at 603 px. At 375 × 840 it started at 1,899 px. The desktop target is 768 px and both viewports must show the whole first field. Compare `before-{1280,375}.png` and `after-{1280,375}.png` in `TestResults/form-editor`. The two-row measurement fixture uses synthetic Customers metadata. Contacts starts from a separate generated draft for authoring checks.
