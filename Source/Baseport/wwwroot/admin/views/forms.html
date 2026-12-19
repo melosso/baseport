@@ -40,6 +40,7 @@
                 <div class="muted"><span id="formEditorHint"></span> <span id="formAudienceHint"></span></div>
             </div>
             <span class="muted" role="status" id="formSaveState"></span>
+            <button class="btn btn-ghost hidden" id="discardFormBtn" data-click="discardFormChanges">Discard</button>
             <button class="btn" id="saveFormBtn" data-click="saveForm">Create draft</button>
             <div id="formTools" hidden>
                 <div class="segmented" id="formHistoryTools">
@@ -67,82 +68,91 @@
             <aside id="formPanel" aria-label="Form tools"></aside>
         </div>
         <div id="formOptions">
-            <div class="row">
-                <label for="formTable">Source table</label>
+            <div class="setting-row">
+                <div class="setting-label"><label for="formTable">Source table</label></div>
                 <select id="formTable" class="input"></select>
-                <button class="btn btn-outline hidden" id="formHistoryBtn" data-click="formHistory">History</button>
-                <div class="row hidden" id="formLive">
-                    <button class="btn btn-outline btn-sm" data-click="openLiveForm">Open live form</button>
-                    <button class="btn btn-outline btn-sm" data-click="copyLiveForm">Copy live link</button>
-                    <button class="btn btn-ghost btn-sm" data-click="withdrawForm">Withdraw</button>
-                </div>
             </div>
-            <input
-                type="text"
-                aria-label="Description"
-                id="formDescription"
-                class="input"
-                placeholder="Description (optional)"
-            />
+            <div class="setting-row hidden" id="formDescriptionRow">
+                <div class="setting-label">
+                    <label for="formDescription">Description</label>
+                    <p class="muted">Shown below the form title.</p>
+                </div>
+                <input type="text" id="formDescription" class="input" />
+            </div>
 
             <!-- Kind is chosen once, at creation. A form renders fields; a
                          list renders rows. One cannot become the other, the
                          editor states it instead of offering it. -->
-            <div class="form-shape">
-                <div class="segmented" id="formKinds">
-                    <button
-                        type="button"
-                        class="seg-btn active"
-                        data-kind="form"
-                        data-click="chooseKind"
-                        data-args='["form"]'
-                    >
-                        Form
-                    </button>
-                    <button type="button" class="seg-btn" data-kind="list" data-click="chooseKind" data-args='["list"]'>
-                        List
-                    </button>
+            <div class="setting-row">
+                <div class="setting-label">
+                    <strong id="formKindLabel">Type</strong>
+                    <p class="muted" id="formKindHint"></p>
                 </div>
-                <span class="badge hidden" id="formKindBadge"></span>
-                <div class="form-actions-pick" id="formActions">
-                    <label class="switch-row"
-                        ><span class="switch"
-                            ><input type="checkbox" value="submit" data-change="onActionsChange" /><span
-                                class="track"
-                            ></span
-                            ><span class="thumb"></span></span
-                        ><span>Create records</span></label
-                    >
-                    <label class="switch-row"
-                        ><span class="switch"
-                            ><input type="checkbox" value="lookup" data-change="onActionsChange" /><span
-                                class="track"
-                            ></span
-                            ><span class="thumb"></span></span
-                        ><span>Look up a record</span></label
-                    >
-                    <label class="switch-row"
-                        ><span class="switch"
-                            ><input type="checkbox" value="view" data-change="onActionsChange" /><span
-                                class="track"
-                            ></span
-                            ><span class="thumb"></span></span
-                        ><span>View own records</span></label
-                    >
-                    <label class="switch-row"
-                        ><span class="switch"
-                            ><input type="checkbox" value="update" data-change="onActionsChange" /><span
-                                class="track"
-                            ></span
-                            ><span class="thumb"></span></span
-                        ><span>Edit own records</span></label
-                    >
+                <div class="form-shape">
+                    <div class="segmented" id="formKinds" aria-labelledby="formKindLabel">
+                        <button
+                            type="button"
+                            class="seg-btn active"
+                            data-kind="form"
+                            data-click="chooseKind"
+                            data-args='["form"]'
+                        >
+                            Form
+                        </button>
+                        <button
+                            type="button"
+                            class="seg-btn"
+                            data-kind="list"
+                            data-click="chooseKind"
+                            data-args='["list"]'
+                        >
+                            List
+                        </button>
+                    </div>
+                    <span class="badge hidden" id="formKindBadge"></span>
+                    <div class="form-actions-pick" id="formActions">
+                        <label class="switch-row"
+                            ><span class="switch"
+                                ><input type="checkbox" value="submit" data-change="onActionsChange" /><span
+                                    class="track"
+                                ></span
+                                ><span class="thumb"></span></span
+                            ><span>Create records</span></label
+                        >
+                        <label class="switch-row"
+                            ><span class="switch"
+                                ><input type="checkbox" value="lookup" data-change="onActionsChange" /><span
+                                    class="track"
+                                ></span
+                                ><span class="thumb"></span></span
+                            ><span>Look up a record</span></label
+                        >
+                        <label class="switch-row"
+                            ><span class="switch"
+                                ><input type="checkbox" value="view" data-change="onActionsChange" /><span
+                                    class="track"
+                                ></span
+                                ><span class="thumb"></span></span
+                            ><span>View own records</span></label
+                        >
+                        <label class="switch-row"
+                            ><span class="switch"
+                                ><input type="checkbox" value="update" data-change="onActionsChange" /><span
+                                    class="track"
+                                ></span
+                                ><span class="thumb"></span></span
+                            ><span>Edit own records</span></label
+                        >
+                    </div>
                 </div>
             </div>
             <div id="formSettings" class="hidden">
-                <div class="form-shape" id="formAccess"></div>
-                <div class="form-shape hidden" id="formPricing"></div>
-                <p class="muted field-hint" id="formKindHint"></p>
+                <div class="setting-row">
+                    <div class="setting-label">
+                        <strong>Access</strong>
+                    </div>
+                    <div class="form-shape" id="formAccess"></div>
+                </div>
                 <p class="muted field-hint hidden" id="formProxyNote"></p>
 
                 <!-- SUBMIT: matrix layout designer. Stays visible and saved even with "Create records" off,
@@ -151,7 +161,30 @@
                     <p class="muted field-hint" id="submitInactiveHint">
                         Turn on “Create records” or “View own records” to use this layout.
                     </p>
-                    <details id="formStructure">
+                    <details class="form-section">
+                        <summary>Order pricing</summary>
+                        <div class="form-shape hidden" id="formPricing"></div>
+                    </details>
+                    <details class="form-section">
+                        <summary>After submission</summary>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="formSuccessRedirect">Redirect address</label>
+                                <p class="muted">
+                                    A URL expression, evaluated against the submitted data. Blank stays on the form.
+                                </p>
+                            </div>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="formSuccessRedirect"
+                                    class="input mono"
+                                    placeholder="'/thanks?id=' + data.Id"
+                                />
+                            </div>
+                        </div>
+                    </details>
+                    <details class="form-section" id="formStructure">
                         <summary>Advanced layout</summary>
                         <div class="builder">
                             <div class="builder-palette">
@@ -182,22 +215,6 @@
                             </div>
                         </div>
                     </details>
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <label for="formSuccessRedirect">Redirect on success</label>
-                            <p class="muted">
-                                A URL expression, evaluated against the submitted data. Blank stays on the form.
-                            </p>
-                        </div>
-                        <div class="input-group">
-                            <input
-                                type="text"
-                                id="formSuccessRedirect"
-                                class="input mono"
-                                placeholder="'/thanks?id=' + data.Id"
-                            />
-                        </div>
-                    </div>
                 </div>
 
                 <!-- LOOKUP: match on an identifier, show chosen fields. A brand-new, unconfigured lookup
@@ -379,9 +396,18 @@
                     </div>
                 </div>
             </div>
-            <button class="btn btn-outline btn-danger hidden" id="formDeleteBtn" data-click="deleteCurrentForm">
-                Delete form
-            </button>
+            <div class="form-shape" id="formLifecycle">
+                <button class="btn btn-outline btn-danger hidden" id="formDeleteBtn" data-click="deleteCurrentForm">
+                    Delete form
+                </button>
+                <span class="spacer"></span>
+                <button class="btn btn-outline hidden" id="formHistoryBtn" data-click="formHistory">History</button>
+                <div class="row hidden" id="formLive">
+                    <button class="btn btn-outline" data-click="withdrawForm">Withdraw</button>
+                    <button class="btn btn-outline" data-click="copyLiveForm">Copy live link</button>
+                    <button class="btn btn-outline" data-click="openLiveForm">Open live form</button>
+                </div>
+            </div>
         </div>
     </div>
 </div>

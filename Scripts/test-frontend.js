@@ -88,6 +88,8 @@ function loadFormsModule() {
         'formEditorTitle',
         'formTitle',
         'formDescription',
+        'formDescriptionRow',
+        'discardFormBtn',
         'formEditorHint',
         'formSettings',
         'formLive',
@@ -186,6 +188,7 @@ module.simpleCondition = simpleCondition;
 module.moveControls = moveControls;
 module.editForm = editForm;
 module.saveForm = saveForm;
+module.formChanged = formChanged;
 module.changed = hasUnsavedFormChanges;
 module.newForm = newForm;
 module.preview = previewCurrentForm;
@@ -430,6 +433,10 @@ test('DraftSavesRunInOrderKeepFailedEditsAndStopOnConflict', async () => {
         );
         assert.equal(module.changed(), false);
         dom.byId.formTitle.value = 'Keep this';
+        module.formChanged();
+        assert.equal(dom.byId.saveFormBtn.classList.contains('hidden'), false);
+        assert.equal(dom.byId.discardFormBtn.classList.contains('hidden'), false);
+        assert.equal(calls.length, 2, 'an edit must not save by itself');
         global.fetch = async () => {
             throw new Error('offline');
         };

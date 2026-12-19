@@ -13,7 +13,6 @@ let schemaPan = {
     y: 48
 };
 let schemaDrag = null;
-let schemaContext = null;
 
 function applySchemaTransform() {
     const stage = document.getElementById('schemaStage');
@@ -295,29 +294,6 @@ function onSchemaDragEnd() {
     document.removeEventListener('pointerup', onSchemaDragEnd);
 }
 
-function closeSchemaContext() {
-    if (schemaContext) {
-        schemaContext.remove();
-        schemaContext = null;
-    }
-}
-
-function openSchemaContext(clientX, clientY) {
-    const canvas = document.getElementById('schemaCanvas');
-    if (!canvas) return;
-    closeSchemaContext();
-    const menu = document.createElement('div');
-    menu.className = 'schema-context';
-    menu.innerHTML =
-        "<button type='button' class='btn btn-ghost btn-sm' data-click='resetSchemaLayout'>Reset layout</button>" +
-        "<button type='button' class='btn btn-ghost btn-sm' data-click='exportSchemaWebp'>Export as WebP</button>";
-    canvas.appendChild(menu);
-    const rect = canvas.getBoundingClientRect();
-    menu.style.left = Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 8) + 'px';
-    menu.style.top = Math.min(clientY - rect.top, rect.height - menu.offsetHeight - 8) + 'px';
-    schemaContext = menu;
-}
-
 function resetSchemaLayout() {
     for (const pid in schemaNodes) {
         if (schemaLayout[pid]) {
@@ -481,14 +457,15 @@ function paintSchemaElement(ctx, el, left, top, z) {
     });
     canvas.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
-        openSchemaContext(ev.clientX, ev.clientY);
+        ui.menu(ev, [
+            ['Reset layout', resetSchemaLayout],
+            ['Export as WebP', exportSchemaWebp]
+        ]);
     });
-    document.addEventListener('click', closeSchemaContext);
     canvas.addEventListener(
         'wheel',
         (ev) => {
             ev.preventDefault();
-            closeSchemaContext();
             const rect = canvas.getBoundingClientRect();
             const mx = ev.clientX - rect.left,
                 my = ev.clientY - rect.top;

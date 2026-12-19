@@ -17,9 +17,9 @@ The form renders at the tag's position.
 
 ## Drafts and publication
 
-Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Autosave updates only the draft. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
+Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Edits stay in the open page until you choose **Save draft** or press Ctrl+S. **Discard** restores the last saved draft. Saving never changes the live form. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
 
-Choose **Review** to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
+Choose **Review**, or **Save and review** with unsaved edits, to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
 
 If saving fails, keep the tab open and choose **Retry save**. If another editor saved first, use **Compare drafts** and copy any changes you need before choosing **Reload saved draft**. Reloading discards local edits.
 
@@ -54,7 +54,7 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 ### Arrange fields
 
-Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. **Move** places it before, after or beside another field. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
+Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
 
 ### Conditions
 

@@ -198,11 +198,16 @@ async function run() {
                     await p.getByLabel('Device width').filter({ visible: true }).selectOption('mobile');
                 };
                 const settings = async () => {
+                    await p.evaluate(() => document.querySelectorAll('.toast').forEach((toast) => toast.remove()));
                     if (!phone) return click('formOptionsBtn');
                     await click('formMore');
                     await button('Settings').click();
                 };
                 const choose = async (name) => (phone ? field(name).tap() : field(name).press('Enter'));
+                const save = async () => {
+                    if (await p.locator('#saveFormBtn').isVisible()) await click('saveFormBtn');
+                    await p.waitForFunction(() => !hasUnsavedFormChanges() && !formSession.saving);
+                };
                 const dismiss = async () => p.keyboard.press('Escape');
                 const state = () => p.evaluate(() => JSON.stringify(formSnapshot()));
                 const untouched = await state();
@@ -302,6 +307,7 @@ async function run() {
                 holdPreview = null;
                 holdSave = new Promise((done) => (resume = done));
                 const put = p.waitForRequest((r) => r.method() === 'PUT');
+                await click('saveFormBtn');
                 await put;
                 await title.fill('Customer enquiry');
                 resume();
@@ -309,6 +315,38 @@ async function run() {
                 await p.waitForFunction(() => !formSession.saving && !hasUnsavedFormChanges());
                 assert.equal(await state(), start);
                 assert.equal(await field('Name').count(), 1);
+                const saves = trace.filter(([method]) => method === 'PUT').length;
+                await title.fill('Not kept');
+                await p.getByText('Unsaved changes').waitFor();
+                await click('discardFormBtn');
+                await p.locator('.modal-actions').getByText('Discard').click();
+                await p.waitForFunction(() => !hasUnsavedFormChanges());
+                assert.equal(await title.inputValue(), 'Customer enquiry');
+                assert.equal(trace.filter(([method]) => method === 'PUT').length, saves);
+                await field('Name').waitFor();
+                if (!phone) {
+                    const order = () => p.evaluate(() => placedFields().map((f) => f.key));
+                    const before = await order();
+                    await field('Email').dragTo(field('Name'), { targetPosition: { x: 40, y: 4 } });
+                    await p.waitForFunction(() => placedFields()[0].key === 'Email');
+                    await field('Email').click({ button: 'right' });
+                    await shot('menu');
+                    await p.getByRole('menuitem', { name: 'Move down' }).press('Enter');
+                    await p.waitForFunction(() => placedFields()[0].key === 'Name');
+                    assert.deepEqual(await order(), before);
+                    // Keyboard menu keys send this event without a pointer position.
+                    await field('Name').focus();
+                    await field('Name').dispatchEvent('contextmenu');
+                    await p.getByRole('menu').waitFor();
+                    await p.keyboard.press('Escape');
+                    await p.getByRole('menu').waitFor({ state: 'detached' });
+                    assert.equal(await p.evaluate(() => document.activeElement.dataset.fieldName), 'Name');
+                    await click('discardFormBtn');
+                    await p.locator('.modal-actions').getByText('Discard').click();
+                    await p.waitForFunction(() => !hasUnsavedFormChanges());
+                    await field('Name').waitFor();
+                    assert.equal(await state(), start);
+                }
                 await choose('Status');
                 await tool.getByRole('button', { name: 'Remove' }).press('Enter');
                 await field('Status').waitFor({ state: 'detached' });
@@ -421,7 +459,7 @@ async function run() {
                     await p.locator('.sheet').waitFor({ state: 'detached' });
                     await p.waitForFunction(() => formSession.editor.isPublished);
                 };
-                await p.waitForFunction(() => !hasUnsavedFormChanges() && !formSession.saving);
+                await save();
                 if (process.argv.includes('--compat')) {
                     legacy = true;
                     await open(id);
@@ -469,6 +507,7 @@ async function run() {
                 };
                 failSave = true;
                 await title.fill('Offline edit');
+                await click('saveFormBtn');
                 await button('Retry save').waitFor();
                 assert.equal(await title.inputValue(), 'Offline edit');
                 await button('Retry save').click();
@@ -476,6 +515,7 @@ async function run() {
                 assert.equal(await live(), 'Customer enquiry');
                 assert.equal(await separateSave(), 200);
                 await title.fill('Keep this edit');
+                await click('saveFormBtn');
                 await button('Compare drafts').waitFor();
                 assert.equal(await title.inputValue(), 'Keep this edit');
                 await reload();
@@ -549,7 +589,7 @@ async function run() {
                 await button('Move step down').click();
                 await step('Details', 'Request details');
                 assert.deepEqual(await stepIds(), ids);
-                await p.waitForFunction(() => !hasUnsavedFormChanges() && !formSession.saving);
+                await save();
                 if (process.argv.includes('--compat')) {
                     legacy = true;
                     await open(orderId);

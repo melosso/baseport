@@ -408,6 +408,57 @@ const ui = (() => {
         return node;
     }
 
+    // Items are [label, run]. An item without run is disabled.
+    function menu(event, items) {
+        document.querySelector('.context-menu')?.remove();
+        const opener = document.activeElement;
+        const list = el('div', 'context-menu', { role: 'menu' });
+        const close = (refocus) => {
+            if (!list.isConnected) return;
+            list.remove();
+            removeEventListener('pointerdown', outside, true);
+            removeEventListener('scroll', outside, true);
+            removeEventListener('wheel', outside, true);
+            removeEventListener('blur', outside);
+            if (refocus && opener?.isConnected) opener.focus();
+        };
+        const outside = (ev) => {
+            if (!(ev.target instanceof Node) || !list.contains(ev.target)) close();
+        };
+        for (const [label, run] of items) {
+            const item = button(label, () => {
+                close(true);
+                run();
+            });
+            item.className = '';
+            item.setAttribute('role', 'menuitem');
+            item.disabled = !run;
+            list.append(item);
+        }
+        list.addEventListener('keydown', (ev) => {
+            const choices = [...list.querySelectorAll('button:not(:disabled)')];
+            const at = choices.indexOf(document.activeElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: choices.length - 1 }[ev.key];
+            if (to !== undefined) choices[(to + choices.length) % choices.length].focus();
+            else if (ev.key === 'Escape' || ev.key === 'Tab') close(true);
+            else return;
+            ev.preventDefault();
+            ev.stopPropagation();
+        });
+        document.body.append(list);
+        // The keyboard menu key reports no pointer position.
+        const box = opener.getBoundingClientRect();
+        const x = event.clientX || box.left;
+        const y = event.clientY || box.bottom;
+        list.style.left = Math.max(8, Math.min(x, innerWidth - list.offsetWidth - 8)) + 'px';
+        list.style.top = Math.max(8, Math.min(y, innerHeight - list.offsetHeight - 8)) + 'px';
+        addEventListener('pointerdown', outside, true);
+        addEventListener('scroll', outside, true);
+        addEventListener('wheel', outside, true);
+        addEventListener('blur', outside);
+        list.querySelector('button:not(:disabled)')?.focus();
+    }
+
     function field(
         label,
         { id, type = 'text', value = '', placeholder = '', help = '', options, mono, rows = 3, name } = {}
@@ -1037,6 +1088,7 @@ const ui = (() => {
         escape,
         el,
         field,
+        menu,
         combobox,
         button,
         icon,

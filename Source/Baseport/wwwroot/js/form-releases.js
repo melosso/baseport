@@ -152,7 +152,6 @@ function contractDetails(body, contract, doc) {
 
 async function releaseChange(session, path, success, method = 'POST', body, headers) {
     if (session !== formSession || session.busy || session.conflict) return;
-    clearTimeout(session.timer);
     session.busy = true;
     updateFormState();
     try {
@@ -176,7 +175,6 @@ async function releaseChange(session, path, success, method = 'POST', body, head
         if (result.document) showDraft(result, session.tag);
         else {
             session.editor.isPublished = false;
-            if (hasUnsavedFormChanges() && !session.failed) session.timer = setTimeout(saveForm, 750);
         }
     } catch {
         ui.toast('Connection lost. Check the saved draft and history before retrying.', 'error');
@@ -238,6 +236,7 @@ async function reviewForm() {
                                 : issue.path.startsWith('config')
                                   ? document.getElementById('formAudience')
                                   : document.getElementById('formTitle'));
+                        control.closest?.('details')?.setAttribute('open', '');
                         if (row) control.tabIndex = -1;
                         control.focus();
                         control.scrollIntoView({ block: 'center' });

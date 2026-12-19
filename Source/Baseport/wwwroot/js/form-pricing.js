@@ -45,7 +45,7 @@ function renderFormPricing() {
         formConfigDraft = { ...formConfigDraft };
         if (next) formConfigDraft.pricing = next;
         else delete formConfigDraft.pricing;
-        scheduleDraftSave();
+        formChanged();
     };
     const component = ui.field('Order pricing', {
         id: 'formPricingLines',

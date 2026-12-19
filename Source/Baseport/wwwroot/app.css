@@ -1053,25 +1053,6 @@ li.CodeMirror-hint-active {
     text-align: center;
 }
 
-.schema-context {
-    position: absolute;
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-    min-width: 9rem;
-    padding: 0.25rem;
-    background: hsl(var(--card));
-    border: 1px solid hsl(var(--border));
-    border-radius: var(--radius);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
-}
-
-.schema-context .btn {
-    justify-content: flex-start;
-    width: 100%;
-}
-
 .type-badge {
     color: hsl(var(--muted-foreground));
     font-size: 0.75rem;
@@ -2785,6 +2766,28 @@ code {
     flex-wrap: wrap;
 }
 
+.setting-row > .form-shape {
+    margin: 0;
+}
+
+.form-section {
+    border-bottom: 1px solid hsl(var(--border));
+}
+
+.form-section > summary {
+    padding: 0.875rem 0;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.form-section:has(> #formPricing.hidden) {
+    display: none;
+}
+
+#formLifecycle {
+    margin-top: 1.25rem;
+}
+
 #formPricing {
     align-items: flex-start;
 }
@@ -3139,4 +3142,20 @@ td.cell-actions > * {
         border-right: none;
         border-bottom: 1px solid hsl(var(--border));
     }
+}
+
+#formCanvas [data-drop]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -0.25rem;
+    height: 2px;
+    background: #087759;
+}
+#formCanvas [data-drop='before']::after {
+    inset: -0.25rem 0 auto;
+}
+#formCanvas [data-drop='beside']::after {
+    inset: 0 -0.25rem 0 auto;
+    width: 2px;
+    height: auto;
 }
