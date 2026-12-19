@@ -27,6 +27,25 @@ function joinOptions(list) {
     return (list || []).map((s) => String(s).replace(/([\\,])/g, '\\$1')).join(', ');
 }
 
+// Stored as {"Pending":["Confirmed"]}, edited as one "Pending > Confirmed" per line.
+function parseTransitions(text) {
+    const changes = {};
+    for (const line of (text || '').split('\n').filter((l) => l.trim())) {
+        const at = line.indexOf('>');
+        const from = line.slice(0, at).trim();
+        const to = splitOptions(line.slice(at + 1));
+        if (at < 1 || !from || !to.length || Object.hasOwn(changes, from)) return null;
+        changes[from] = to;
+    }
+    return Object.keys(changes).length ? JSON.stringify(changes) : '';
+}
+
+function formatTransitions(json) {
+    return Object.entries(JSON.parse(json || '{}'))
+        .map(([from, to]) => `${from} > ${joinOptions(to)}`)
+        .join('\n');
+}
+
 function sortState(listKey, defaultKey, defaultDir = 'asc') {
     try {
         return (
@@ -98,7 +117,8 @@ function cloneField(f) {
         isUnique: !!f.isUnique,
         isIdentifier: !!f.isIdentifier,
         readRule: f.readRule || '',
-        writeRule: f.writeRule || ''
+        writeRule: f.writeRule || '',
+        transitions: f.transitions || ''
     };
 }
 

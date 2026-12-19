@@ -84,6 +84,13 @@ internal sealed record FormContract(
         return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, Operations.Update, ct));
     }
 
+    internal string? LabelOf(FieldDefinition field)
+    {
+        var path = Bindings.FirstOrDefault(b => b.FieldId == field.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
+        var target = FieldValidation.RefTableId(field.OptionsJson);
+        return path == null ? null : Bindings.FirstOrDefault(b => b.TableId == target && b.Path == path + ".label")?.FieldId;
+    }
+
     internal static bool NeedsInput(FieldDefinition field) => field.IsRequired && !field.IsHidden &&
         !FieldTypes.Of(field).Computed && string.IsNullOrWhiteSpace(field.DefaultValue) && FieldValidation.NormalizeType(field.DataType) != "slug";
 

@@ -26,6 +26,8 @@ public abstract class FormTestHost : IDisposable
     protected const string SubmitRoute = "/api/forms/{fpid}/form";
     protected const string RecordRoute = SubmitRoute + "/{recordId}";
     protected const string SubmissionsRoute = "/api/forms/{fpid}/submissions";
+    protected const string QuoteRoute = "/api/forms/{fpid}/quote";
+    protected const string RecordQuoteRoute = RecordRoute + "/quote";
     protected const string ListRoute = "/api/forms/{fpid}/list";
     protected const string ChildRoute = "/api/forms/{fpid}/child/{childTable}";
     protected const string ReferenceRoute = "/api/forms/{fpid}/reference/{fieldName}";
@@ -107,7 +109,8 @@ public abstract class FormTestHost : IDisposable
         HttpContent? content = null,
         string? attachment = null,
         string? bucket = null,
-        string? name = null)
+        string? name = null,
+        string? quote = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -142,11 +145,12 @@ public abstract class FormTestHost : IDisposable
         if (query != null) request.QueryString = new QueryString(query);
         if (method == "GET" && path == SubmitRoute) request.QueryString = new QueryString("?q=Example");
 
-        if (path == SubmissionsRoute)
+        if (path is SubmissionsRoute or QuoteRoute or RecordQuoteRoute)
         {
             request.Headers["Idempotency-Key"] = Guid.NewGuid().ToString();
             request.Headers["X-Form-Session"] = Guid.NewGuid().ToString();
         }
+        if (quote != null) request.Headers[OrderPricing.Header] = quote;
         if (retry != null) request.Headers["Idempotency-Key"] = retry;
         if (proof != null) request.Headers["X-Form-Parent"] = proof;
         if (revision != null) request.Headers["X-Form-Revision"] = revision;

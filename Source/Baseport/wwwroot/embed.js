@@ -119,6 +119,17 @@
                 color: inherit;
             }
             .baseport-embed input[type='file'] { display: block; width: 100%; margin-top: .375rem; font: inherit; }
+            .baseport-embed form.baseport-quoting > :not([data-quote]) { display: none; }
+            .baseport-embed .baseport-table-wrap:has(.baseport-combobox-list:not([hidden])) { overflow: visible; }
+            .baseport-embed td :is(.baseport-combobox, .baseport-combobox-chip, input, select) { margin: 0; }
+            .baseport-embed td .baseport-combobox-chip-remove { min-height: 0; }
+            .baseport-embed td > button { padding-inline: .5rem; }
+            .baseport-embed [data-order] a { margin-right: 1rem; }
+            .baseport-embed [data-order] dl { display: grid; grid-template-columns: 1fr auto; gap: .375rem 0; margin: 1rem 0 1.25rem auto; max-width: 20rem; font-variant-numeric: tabular-nums; }
+            .baseport-embed [data-order] dd { margin: 0; text-align: right; }
+            .baseport-embed [data-order] :is(dt, dd):nth-last-child(-n+2) { font-weight: 600; padding-top: .5rem; border-top: 1px solid var(--baseport-border); }
+            .baseport-embed [data-order] :is(th, td):not(:first-child) { text-align: right; }
+            .baseport-embed [data-order] .baseport-btn { margin-left: .5rem; }
             .baseport-embed .baseport-file-remove { display: block; margin-top: .5rem; }
             .baseport-embed input[type='text'],
             .baseport-embed input[type='number'],
@@ -314,6 +325,7 @@
             );
         }
         let pendingChildTables = [];
+        const referenceLabels = new Map();
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
 
@@ -366,6 +378,7 @@
                         if (editing.publishedRevision !== data.form.publishedRevision) throw 409;
                         editing.tag = response.headers.get('ETag');
                         readOnlyData = editing.parent;
+                        for (const [id, label] of Object.entries(editing.labels || {})) referenceLabels.set(id, label);
                         formIsReadOnly = !editing.canUpdate || !editing.tag;
                         renderForm(data.form, data.table, container);
                     } else {
@@ -601,6 +614,7 @@
 
         function cellText(f, raw) {
             if (raw === null || raw === undefined || raw === '') return displayValue(raw);
+            if (f.dataType === 'reference') return referenceLabels.get(raw) || displayValue(raw);
             if (f.dataType === 'currency') return fmtCurrency(raw, f.currency);
             if (f.dataType === 'boolean') return raw ? 'Yes' : 'No';
             return displayValue(raw);
@@ -1106,6 +1120,7 @@
                 target.appendChild(node);
             });
 
+            if (editing?.order) formEl.append(orderSummary(editing.order.amounts, 'Order ' + editing.order.reference));
             if (editing && formIsReadOnly) {
                 formEl.querySelectorAll('button, input, select, textarea').forEach((el) => {
                     el.disabled = true;
@@ -1121,7 +1136,7 @@
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
                 saveBtn.disabled = !!preview;
-                saveBtn.innerText = editing ? 'Save changes' : 'Submit';
+                saveBtn.innerText = formConfig.requiresQuote ? 'Review order' : editing ? 'Save changes' : 'Submit';
                 formEl.appendChild(saveBtn);
             }
 
@@ -1156,6 +1171,47 @@
             let pending = false;
             let session;
             let key;
+            let accepted;
+            let panel;
+            function closeQuote() {
+                if (!panel) return;
+                panel.remove();
+                panel = undefined;
+                formEl.classList.remove('baseport-quoting');
+            }
+            function showQuote(result, changed) {
+                closeQuote();
+                panel = orderSummary(result.order, 'Review your order');
+                panel.dataset.quote = '';
+                const change = document.createElement('button');
+                change.type = 'button';
+                change.className = 'baseport-btn';
+                change.textContent = 'Change order';
+                change.onclick = () => {
+                    closeQuote();
+                    formEl.querySelector('[data-lines] input')?.focus();
+                };
+                const confirm = document.createElement('button');
+                confirm.type = 'submit';
+                confirm.textContent = editing ? 'Confirm changes' : 'Place order';
+                panel.append(confirm, change);
+                formEl.append(panel);
+                formEl.classList.add('baseport-quoting');
+                if (changed) toast('The order total changed. Review it before you continue.', 'error');
+            }
+            function refused(res) {
+                closeQuote();
+                const block = pendingChildTables.find((entry) => entry.id === res.componentId);
+                const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
+                if (block) {
+                    const input = block.markInvalid(res.rowIndex, res.invalid || []);
+                    validationMessage = toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
+                    return input;
+                }
+                markInvalid(res.invalid || []);
+                validationMessage = toast(message, 'error');
+                return invalidTarget(formEl.querySelector('.baseport-invalid'));
+            }
             formEl.onsubmit = async (e) => {
                 e.preventDefault();
                 if (pending || navigation?.advance() || preview) return;
@@ -1213,12 +1269,32 @@
                         : linked
                           ? 'submissions'
                           : 'form';
+                    const quote = async (json, changed) => {
+                        const reply = await fetch(
+                            `${apiBase}/api/forms/${formId}/${editing ? route + '/quote' : 'quote'}`,
+                            { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: json }
+                        );
+                        const result = await reply.json();
+                        accepted = reply.ok ? { json, quote: result.quote } : undefined;
+                        if (reply.ok) showQuote(result, changed);
+                        else invalidInput = refused(result);
+                    };
+                    const order = formConfig.requiresQuote
+                        ? typeof body === 'string'
+                            ? body
+                            : body.get('document')
+                        : null;
+                    if (order) {
+                        if (accepted?.json !== order || !panel) return await quote(order);
+                        headers['X-Order-Quote'] = accepted.quote;
+                    }
                     const response = await fetch(`${apiBase}/api/forms/${formId}/${route}`, {
                         method: editing ? 'PATCH' : 'POST',
                         headers,
                         body
                     });
                     const res = await response.json();
+                    if (order && res.quoteRequired) return await quote(order, true);
                     const ok = response.ok && res.success && (!linked || res.receiptId);
                     if (ok) {
                         key = undefined;
@@ -1236,20 +1312,35 @@
                             }
                         }
                         toast('Thanks, your submission was received.', 'success');
+                        closeQuote();
+                        accepted = undefined;
+                        if (res.order) {
+                            const receipt = orderSummary(res.order.amounts, 'Order received');
+                            const reference = document.createElement('p');
+                            reference.textContent = 'Reference ' + res.order.reference;
+                            receipt.children[0].after(reference);
+                            if (formConfig.actions?.includes('view')) recordLink(receipt, res.recordId);
+                            receipt.dataset.receipt = '';
+                            formEl.before(receipt);
+                            const again = document.createElement('button');
+                            again.type = 'button';
+                            again.className = 'baseport-btn-custom';
+                            again.textContent = 'Place another order';
+                            again.onclick = () => {
+                                receipt.remove();
+                                formEl.hidden = false;
+                                formEl.querySelector('input, select, textarea, button')?.focus();
+                            };
+                            receipt.append(again);
+                            formEl.hidden = true;
+                            receipt.tabIndex = -1;
+                            receipt.focus();
+                            formEl.reset();
+                            return;
+                        }
                         if (res.recordId && formConfig.actions?.includes('view')) recordLink(formEl, res.recordId);
                         formEl.reset();
-                    } else {
-                        const block = pendingChildTables.find((entry) => entry.id === res.componentId);
-                        const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
-                        if (block) {
-                            invalidInput = block.markInvalid(res.rowIndex, res.invalid || []);
-                            validationMessage = toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
-                        } else {
-                            markInvalid(res.invalid || []);
-                            invalidInput = invalidTarget(formEl.querySelector('.baseport-invalid'));
-                            validationMessage = toast(message, 'error');
-                        }
-                    }
+                    } else invalidInput = refused(res);
                 } catch {
                     toast(
                         linked
@@ -1336,6 +1427,44 @@
             return renderLines(row.title || field.label || field.name, columns, table, field);
         }
 
+        // Amounts always come from the server. Nothing here is calculated in the browser.
+        function orderSummary(amounts, title) {
+            const section = document.createElement('section');
+            section.dataset.order = '';
+            const heading = document.createElement('h4');
+            heading.className = 'baseport-subhead';
+            heading.textContent = title;
+            const money = (value) => fmtCurrency(value, amounts.currency);
+            const rows = childRowsTable(
+                {
+                    name: '',
+                    columns: ['Product', 'Quantity', 'Unit price', 'Total'].map((name) => ({ name, dataType: 'text' }))
+                },
+                amounts.lines.map((l) => ({
+                    Product: l.product,
+                    Quantity: l.quantity,
+                    'Unit price': money(l.unitPrice),
+                    Total: money(l.total)
+                }))
+            ).lastChild;
+            const list = document.createElement('dl');
+            for (const [name, value, optional] of [
+                ['Subtotal', amounts.subtotal],
+                ['Discount', -amounts.discount, true],
+                ['Tax', amounts.tax, true],
+                ['Total', amounts.total]
+            ]) {
+                if (optional && !value) continue;
+                const term = document.createElement('dt');
+                term.textContent = name;
+                const detail = document.createElement('dd');
+                detail.textContent = money(value);
+                list.append(term, detail);
+            }
+            section.append(heading, rows, list);
+            return section;
+        }
+
         function renderChildTable(row, table) {
             const child = table.childTables?.find((c) => c.id === row.table);
             if (!child?.columns.length) return null;
@@ -1390,6 +1519,24 @@
                 if (formIsReadOnly || c.isReadOnly || (original.has(row) && !Object.hasOwn(row, c.name)))
                     return cellText(c, row[c.name]);
                 const name = `${label}, row ${index + 1}, ${c.label || c.name}`;
+                if (c.dataType === 'reference' && (c.isSearchable || preview)) {
+                    const mountBox = (el) => {
+                        if (!el || el.firstChild) return;
+                        const cell = {
+                            component: child?.componentId,
+                            value: row[c.name],
+                            change: (id) => (row[c.name] = id)
+                        };
+                        el.append(createReferenceCombobox({ ...c, label: name }, cell));
+                    };
+                    return html`<div ref=${mountBox}></div>`;
+                }
+                if (c.options?.length)
+                    return html`<select aria-label=${name} data-column=${c.name} required=${!!c.isRequired} value=${row[c.name] ?? ''}
+                        onChange=${(e) => (row[c.name] = e.target.value)}>
+                        <option value=""></option>
+                        ${c.options.map((o) => html`<option value=${o}>${o}</option>`)}
+                    </select>`;
                 const type = lineItemInputType(c.dataType);
                 const onInput = ({ target }) => {
                     row[c.name] =
@@ -1479,13 +1626,15 @@
                     rows: operations,
                     markInvalid: (index, invalid) => {
                         if (editing) index = changedRows[index];
-                        const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('input');
+                        const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('[data-column]');
                         let first;
                         inputs?.forEach((input) => {
                             if (!invalid.includes(input.dataset.column)) return;
                             input.classList.add('baseport-invalid');
                             input.setAttribute('aria-invalid', 'true');
-                            first ??= input;
+                            first ??= input.hidden
+                                ? input.closest('.baseport-combobox').querySelector('button')
+                                : input;
                         });
                         return first || inputs?.[0];
                     }
@@ -1616,10 +1765,7 @@
                 value.className = 'baseport-readonly-value';
                 value.dataset.name = field.name;
                 const raw = readOnlyData ? readOnlyData[field.name] : field.defaultValue;
-                value.innerText =
-                    field.dataType === 'currency' && raw !== null && raw !== undefined && raw !== ''
-                        ? fmtCurrency(raw, field.currency)
-                        : displayValue(raw);
+                value.innerText = field.dataType === 'boolean' ? displayValue(raw) : cellText(field, raw);
                 row.appendChild(label);
                 row.appendChild(download || value);
                 parent.appendChild(row);
@@ -1838,7 +1984,7 @@
             return el;
         }
 
-        function createReferenceCombobox(field) {
+        function createReferenceCombobox(field, cell) {
             const wrap = document.createElement('div');
             wrap.className = 'baseport-combobox';
             wrap.dataset.standalone = 'true';
@@ -1851,7 +1997,8 @@
 
             const hidden = document.createElement('input');
             hidden.type = 'hidden';
-            hidden.dataset.name = field.name;
+            if (cell) search.dataset.column = field.name;
+            else hidden.dataset.name = field.name;
 
             const chip = document.createElement('div');
             chip.className = 'baseport-combobox-chip';
@@ -1902,6 +2049,8 @@
 
             function selectOption(id, label) {
                 hidden.value = id;
+                referenceLabels.set(id, label);
+                cell?.change(id);
                 hidden.dispatchEvent(
                     new Event('input', {
                         bubbles: true
@@ -1912,13 +2061,15 @@
                 closeList();
             }
 
-            if (readOnlyData?.[field.name]) {
-                hidden.value = readOnlyData[field.name];
-                showChip(hidden.value);
+            const stored = cell ? cell.value : readOnlyData?.[field.name];
+            if (stored) {
+                hidden.value = stored;
+                showChip(referenceLabels.get(stored) || stored);
             }
             chipRemove.addEventListener('click', (e) => {
                 e.preventDefault();
                 hidden.value = '';
+                cell?.change('');
                 hidden.dispatchEvent(
                     new Event('input', {
                         bubbles: true
@@ -1970,7 +2121,7 @@
                     if (controller) controller.abort();
                     controller = new AbortController();
                     fetch(
-                        `${apiBase}/api/forms/${formId}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}`,
+                        `${apiBase}/api/forms/${formId}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}${cell ? '&component=' + encodeURIComponent(cell.component) : ''}`,
                         {
                             signal: controller.signal
                         }

@@ -2785,6 +2785,19 @@ code {
     flex-wrap: wrap;
 }
 
+#formPricing {
+    align-items: flex-start;
+}
+
+.form-shape > details {
+    flex-basis: 100%;
+}
+
+.form-shape > details > .form-shape {
+    margin-top: 8px;
+    align-items: flex-start;
+}
+
 .filter-row {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;

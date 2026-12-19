@@ -109,6 +109,7 @@ internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<
 {
     internal static bool NeedsSubmission(FormConfig form, IEnumerable<FieldDefinition> visible) =>
         For(form) != null && visible.Any(f => FieldValidation.NormalizeType(f.DataType) == "file") ||
+        OrderPricing.For(form) != null ||
         FormContract.Read(form.ContractJson)?.Bindings.Any(b => b.Storage != null) == true;
 
     internal static string PublicConfig(FormConfig form)
@@ -117,6 +118,7 @@ internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<
         if (!config.Remove("ownerField")) return form.ConfigJson;
         config.Remove("statusField");
         config.Remove("editableStatuses");
+        config.Remove("pricing");
         return config.ToJsonString();
     }
 

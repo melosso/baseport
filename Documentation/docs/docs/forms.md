@@ -194,6 +194,33 @@ Open `/f/{formId}?record={recordId}` or follow **Open record** after a submissio
 
 Omitted fields and lines keep their values. Use at most 127 line operations and keep at most 127 accessible lines across the order. The server checks the stored status, membership, references, field and row rules again in the transaction. A failed operation rolls back the entire edit. Ineligible owners can still read permitted fields. Other accounts receive 404. Visitor PUT and DELETE remain closed.
 
+## Price an order
+
+A form with an owner field and a child table of order lines can calculate prices. Open **Settings** in the form editor and choose the lines under **Order pricing**. Select the product reference, the quantity and the product price. Then set the order discount and tax rate.
+
+The server calculates every amount with decimal arithmetic:
+
+1. Each line total is the unit price times the quantity.
+2. The subtotal is the sum of the line totals.
+3. The discount is a percentage of the subtotal.
+4. The tax is a percentage of the subtotal minus the discount.
+
+Each amount is rounded half away from zero to the smallest unit of the currency before the next step.
+
+- Quantities are whole numbers from 1 to the maximum per line.
+- A product is refused when the customer cannot read it, when it has no price, or when its availability field is off.
+- **Save amounts to fields** copies the amounts to fields of the order and its lines. Visitors cannot edit these fields. Other writers, such as the API, can, so add a write rule if they must not.
+
+The visitor reviews the total before placing the order. If a price, product or the policy changes in the meantime, nothing is saved and the visitor reviews the new total.
+
+Each accepted order or edit stores a revision with its products, prices and totals. Later catalog changes do not affect it. An edit recalculates every line at current prices and creates the next revision.
+
+For a custom client:
+
+1. Send the submission envelope and headers without files to `POST /api/forms/{formId}/quote`. For an edit, use `POST /api/forms/{formId}/form/{recordId}/quote` with the `If-Match` tag. The response contains `quote`, `expiresAt` and the amounts under `order`.
+2. Send the same envelope to the submission or edit route with the quote in `X-Order-Quote`. A 409 response with `"quoteRequired": true` means the total must be reviewed again.
+3. Read the accepted amounts from `order` in the response. A retry with the same key and quote returns the same receipt, even after a price change.
+
 ## Complete submissions
 
 For a local form, read `GET /api/forms/{formId}/schema` and use `form.publishedRevision` and each `table.childTables[].componentId`. Send one `POST /api/forms/{formId}/submissions`. Use the exact field names from the schema. Omit parent references. The server assigns them.

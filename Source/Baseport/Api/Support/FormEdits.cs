@@ -27,21 +27,29 @@ internal static class FormEdits
         var readableNames = parent.Select(p => p.Key).ToArray();
         if (!loaded.Plan.ApplyConditions(parent, [])) return Results.NotFound();
         var children = new Dictionary<string, List<object>>();
+        var references = visible.Select(f => (Field: f, Id: parent[f.Name]?.ToString() ?? "")).ToList();
         foreach (var set in state.Lines)
         {
             if (!loaded.Plan.ChildActive(set.Component, parent)) continue;
             var rows = new List<object>();
             var readable = await RecordAccess.RedactAsync(db, set.Table, set.Fields, loaded.Caller, set.Rows, ct);
             foreach (var row in readable)
-                rows.Add(new { row.Id, Data = Project(JsonNode.Parse(row.JsonData)!.AsObject(), set.Columns) });
+            {
+                var data = Project(JsonNode.Parse(row.JsonData)!.AsObject(), set.Columns);
+                references.AddRange(set.Columns.Select(f => (f, data[f.Name]?.ToString() ?? "")));
+                rows.Add(new { row.Id, Data = data });
+            }
             children.Add(set.Component.ComponentId, rows);
         }
         // Leave an empty control available for reactivation without exposing its stored value or a redacted field.
         if (state.CanUpdate)
             foreach (var name in readableNames) parent.TryAdd(name, null);
+        var labels = await FormEndpoints.ReferenceLabelsAsync(db, FormContract.Read(loaded.Form.ContractJson)!, loaded.Caller,
+            references.Where(r => r.Id.Length > 0 && FieldValidation.NormalizeType(r.Field.DataType) == "reference"), ct);
+        var order = loaded.Pricing == null ? null : await OrderPricing.LatestAsync(db, fpid, recordId, ct);
         await tx.CommitAsync(ct);
         ctx.Response.Headers.ETag = state.Tag;
-        return Results.Ok(new { recordId, loaded.Form.PublishedRevision, state.CanUpdate, parent, children });
+        return Results.Ok(new { recordId, loaded.Form.PublishedRevision, state.CanUpdate, parent, children, labels, order });
     }
 
     private static async Task<JsonObject> ProjectAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields,
@@ -97,6 +105,63 @@ internal static class FormEdits
         return new(parent, lines, canUpdate, $"\"{ActionRunner.Hash(version)}\"");
     }
 
+    private sealed record Prices(OrderPricing.Amounts Amounts, IReadOnlyDictionary<JsonObject, OrderPricing.Line> Changed,
+        IReadOnlyList<(Record Row, OrderPricing.Line Line)> Untouched);
+
+    // Prices the lines as they will be stored after the edit. Reports a problem on a changed line by its position in the request.
+    private static async Task<(Prices? Prices, OrderPricing.Problem? Problem)> PriceAsync(AppDbContext db, PublishedForm loaded, Snapshot state,
+        JsonObject children, CancellationToken ct)
+    {
+        if (loaded.Pricing is not { } pricing) return (null, null);
+        var operations = (children[pricing.Component] as JsonArray ?? []).OfType<JsonObject>().ToArray();
+        var requests = new List<OrderPricing.Request>();
+        var sources = new List<(Record? Row, JsonObject? Operation)>();
+        foreach (var row in state.Lines.First(s => s.Component.ComponentId == pricing.Component).Rows)
+        {
+            var operation = Array.Find(operations, o => o["id"]?.ToString() == row.Id);
+            if (operation?["op"]?.ToString() == "remove") continue;
+            var stored = JsonNode.Parse(row.JsonData)!.AsObject();
+            JsonNode? Value(string name) => operation?["values"] is JsonObject values && values.ContainsKey(name) ? values[name] : stored[name];
+            requests.Add(new(Value(pricing.Product), Value(pricing.Quantity)));
+            sources.Add((row, operation));
+        }
+        foreach (var operation in operations.Where(o => o["op"]?.ToString() == "add"))
+        {
+            var values = operation["values"] as JsonObject;
+            requests.Add(new(values?[pricing.Product], values?[pricing.Quantity]));
+            sources.Add((null, operation));
+        }
+        var (amounts, problem) = await pricing.PriceAsync(db, loaded.Plan, loaded.Caller, requests, ct);
+        if (problem is { Row: { } index })
+        {
+            var position = sources[index].Operation is { } source ? Array.IndexOf(operations, source) : -1;
+            return (null, position >= 0 ? problem with { Row = position } : new($"Line {index + 1}: {problem.Message} Change or remove it."));
+        }
+        if (amounts == null) return (null, problem);
+        var changed = new Dictionary<JsonObject, OrderPricing.Line>(ReferenceEqualityComparer.Instance);
+        var untouched = new List<(Record, OrderPricing.Line)>();
+        for (var i = 0; i < sources.Count; i++)
+            if (sources[i].Operation is { } operation) changed[operation] = amounts.Lines[i];
+            else untouched.Add((sources[i].Row!, amounts.Lines[i]));
+        return (new(amounts, changed, untouched), null);
+    }
+
+    internal static async Task<IResult> QuoteAsync(AppDbContext db, HttpContext ctx, string fpid, string recordId, CancellationToken ct)
+    {
+        if (await FormEndpoints.LoadAsync(db, fpid, ctx) is not { Methods.Update: true, Policy: not null, Pricing: { } pricing } loaded) return Results.NotFound();
+        if (!ctx.Request.HasJsonContentType()) return ApiProblems.Write(ctx, ApiProblem.UnsupportedMediaType, "Request a quote without files.");
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, loaded.Caller, fpid, ct, recordId);
+        if (request == null) return error!;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await ReadAsync(db, loaded, recordId, ct) is not { } state) return Results.NotFound();
+        if (request.Revision != loaded.Form.PublishedRevision) return FormEndpoints.RevisionConflict(ctx);
+        if (ctx.Request.Headers.IfMatch.ToString() != state.Tag) return Stale(ctx);
+        if (!state.CanUpdate) return Forbidden(ctx);
+        var (prices, problem) = await PriceAsync(db, loaded, state, request.Children, ct);
+        return prices == null ? OrderPricing.Write(ctx, problem!, pricing.Component)
+            : Results.Ok(pricing.Quote(ctx, loaded.Form, loaded.Caller, prices.Amounts, recordId, state.Tag));
+    }
+
     internal static async Task<IResult> UpdateAsync(AppDbContext db, HttpContext ctx, string fpid, string recordId, CancellationToken ct)
     {
         if (await FormEndpoints.LoadAsync(db, fpid, ctx) is not { Methods.Update: true, Policy: not null } initial ||
@@ -125,13 +190,16 @@ internal static class FormEdits
                 return ApiProblems.Write(ctx, ApiProblem.Conflict, "This key already belongs to a different edit.");
             if ((previous?.ResultTag ?? tag) != state.Tag) return Stale(ctx);
             if (!state.CanUpdate) return Forbidden(ctx);
-            if (previous != null) return Success(previous);
+            if (previous != null) return await SuccessAsync(previous, loaded);
             if (request.Children.Any(p => !state.Lines.Any(s => s.Component.ComponentId == p.Key)))
                 return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Unknown child component.");
 
             var inputs = loaded.Fields.Where(f => loaded.Plan.Renders(f) && FormPlan.Editable(f) && FormPlan.Readable(f)
                 && f.Name != loaded.Table.ScopeField).ToList();
             var patch = request.Parent;
+            var (prices, invalidOrder) = await PriceAsync(db, loaded, state, request.Children, ct);
+            if (invalidOrder != null) return OrderPricing.Write(ctx, invalidOrder, loaded.Pricing!.Component);
+            if (prices != null && OrderPricing.Refusal(ctx, loaded.Form, loaded.Caller, prices.Amounts, recordId, state.Tag) is { } review) return review;
             var delta = 0L;
             var contract = FormContract.Read(loaded.Form.ContractJson);
             if (request.Files.Count > 0) await FileStore.CountPrivateAsync(db, ct);
@@ -184,13 +252,20 @@ internal static class FormEdits
             foreach (var field in inputs)
                 if (FormContract.NeedsInput(field) && loaded.Plan.Bindings[field.Name] != null && !active.ContainsKey(field.Name))
                     patch.TryAdd(field.Name, null);
-            if (await ChangeAsync(db, ctx, loaded, loaded.Table, loaded.Fields, inputs, state.Parent, patch, ct) is { } denied) return denied;
+            if (await ChangeAsync(db, ctx, loaded, loaded.Table, loaded.Fields, inputs, state.Parent, patch, ct, stamp: prices == null ? null : loaded.Pricing!.Stamp(prices.Amounts)) is { } denied) return denied;
 
             foreach (var set in state.Lines)
             {
                 if (request.Children[set.Component.ComponentId] is not JsonArray { Count: > 0 } ops) continue;
                 if (!loaded.Plan.ChildActive(set.Component, active)) return Forbidden(ctx);
-                if (await LinesAsync(db, ctx, loaded, set, recordId, ops, ct) is { } refusal) return refusal;
+                if (await LinesAsync(db, ctx, loaded, set, recordId, ops, prices, ct) is { } refusal) return refusal;
+            }
+            if (prices != null)
+            {
+                // A revision reprices every line, including the ones this edit left alone.
+                var set = state.Lines.First(s => s.Component.ComponentId == loaded.Pricing!.Component);
+                foreach (var (row, line) in prices.Untouched)
+                    if (await ChangeAsync(db, ctx, loaded, set.Table, set.Fields, [], row, [], ct, stamp: loaded.Pricing!.Stamp(line)) is { } refusal) return refusal;
             }
 
             var after = await ReadAsync(db, loaded, recordId, ct);
@@ -207,13 +282,14 @@ internal static class FormEdits
                 ResultTag = after.Tag
             };
             db.SubmissionReceipts.Add(receipt);
+            if (prices != null) await OrderPricing.AcceptAsync(db, receipt, prices.Amounts, ct);
             await db.SaveChangesAsync(ct);
             ct.ThrowIfCancellationRequested();
             // An interrupted commit may still have succeeded, so from here only the sweep removes objects.
             installed.Clear();
             await tx.CommitAsync(ct);
             FileStore.AddedPrivate(delta);
-            return Success(receipt);
+            return await SuccessAsync(receipt, loaded);
         }
         finally
         {
@@ -221,20 +297,24 @@ internal static class FormEdits
             FormFiles.Discard(installed);
         }
 
-        IResult Success(SubmissionReceipt receipt)
+        async Task<IResult> SuccessAsync(SubmissionReceipt receipt, PublishedForm form)
         {
             ctx.Response.Headers.ETag = receipt.ResultTag;
-            return Results.Ok(new { success = true, receiptId = receipt.Id, recordId, receipt.PublishedRevision });
+            var order = form.Pricing == null ? null : await OrderPricing.ForReceiptAsync(db, receipt.Id, ct);
+            return Results.Ok(new { success = true, receiptId = receipt.Id, recordId, receipt.PublishedRevision, order });
         }
     }
 
     private static async Task<IResult?> ChangeAsync(AppDbContext db, HttpContext ctx, PublishedForm loaded, TableDefinition table,
-        List<FieldDefinition> fields, IReadOnlyList<FieldDefinition> inputs, Record row, JsonObject patch, CancellationToken ct, string? componentId = null, int? rowIndex = null)
+        List<FieldDefinition> fields, IReadOnlyList<FieldDefinition> inputs, Record row, JsonObject patch, CancellationToken ct, string? componentId = null, int? rowIndex = null, JsonObject? stamp = null)
     {
+        if (stamp != null && patch.Count == 0 && JsonNode.Parse(row.JsonData) is JsonObject current &&
+            stamp.All(p => OrderPricing.Number(current[p.Key]) == OrderPricing.Number(p.Value))) return null;
         var caller = loaded.Caller;
         var readable = await ProjectAsync(db, table, fields, inputs, caller, row);
         if (patch.Any(p => !readable.ContainsKey(p.Key)) ||
             await RecordAccess.WriteRefusalAsync(db, table, fields, caller, patch, row.Id) != null) return Forbidden(ctx);
+        foreach (var (name, value) in stamp ?? []) patch[name] = value?.DeepClone();
         var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, row, patch, false, caller.Scope, caller);
         if (outcome.HasErrors)
         {
@@ -252,7 +332,7 @@ internal static class FormEdits
     }
 
     private static async Task<IResult?> LinesAsync(AppDbContext db, HttpContext ctx, PublishedForm loaded, LineSet set,
-        string parentId, JsonArray operations, CancellationToken ct)
+        string parentId, JsonArray operations, Prices? prices, CancellationToken ct)
     {
         var inputs = set.Columns.Where(f => FormPlan.Editable(f) && f.Name != set.Table.ScopeField &&
             FieldValidation.NormalizeType(f.DataType) != "file").ToList();
@@ -264,10 +344,13 @@ internal static class FormEdits
                 op != "remove" && item["values"] is not JsonObject || op != "add" && item["id"]?.GetValueKind() != JsonValueKind.String)
                 return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Use add with values, change with id and values, or remove with id.");
             var values = item["values"] as JsonObject;
+            var stamp = prices != null && set.Component.ComponentId == loaded.Pricing!.Component && prices.Changed.TryGetValue(item, out var price)
+                ? loaded.Pricing.Stamp(price) : null;
             if (values != null && values.Any(p => !inputs.Any(f => f.Name == p.Key))) return Forbidden(ctx);
             if (op == "add")
             {
                 values![set.Block.RefField.Name] = parentId;
+                foreach (var (name, value) in stamp ?? []) values[name] = value?.DeepClone();
                 if (await FormSubmission.PrepareSubmissionAsync(db, ctx, set.Table, set.Fields, values, loaded.Caller,
                     inputs: inputs, componentId: set.Component.ComponentId, rowIndex: operations.IndexOf(item)) is { } error) return error;
                 await FormSubmission.SaveRecordAsync(db, loaded.Form, set.Table, Ids.NewShortId(12), values, ct, loaded.Caller.Id);
@@ -278,7 +361,7 @@ internal static class FormEdits
             if (!seen.Add(id) || set.Rows.FirstOrDefault(r => r.Id == id) is not { } row) return Results.NotFound();
             if (op == "change")
             {
-                if (await ChangeAsync(db, ctx, loaded, set.Table, set.Fields, inputs, row, values!, ct, set.Component.ComponentId, operations.IndexOf(item)) is { } error) return error;
+                if (await ChangeAsync(db, ctx, loaded, set.Table, set.Fields, inputs, row, values!, ct, set.Component.ComponentId, operations.IndexOf(item), stamp) is { } error) return error;
             }
             else
             {

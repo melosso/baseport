@@ -89,6 +89,12 @@ public static class FieldValidation
         catch (JsonException) { return []; }
     }
 
+    public static IReadOnlyDictionary<string, string[]>? ParseTransitions(string json)
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, string[]>>(json); }
+        catch (JsonException) { return null; }
+    }
+
     public static string? RefTableId(string optionsJson)
     {
         try
@@ -351,6 +357,15 @@ public static class FieldValidation
         }
         else if (!string.IsNullOrWhiteSpace(f.ValidationMessage))
             errs.Add("A validation message needs a validation rule.");
+
+        if (f.Transitions.Length > 0)
+        {
+            var options = ParseOptions(f.OptionsJson);
+            if (t != "select" || depth > 0) errs.Add("Only a select field of the table can limit its changes.");
+            else if (ParseTransitions(f.Transitions) is not { Count: > 0 } changes) errs.Add("Check the allowed changes.");
+            else if (changes.SelectMany(c => (c.Value ?? [""]).Prepend(c.Key)).FirstOrDefault(v => !options.Contains(v)) is { } unknown)
+                errs.Add($"Allowed changes name '{unknown}', which is not an option.");
+        }
 
         if (!string.IsNullOrWhiteSpace(f.Currency))
         {

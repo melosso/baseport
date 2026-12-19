@@ -106,6 +106,14 @@ internal static class FormSubmission
                 return Fail(ApiProblem.BadRequest, "This child component is inactive.");
         published.Policy?.Stamp(parent, caller);
         attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.File.FieldId).Name]?.ToString() != a.File.Path);
+        OrderPricing.Amounts? amounts = null;
+        if (previous is null && published.Pricing is { } pricing)
+        {
+            (amounts, var invalid) = await pricing.PriceAsync(db, plan, caller, pricing.Requests(request.Children), ct);
+            if (amounts is null) return new(null, OrderPricing.Write(ctx, invalid!, pricing.Component));
+            if (OrderPricing.Refusal(ctx, form, caller, amounts) is { } review) return new(null, review);
+            foreach (var (name, value) in pricing.Stamp(amounts)) parent[name] = value?.DeepClone();
+        }
         var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
         if (bytes > 0)
         {
@@ -143,6 +151,8 @@ internal static class FormSubmission
                 if (columns.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && values[f.Name] is not null))
                     return Fail(ApiProblem.BadRequest, "Attach files to the parent form.");
                 values[block.RefField.Name] = parentId;
+                if (amounts != null && published.Pricing!.Component == component.ComponentId)
+                    foreach (var (name, value) in published.Pricing.Stamp(amounts.Lines[index])) values[name] = value?.DeepClone();
                 var replayId = previous is null ? null : rowIds[position++];
                 if (await PrepareSubmissionAsync(db, ctx, child, childFields, values, caller,
                     replayId, columns, component.ComponentId, index) is { } error) return new(null, error);
@@ -165,6 +175,7 @@ internal static class FormSubmission
             RowIdsJson = JsonSerializer.Serialize(rowIds)
         };
         db.SubmissionReceipts.Add(receipt);
+        if (amounts != null) await OrderPricing.AcceptAsync(db, receipt, amounts, ct);
         await db.SaveChangesAsync(ct);
         return new(receipt, null, bytes);
     }

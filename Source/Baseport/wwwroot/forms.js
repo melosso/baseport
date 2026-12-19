@@ -392,6 +392,7 @@ function collectFormAccess() {
 function applyKindConfig(cfg) {
     renderFormAccess(cfg);
     formConfigDraft = cfg || {};
+    renderFormPricing();
     const renderers = cfg.renderers || {};
     listColumns = (cfg.columns || []).map((name) => ({
         name,

@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219120306_PrivateBuckets";
+    public override string LastMigrationId => "20261219144622_OrderRevisions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -478,6 +478,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("Transitions")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ValidationExpr")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -851,6 +855,47 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("_oidc_providers");
+            });
+
+        modelBuilder.Entity("Baseport.OrderRevision", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ActorId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AmountsJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RecordId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ReceiptId")
+                    .IsUnique();
+
+                b.HasIndex("RecordId", "Revision")
+                    .IsUnique();
+
+                b.ToTable("_order_revisions");
             });
 
         modelBuilder.Entity("Baseport.PendingActionRun", b =>

@@ -111,6 +111,14 @@ function contractDetails(body, contract, doc) {
     if (doc.config.ownerField) formProperty(body, 'Owner', doc.config.ownerField);
     if (doc.config.statusField)
         formProperty(body, 'Editable statuses', doc.config.editableStatuses?.join(', ') || 'None');
+    if (doc.config.pricing) {
+        const { price, currency, discountPercent = 0, taxPercent = 0 } = doc.config.pricing;
+        formProperty(
+            body,
+            'Order pricing',
+            `${price} in ${currency}, ${discountPercent}% discount, ${taxPercent}% tax`
+        );
+    }
     for (const destination of contract.destinations) {
         const fields = contract.bindings.filter((b) => b.tableId === destination.tableId).map((b) => b.publicName);
         const access = [
@@ -199,7 +207,8 @@ async function reviewForm() {
                         title: 'formTitle',
                         'config.audience': 'formAudience',
                         'config.ownerField': 'formOwner',
-                        'config.statusField': 'formStatus'
+                        'config.statusField': 'formStatus',
+                        ...(issue.path.startsWith('config.pricing') && { [issue.path]: 'formPricingLines' })
                     }[issue.path]
                 );
             body.append(

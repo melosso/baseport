@@ -96,10 +96,11 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
                     return (null, ApiProblems.Write(ctx, ApiProblem.ServiceUnavailable, "Files cannot be checked right now. Try again later."));
             }
 
+        var document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root));
         // The retry key stays out of storage so a digest cannot be used to guess a password input offline.
         var digest = Convert.ToHexString(HMACSHA256.HashData(Guid.Parse(key).ToByteArray(), JsonSerializer.SerializeToUtf8Bytes(new
         {
-            document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root)),
+            document = ctx.Request.Headers[OrderPricing.Header].ToString() is { Length: > 0 } quote ? new JsonArray(quote, document) : document,
             files = files.Select(f => new { f.Field, f.Name, hash = Hash(f.Content) })
         })));
         return (new(revision, parent, children, files, keyHash, digest), null);

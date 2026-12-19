@@ -68,7 +68,8 @@ public static class ApiDtos
         f.IsIdentifier,
         f.IsReadOnly,
         f.ReadRule,
-        f.WriteRule
+        f.WriteRule,
+        f.Transitions
     };
 
     public static JsonObject WithoutSecrets(JsonObject data, IEnumerable<FieldDefinition> fields)
@@ -172,7 +173,8 @@ public static class ApiDtos
             LayoutJson = PublicLayout(form.LayoutJson),
             ConfigJson = RecordPolicy.PublicConfig(form),
             ConditionInputs = conditionInputs,
-            RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields)
+            RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields),
+            RequiresQuote = OrderPricing.For(form) != null
         },
         Table = new
         {

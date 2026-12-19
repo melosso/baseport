@@ -62,6 +62,17 @@ Comparison is case-insensitive (`A-1` equals `a-1`), matching lookup form search
 
 `Pattern` is a regular expression evaluated with a 100 millisecond timeout, because it runs on unauthenticated requests. A pattern too slow on ordinary input is rejected when the field is saved.
 
+## Allowed changes
+
+A select field can limit how its value changes, for example for an order status. Enter one value per line under **Allowed changes**:
+
+```
+Pending > Confirmed, Cancelled
+Confirmed > Shipped
+```
+
+Values that are not listed on the left are final. The limit applies to every update: console, API, forms, actions, imports and clones. It does not limit the value of a new record. Use a write rule or a create rule for that.
+
 ## Server-computed fields
 
 Client-supplied values for these types are ignored. Expressions are validated when the field is saved.

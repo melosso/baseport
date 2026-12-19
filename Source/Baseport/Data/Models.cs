@@ -76,6 +76,8 @@ public sealed class FieldDefinition
     public bool IsReadOnly { get; set; } = false;
     public string ReadRule { get; set; } = "";
     public string WriteRule { get; set; } = "";
+    // JSON object of current value to allowed next values. Empty allows every change.
+    public string Transitions { get; set; } = "";
 }
 
 public static class FormKinds
@@ -185,6 +187,19 @@ internal sealed class SubmissionReceipt
     public required string KeyHash { get; set; }
     public required string Digest { get; set; }
     public required string RowIdsJson { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// What the customer accepted. Later catalog or policy changes never touch it.
+internal sealed class OrderRevision
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string FormId { get; set; }
+    public required string RecordId { get; set; }
+    public required int Revision { get; set; }
+    public required string ReceiptId { get; set; }
+    public string? ActorId { get; set; }
+    public required string AmountsJson { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

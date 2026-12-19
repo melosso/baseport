@@ -1000,6 +1000,16 @@ function openFieldEditor(fieldId) {
                 )
             );
             document.getElementById('feConfig').addEventListener('input', syncFeDefault);
+            if (t === 'select')
+                row.append(
+                    ui.field('Allowed changes', {
+                        id: 'feTransitions',
+                        type: 'textarea',
+                        value: formatTransitions(f.transitions),
+                        placeholder: 'Pending > Confirmed, Cancelled',
+                        help: 'One value per line. Unlisted values are final. Leave empty to allow every change.'
+                    })
+                );
         } else if (t === 'reference') {
             const sel = document.createElement('select');
             sel.className = 'input';
@@ -1248,6 +1258,15 @@ async function saveFieldChanges() {
         }
     }
 
+    let transitions = '';
+    if (newType === 'select') {
+        transitions = parseTransitions(document.getElementById('feTransitions').value);
+        if (transitions === null) {
+            ui.toast('Write each allowed change as: Pending > Confirmed, Cancelled', 'error');
+            return;
+        }
+    }
+
     const newValidationExpr = document.getElementById('feValidationExpr').value.trim();
     const newValidationMessage = document.getElementById('feValidationMessage').value.trim();
     const newReadRule = document.getElementById('feReadRule').value.trim();
@@ -1332,6 +1351,7 @@ async function saveFieldChanges() {
     draft.validationMessage = newValidationMessage;
     draft.readRule = newReadRule;
     draft.writeRule = newWriteRule;
+    draft.transitions = transitions;
     if (cfg && (newType === 'calculated' || newType === 'derived')) draft.expression = cfg.value.trim();
     else if (cfg && (newType === 'select' || newType === 'multiselect'))
         draft.optionsJson = JSON.stringify(splitOptions(cfg.value));
@@ -1378,7 +1398,8 @@ function fieldPayload(f) {
         isUnique: f.isUnique,
         isIdentifier: f.isIdentifier,
         readRule: f.readRule,
-        writeRule: f.writeRule
+        writeRule: f.writeRule,
+        transitions: f.transitions
     };
 }
 

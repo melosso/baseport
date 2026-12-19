@@ -224,8 +224,8 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             }
             tables[target.Id] = target;
             destinations.TryAdd(target.Id, FormContract.Destination.From(target, false, true));
-            if (binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
-            var property = ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName] as JsonObject;
+            if (legacy && binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
+            var property = binding.TableId != root.Id ? null : ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName] as JsonObject;
             var selected = property?["referenceLabel"]?.ToString();
             var oldPath = prior?.Bindings.FirstOrDefault(b => b.FieldId == binding.FieldId && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
             var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path == oldPath + ".label");
@@ -234,6 +234,21 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
                 .FirstOrDefault(f => selected != null ? f.Name == selected : pinned == null || pinned.FieldId == f.Id);
             if (label == null) issues.Add(new("reference.label", binding.ComponentId, binding.Path, "Choose a reference with a readable label."));
             else Bind(target, label.Name, binding.ComponentId, binding.Path + ".label");
+        }
+
+        if (config["pricing"] is JsonObject pricing)
+        {
+            var lines = tables.Values.FirstOrDefault(t => bindings.Any(b => b.TableId == t.Id && t.Id != root.Id && b.ComponentId == pricing["component"]?.ToString()));
+            var target = lines?.Fields.Find(f => f.Name == pricing["product"]?.ToString())?.OptionsJson is { } options ? FieldValidation.RefTableId(options) : null;
+            foreach (var (owner, keys) in new (TableDefinition?, string[])[]
+            {
+                (root, ["subtotal", "discount", "tax", "total"]),
+                (lines, ["product", "quantity", "linePrice", "lineTotal"]),
+                (target == null ? null : tables.GetValueOrDefault(target), ["price", "available", "multiple"])
+            })
+                foreach (var key in keys)
+                    if (owner != null && pricing[key]?.ToString() is { Length: > 0 } name)
+                        Bind(owner, name, form.Id, "config.pricing." + key);
         }
 
         if (!legacy && !root.IsProxy && (methods.Submit || methods.Update))
@@ -268,7 +283,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
         var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, methods.Update, ct);
         var contract = new FormContract(config["audience"]?.ToString() ?? "public", document.IsReadOnly, methods, bindings,
-            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString()));
+            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString() + config["pricing"]?.ToJsonString()));
         if (prior != null)
         {
             foreach (var d in contract.Destinations)

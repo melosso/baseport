@@ -25,6 +25,7 @@ const ADMIN_SCRIPTS = [
     'js/actions.js',
     'js/settings.js',
     'forms.js',
+    'js/form-pricing.js',
     'js/form-releases.js',
     'js/auth.js'
 ];
@@ -103,6 +104,7 @@ function loadFormsModule() {
         'formKinds',
         'formActions',
         'formAccess',
+        'formPricing',
         'formKindHint',
         'formKindBadge',
         'formProxyNote',
@@ -174,6 +176,8 @@ function loadFormsModule() {
     };
     eval(
         src +
+            '\n' +
+            read('js/form-pricing.js') +
             '\n' +
             read('js/form-releases.js') +
             `
@@ -726,6 +730,7 @@ test('IdsReadByScriptsExist', () => {
         'fieldEditError',
         'formAudience',
         'formOwner',
+        'formPricingLines',
         'formStatus',
         'formStatuses',
         'bootstrap',
@@ -2327,6 +2332,74 @@ test('LinkedSubmissionRetriesAfterLostResponse', async () => {
     });
     await submit();
     assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
+});
+
+test('PricedOrderIsReviewedBeforeSubmission', async () => {
+    const src = read('embed.js');
+    const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
+    const calls = [];
+    const values = { Reference: 'X' };
+    const formEl = {
+        classList: { add() {}, remove() {} },
+        querySelectorAll: () => [],
+        setAttribute() {},
+        removeAttribute() {},
+        append() {},
+        reset() {}
+    };
+    const replies = [
+        { ok: true, body: { quote: 'q1', order: {} } },
+        { ok: false, body: { quoteRequired: true, errors: ['Changed'] } },
+        { ok: true, body: { quote: 'q2', order: {} } },
+        { ok: true, body: { quote: 'q3', order: {} } },
+        { ok: true, body: { success: true, receiptId: 'receipt' } }
+    ];
+    const fetch = async (url, options) => {
+        calls.push({ url, ...options });
+        const { ok, body } = replies[calls.length - 1];
+        return { ok, json: async () => body };
+    };
+    const document = { createElement: () => ({}) };
+    const submit = new Function(
+        'formEl',
+        'fetch',
+        'File',
+        'document',
+        'values',
+        `const navigation = null, preview = null, editing = null, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[]},
+        formConfig = {publishedRevision:'revision', requiresQuote:true, requiresSubmission:true}, randomUuid = () => crypto.randomUUID(),
+        pendingChildTables = [], checkAnswers = () => true, extractFormData = () => ({...values}),
+        orderSummary = () => ({ dataset: {}, append() {}, remove() {} }), toast = () => {}, triggerReactiveUpdate = () => {};
+        ${handler}
+        return () => formEl.onsubmit({preventDefault(){}});`
+    )(formEl, fetch, class {}, document, values);
+    const routes = () => calls.map((c) => c.url.split('/').at(-1));
+
+    await submit();
+    assert.deepStrictEqual(routes(), ['quote']);
+    await submit();
+    assert.deepStrictEqual(routes(), ['quote', 'submissions', 'quote'], 'a changed total must be shown again');
+    assert.equal(calls[1].headers['X-Order-Quote'], 'q1');
+    values.Reference = 'Y';
+    await submit();
+    assert.equal(routes().at(-1), 'quote', 'changed answers need a new quote');
+    await submit();
+    assert.equal(routes().at(-1), 'submissions');
+    assert.equal(calls.at(-1).headers['X-Order-Quote'], 'q3');
+});
+
+test('StatusChangesRoundTrip', () => {
+    const core = read('js/core.js');
+    const { parseTransitions, formatTransitions } = new Function(
+        core.slice(core.indexOf('function splitOptions'), core.indexOf('function sortState')) +
+            ';return { parseTransitions, formatTransitions };'
+    )();
+    const text = 'Pending > Confirmed, On hold\\, later\nConfirmed > Shipped';
+    const json = parseTransitions(text);
+    assert.deepStrictEqual(JSON.parse(json), { Pending: ['Confirmed', 'On hold, later'], Confirmed: ['Shipped'] });
+    assert.equal(formatTransitions(json), text);
+    assert.equal(parseTransitions(''), '');
+    for (const bad of ['Pending', '> Confirmed', 'Pending >']) assert.equal(parseTransitions(bad), null);
 });
 
 test('LookupShowsChildRows', () => {

@@ -23,6 +23,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<FieldDefinition> Fields => Set<FieldDefinition>();
     internal DbSet<FormRelease> FormReleases => Set<FormRelease>();
     internal DbSet<SubmissionReceipt> SubmissionReceipts => Set<SubmissionReceipt>();
+    internal DbSet<OrderRevision> OrderRevisions => Set<OrderRevision>();
     internal DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormConfig> FormConfigs => Set<FormConfig>();
     public DbSet<ActionDef> Actions => Set<ActionDef>();
@@ -52,6 +53,8 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<Record>().ToTable("_records");
         modelBuilder.Entity<SubmissionReceipt>().ToTable("_form_receipts").HasIndex(r => r.KeyHash).IsUnique();
         modelBuilder.Entity<SubmissionReceipt>().HasIndex(r => new { r.FormId, r.PublishedRevision });
+        modelBuilder.Entity<OrderRevision>().ToTable("_order_revisions").HasIndex(r => new { r.RecordId, r.Revision }).IsUnique();
+        modelBuilder.Entity<OrderRevision>().HasIndex(r => r.ReceiptId).IsUnique();
         modelBuilder.Entity<FormRelease>().ToTable("_form_releases").HasIndex(r => new { r.FormId, r.Version }).IsUnique();
         modelBuilder.Entity<FormRelease>().HasIndex(r => new { r.FormId, r.PublishedRevision }).IsUnique();
         modelBuilder.Entity<FormAttachment>().ToTable("_form_attachments")
@@ -117,6 +120,7 @@ public sealed class AppDbContext : DbContext
                      modelBuilder.Entity<FormRelease>().Metadata,
                      modelBuilder.Entity<SubmissionReceipt>().Metadata,
                      modelBuilder.Entity<FormAttachment>().Metadata,
+                     modelBuilder.Entity<OrderRevision>().Metadata,
                      modelBuilder.Entity<ActionDef>().Metadata,
                      modelBuilder.Entity<PendingActionRun>().Metadata,
                      modelBuilder.Entity<Record>().Metadata,

@@ -74,6 +74,17 @@ public static class RecordEngine
         }
         if (errors.Count > 0) return new ValidationOutcome(errors, invalid, ValidationFailure.Invalid);
 
+        if (stored != null)
+            foreach (var f in fields.Where(f => f.Transitions.Length > 0))
+            {
+                var from = stored[f.Name]?.ToString() ?? "";
+                var to = obj[f.Name]?.ToString() ?? "";
+                if (from.Length == 0 || from == to || FieldValidation.ParseTransitions(f.Transitions)?.GetValueOrDefault(from)?.Contains(to) == true) continue;
+                errors.Add($"{FieldValidation.DisplayName(f)} cannot change from {from} to {(to.Length == 0 ? "empty" : to)}.");
+                invalid.Add(f.Name);
+            }
+        if (errors.Count > 0) return new ValidationOutcome(errors, invalid, ValidationFailure.Invalid);
+
         foreach (var f in fields.Where(f => !string.IsNullOrWhiteSpace(f.ValidationExpr)))
         {
             bool ok;
