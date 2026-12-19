@@ -18,7 +18,7 @@ public class MigrationTests
     }
 
     [Fact]
-    public async Task AFreshDatabaseGetsTheWholeSchema()
+    public async Task FreshDatabaseHasCompleteSchema()
     {
         using var conn = new SqliteConnection("Filename=:memory:");
         conn.Open();
@@ -33,7 +33,7 @@ public class MigrationTests
     }
 
     [Fact]
-    public async Task TheSeededAdminUsernameIsNotGuessable()
+    public async Task SeededAdminUsernameIsRandom()
     {
 
         using var first = new SqliteConnection("Filename=:memory:");
@@ -58,7 +58,7 @@ public class MigrationTests
     }
 
     [Fact]
-    public async Task RunningTwiceIsANoOp()
+    public async Task SecondBootstrapChangesNothing()
     {
         using var conn = new SqliteConnection("Filename=:memory:");
         conn.Open();
@@ -76,7 +76,7 @@ public class MigrationTests
     }
 
     [Fact]
-    public async Task PreMigrationDatabaseRefused()
+    public async Task PreMigrationDatabaseIsRefused()
     {
         using var conn = new SqliteConnection("Filename=:memory:");
         conn.Open();

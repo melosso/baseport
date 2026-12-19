@@ -24,7 +24,7 @@ public class OpenApiStorageTests
         operation!["security"]!.AsArray().SelectMany(r => r!.AsObject().Select(p => p.Key)).ToList();
 
     [Fact]
-    public void NoBucketNoStorage()
+    public void DocumentWithoutBucketsHasNoStorage()
     {
         var json = Doc(false).ToJsonString();
 
@@ -72,7 +72,7 @@ public class OpenApiStorageTests
     [InlineData(false, true, new[] { "ApiToken" })]
     [InlineData(true, false, new[] { "ApiToken" })]
     [InlineData(true, true, new[] { "ApiToken", "UserJwt" })]
-    public void UserJwtOnlyWhereAllowed(bool publicAuth, bool allowJwt, string[] expected)
+    public void UserJwtIsDocumentedOnlyWhereAllowed(bool publicAuth, bool allowJwt, string[] expected)
     {
         var upload = Paths(Doc(publicAuth, Avatars(b => b.AllowJwt = allowJwt)))["/api/v1/files/avatars"]!["post"]!;
 
@@ -81,7 +81,7 @@ public class OpenApiStorageTests
     }
 
     [Fact]
-    public void BucketsNestUnderStorage()
+    public void BucketTagsHaveStorageParent()
     {
         var tags = Doc(false, Avatars(), Avatars(b => b.Name = "docs")).AsObject()["tags"]!.AsArray().Select(t => t!.AsObject()).ToList();
 
@@ -156,7 +156,7 @@ public class BucketRulesTests : IDisposable
     [InlineData("IMAGE/PNG", "image/png", true)]
     [InlineData("image/*", "imagex/png", false)]
     [InlineData("text/plain, application/json", "application/json", true)]
-    public void AcceptedTypes(string configured, string type, bool accepted)
+    public void BucketAcceptsConfiguredContentTypes(string configured, string type, bool accepted)
     {
         Assert.Equal(accepted, BucketMethods.AcceptsType(new Bucket { ContentTypes = configured }, type));
     }
@@ -171,7 +171,7 @@ public class BucketRulesTests : IDisposable
     [InlineData("avatars", 5, "image/*,<script>", "GET", true, 1)]
     [InlineData("avatars", 5, "", "", true, 1)]
     [InlineData("avatars", 5, "", "", false, 0)]
-    public async Task BucketValidation(string name, int maxMegabytes, string types, string methods, bool enabled, int problems)
+    public async Task BucketValidationReportsEachProblem(string name, int maxMegabytes, string types, string methods, bool enabled, int problems)
     {
         var bucket = new Bucket { Id = "b1", Name = name, MaxMegabytes = maxMegabytes, ContentTypes = types, ApiMethods = methods, ApiEnabled = enabled };
 
@@ -179,7 +179,7 @@ public class BucketRulesTests : IDisposable
     }
 
     [Fact]
-    public async Task DuplicateNameRefused()
+    public async Task DuplicateNameIsRefused()
     {
         _db.Buckets.Add(new Bucket { Id = "b1", Name = "avatars" });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -189,7 +189,7 @@ public class BucketRulesTests : IDisposable
     }
 
     [Fact]
-    public void BucketChangeIsASchemaChange()
+    public void BucketChangeIncrementsVersion()
     {
         _db.Buckets.Add(new Bucket { Id = "b3", Name = "logos" });
         Assert.True(RecordChangeInterceptor.SchemaEntriesChanged(_db.ChangeTracker));
@@ -200,13 +200,13 @@ public class BucketRulesTests : IDisposable
     [InlineData(FileStore.Refusal.Type, 415)]
     [InlineData(FileStore.Refusal.Full, 507)]
     [InlineData(FileStore.Refusal.Empty, 400)]
-    public void RefusalStatus(FileStore.Refusal reason, int status)
+    public void UploadRefusalHasExpectedStatus(FileStore.Refusal reason, int status)
     {
         Assert.Equal(status, StorageEndpoints.ProblemFor(reason).Status);
     }
 
     [Fact]
-    public void BucketLimitNarrowsTheInstanceLimit()
+    public void BucketLimitReducesInstanceLimit()
     {
         var file = new Microsoft.AspNetCore.Http.FormFile(new MemoryStream(new byte[2 * 1024 * 1024]), 0, 2 * 1024 * 1024, "file", "a.png");
 

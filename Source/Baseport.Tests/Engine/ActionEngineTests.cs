@@ -19,35 +19,35 @@ public class ActionDefValidationTests
         new() { Name = name, TriggerKind = trigger, StepsJson = stepsJson };
 
     [Fact]
-    public void NameRequired()
+    public void ActionRequiresName()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"runExpression","expr":"1"}]""", name: " "), Fields);
         Assert.Contains(errs, e => e.Contains("name", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void UnknownTriggerRejected()
+    public void UnknownTriggerIsRejected()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"runExpression","expr":"1"}]""", trigger: "onFrobnicate"), Fields);
         Assert.Contains(errs, e => e.Contains("Unknown trigger"));
     }
 
     [Fact]
-    public void StepRequired()
+    public void ActionRequiresStep()
     {
         var errs = FieldValidation.ValidateActionDef(Action("[]"), Fields);
         Assert.Contains(errs, e => e.Contains("at least one step"));
     }
 
     [Fact]
-    public void UnknownStepRejected()
+    public void UnknownStepIsRejected()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"launchMissiles"}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("unknown step type"));
     }
 
     [Fact]
-    public void RunExpressionValidated()
+    public void RunExpressionIsValidated()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"runExpression","expr":"data.Ghost + 1"}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("Ghost"));
@@ -61,21 +61,21 @@ public class ActionDefValidationTests
     }
 
     [Fact]
-    public void UpdateStepAccepted()
+    public void ValidUpdateStepIsAccepted()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"updateRecord","setJson":{"Status":"'received'"}}]"""), Fields);
         Assert.Empty(errs);
     }
 
     [Fact]
-    public void HttpStepNeedsUrl()
+    public void HttpStepRequiresUrl()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest"}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("URL is required"));
     }
 
     [Fact]
-    public void HttpStepRefusesPrivateTarget()
+    public void HttpStepRejectsPrivateTarget()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"http://169.254.169.254/latest"}]"""), Fields);
         Assert.Contains(errs, e => e.Contains("private", StringComparison.OrdinalIgnoreCase));
@@ -96,7 +96,7 @@ public class ActionDefValidationTests
     }
 
     [Fact]
-    public void HttpStepAccepted()
+    public void ValidHttpStepIsAccepted()
     {
         var errs = FieldValidation.ValidateActionDef(Action("""[{"type":"httpRequest","url":"https://203.0.113.9/hook","method":"post","headers":{"X-Key":"abc"},"bodyTemplate":{"units":"Qty * 2"}}]"""), Fields);
         Assert.Empty(errs);

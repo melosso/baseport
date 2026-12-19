@@ -212,7 +212,7 @@ module.remember = rememberFormEdit;
     };
 }
 
-test('PagesRunNoInlineScriptOrHandler', () => {
+test('PagesHaveNoInlineScriptOrHandler', () => {
     const files = [];
     const walk = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -263,7 +263,7 @@ test('TrustedTypesPolicyLoadsBeforeUi', () => {
     assert.ok(!read('docs.html').includes('trusted-types.js'), 'the reference page runs Scalar without Trusted Types');
 });
 
-test('EmbedCodeStaysOutOfMarkup', () => {
+test('MarkupContainsNoEmbedCode', () => {
     const fragment = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
     assert.ok(fragment.includes('data-embed-src='), 'the forms row no longer sends the embed script URL');
     assert.ok(
@@ -380,7 +380,7 @@ test('NewFormsUseGeneratedDraftsAndPreviewUsesUnsavedInputs', async () => {
     }
 });
 
-test('DraftSavesSerializeRetainFailedEditsAndStopOnConflict', async () => {
+test('DraftSavesRunInOrderKeepFailedEditsAndStopOnConflict', async () => {
     const { dom, module } = loadFormsModule();
     const previous = global.fetch;
     try {
@@ -444,7 +444,7 @@ test('DraftSavesSerializeRetainFailedEditsAndStopOnConflict', async () => {
     }
 });
 
-test('PaletteButtonsSupportEnterAndSpaceWithoutStealingOtherKeys', () => {
+test('PaletteButtonsAcceptEnterAndSpaceOnly', () => {
     const { module } = loadFormsModule();
     const item = element('li');
     const events = {};
@@ -487,7 +487,7 @@ test('ConditionPickerRoundTripsQuotedTextAndPreservesAdvancedExpressions', () =>
     assert.equal(module.simpleCondition('data.Number >= 10'), null);
 });
 
-test('LookupOnlyShowsInactiveBuilder', () => {
+test('LookupOnlyFormDisplaysInactiveBuilder', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['lookup']);
     assert.ok(dom.byId.kindLookup.classList.contains('hidden') === false, 'lookup panel hidden');
@@ -499,7 +499,7 @@ test('LookupOnlyShowsInactiveBuilder', () => {
     assert.ok(dom.byId.kindList.classList.contains('hidden'), 'list panel shown');
 });
 
-test('SubmitOnlyHasNoInactiveHint', () => {
+test('SubmitOnlyFormHasNoInactiveHint', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['submit']);
     assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'));
@@ -507,7 +507,7 @@ test('SubmitOnlyHasNoInactiveHint', () => {
     assert.ok(dom.byId.submitInactiveHint.classList.contains('hidden'), 'the inactive hint shows while submit is on');
 });
 
-test('EnumFilterCollectsSelect', () => {
+test('EnumFilterReadsSelectValue', () => {
     const { module } = loadFormsModule();
     const row = global.document.createElement('div');
     row.className = 'filter-row';
@@ -539,14 +539,14 @@ test('FilterValueInputHasClass', () => {
     );
 });
 
-test('BothActionsShowBothPanels', () => {
+test('BothActionsDisplayBothPanels', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['submit', 'lookup']);
     assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'), 'submit panel hidden');
     assert.ok(!dom.byId.kindLookup.classList.contains('hidden'), 'lookup panel hidden');
 });
 
-test('ListShowsOnlyListPanel', () => {
+test('ListDisplaysOnlyListPanel', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('list', []);
     assert.ok(!dom.byId.kindList.classList.contains('hidden'));
@@ -554,7 +554,7 @@ test('ListShowsOnlyListPanel', () => {
     assert.ok(dom.byId.formActions.classList.contains('hidden'), 'a list has no actions to pick');
 });
 
-test('SecondActionRepopulatesPanel', () => {
+test('SecondActionFillsPanel', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['submit']);
     module.applyFormShape('form', ['submit', 'lookup']);
@@ -580,7 +580,7 @@ function chooseRenderer(form) {
         .join('+');
 }
 
-test('EmbedDispatchesKindThenActions', () => {
+test('EmbedSelectsRendererByKindThenActions', () => {
     assert.strictEqual(
         chooseRenderer({
             kind: 'list'
@@ -658,7 +658,7 @@ test('EmbedIgnoresOldModeField', () => {
     assert.ok(!/form\.mode\s*===/.test(src), 'embed still reads the removed mode field');
 });
 
-test('EmbedToastsCapAndStack', () => {
+test('EmbedToastsStackUpToLimit', () => {
     const src = read('embed.js');
     assert.ok(src.includes('host.children.length >= 8'), 'no eight-toast cap');
     assert.ok(src.includes('host.firstChild.remove()'), 'oldest toast is not trimmed');
@@ -712,7 +712,7 @@ test('ThemeChoicePersists', () => {
 
 /* markup and script agree */
 
-test('ReadIdsExist', () => {
+test('IdsReadByScriptsExist', () => {
     const html = readHtml();
     const js = readAll();
     const runtime = new Set([
@@ -735,7 +735,7 @@ test('ReadIdsExist', () => {
     assert.deepStrictEqual(missing, [], `ids read but never rendered: ${missing.join(', ')}`);
 });
 
-test('InlineHandlersDefined', () => {
+test('InlineHandlersAreDefined', () => {
     const html = readHtml();
     const js = readAll();
 
@@ -756,7 +756,7 @@ test('LoadedScriptsExist', () => {
     assert.deepStrictEqual(missing, [], `index.html loads scripts that do not exist: ${missing.join(', ')}`);
 });
 
-test('ScriptLoadOrder', () => {
+test('ScriptsLoadInRequiredOrder', () => {
     const consoleHtml = HTML_PARTS.map(read).join('\n');
     const order = [...consoleHtml.matchAll(/<script src='\/([^']+)'/g)].map((m) => m[1]);
     assert.deepStrictEqual(
@@ -794,7 +794,7 @@ test('EmbedClassOutranksElementRule', () => {
     assert.deepStrictEqual(unscoped, [], `component classes an element rule outranks: ${unscoped.join(', ')}`);
 });
 
-test('FeatureCssKeepsPrimitives', () => {
+test('FeatureCssDoesNotRedefinePrimitives', () => {
     const primitives = [...read('ui.css').matchAll(/^\.([\w-]+)\s*\{/gm)].map((m) => m[1]);
     const appRules = new Set([...read('app.css').matchAll(/^\s*\.([\w-]+)\s*\{/gm)].map((m) => m[1]));
     const clashes = primitives.filter((p) => appRules.has(p));
@@ -828,7 +828,7 @@ function loadRouter(pathname) {
     };
 }
 
-test('ConsoleMountedUnderAdmin', () => {
+test('ConsoleIsMountedUnderAdmin', () => {
     assert.deepStrictEqual(loadRouter('/_/admin').module.parseRoute(), {
         section: 'tables'
     });
@@ -878,7 +878,7 @@ test('SqlProtocolsMatchServer', () => {
     );
 });
 
-test('SchemaFlowsLeftToRight', () => {
+test('SchemaLayoutPlacesReferencingTablesLeft', () => {
     const schema = read('js/schema.js');
     const slice = schema.slice(
         schema.indexOf('// referencing tables left of'),
@@ -929,22 +929,22 @@ function loadApiNameGuard() {
     return module;
 }
 
-test('NameRequiredWhilePublished', () => {
+test('PublishedTableRequiresApiName', () => {
     const module = loadApiNameGuard();
     assert.strictEqual(module.apiNameIsValid('', true), false, 'a published table with no API name was accepted');
 });
 
-test('ValidApiNameIsFree', () => {
+test('ValidApiNameIsAccepted', () => {
     const module = loadApiNameGuard();
     assert.strictEqual(module.apiNameIsValid('sales-orders', true), true, 'a valid API name was still refused');
 });
 
-test('UnpublishedNeedsNoApiName', () => {
+test('UnpublishedTableRequiresNoApiName', () => {
     const module = loadApiNameGuard();
     assert.strictEqual(module.apiNameIsValid('', false), true, 'clearing the name of an unpublished table was blocked');
 });
 
-test('EndpointSheetGuardsSave', () => {
+test('EndpointSheetBlocksInvalidSave', () => {
     const tables = read('js/tables.js');
     const fn = tables.slice(tables.indexOf('function openEndpointSheet'), tables.indexOf('const OPTIONS_SHOWN'));
     assert.ok(
@@ -954,7 +954,7 @@ test('EndpointSheetGuardsSave', () => {
     assert.ok(/saveBtn\.disabled = !valid/.test(fn), 'openEndpointSheet no longer disables Save on an invalid name');
 });
 
-test('InputShapedToApiName', () => {
+test('InputIsNormalizedToApiName', () => {
     const module = loadApiNameGuard();
     const input = {
         value: 'Sales Orders_2024!',
@@ -982,7 +982,7 @@ test('OptionListKeepsCommas', () => {
     assert.deepStrictEqual(module.splitOptions(module.joinOptions(withCommas)), withCommas);
 });
 
-test('ApiNamePatternMirrorsServer', () => {
+test('ApiNamePatternMatchesServer', () => {
     const server = readSource('Engine', 'Validation', 'FieldValidation.cs');
     const serverPattern = /new\(@"\^\[a-z\]\[a-z0-9-\]\{1,62\}\$"/.test(server);
     const clientPattern = /\/\^\[a-z\]\[a-z0-9-\]\{1,62\}\$\//.test(read('js/tables.js'));
@@ -1011,7 +1011,7 @@ test('SecretHeaderSendsId', () => {
     assert.strictEqual(module.headersToText(parsed.headers, secrets), 'X-Api-Key: {{crm-key}}\nAccept-Language: nl');
 });
 
-test('UnknownSecretHeaderRefused', () => {
+test('UnknownSecretHeaderIsRefused', () => {
     const module = loadRemoteHeaders();
     assert.ok(
         module.headersFromText('X-Api-Key: {{missing}}', []).error,
@@ -1020,14 +1020,14 @@ test('UnknownSecretHeaderRefused', () => {
     assert.ok(module.headersFromText('no colon here', []).error, 'a line without a name was accepted');
 });
 
-test('BracesInHeaderStayLiteral', () => {
+test('BracesInHeaderAreKept', () => {
     const module = loadRemoteHeaders();
     assert.deepStrictEqual(module.headersFromText('X-Tag: a {{b}} c', []).headers, [
         { name: 'X-Tag', value: 'a {{b}} c' }
     ]);
 });
 
-test('ApiImportBesideFileImport', () => {
+test('TablesMenuOffersApiImport', () => {
     assert.ok(
         read('admin/views/tables.html').includes("data-click='openRemoteImport'>Import from API"),
         'the tables menu lost Import from API'
@@ -1084,7 +1084,7 @@ function loadAuthModule() {
     };
 }
 
-test('TwoFactorAsksForCode', async () => {
+test('TwoFactorSignInRequestsCode', async () => {
     const { dom, module } = loadAuthModule();
     dom.byId.totpContainer.hidden = true;
     const sent = [];
@@ -1137,7 +1137,7 @@ test('LoginHidesCodeDestination', () => {
     assert.ok(!/read it from/.test(page + auth), 'the login surface tells the visitor to read something');
 });
 
-test('OtpTabIsTwoStep', () => {
+test('OtpTabHasTwoSteps', () => {
     const page = read('admin/_auth.html');
     const auth = read('js/auth.js');
     assert.ok(page.includes("id='otpCodeRow' hidden"), 'the code field is not hidden until a code is requested');
@@ -1161,7 +1161,7 @@ test('RequestedCodeExpiresOnClient', () => {
     assert.ok(auth.includes("placeholder = 'Expired'"), 'an expired code does not say so in the placeholder');
 });
 
-test('LoginFormSpacing', () => {
+test('LoginFormHasButtonMargin', () => {
     const page = read('admin/_auth.html');
     const css = read('app.css');
     assert.ok(!/loginBtn'[^>]*margin-top:\s*-/.test(page), 'the negative-margin spacing hack is back');
@@ -1169,7 +1169,7 @@ test('LoginFormSpacing', () => {
     assert.ok(/\.signin-submit\s*{[^}]*margin-top:\s*1\.25rem/.test(css), 'the button lost its breathing room');
 });
 
-test('ForgotLinkSwapsCard', () => {
+test('ForgotLinkDisplaysForgotCard', () => {
     const page = read('admin/_auth.html');
     const auth = read('js/auth.js');
     assert.ok(page.includes("href='/forgot-password'"), 'the forgot link is gone');
@@ -1189,7 +1189,7 @@ test('ForgotLinkSwapsCard', () => {
     );
 });
 
-test('PasswordFormTabOrder', () => {
+test('PasswordFormHasExpectedTabOrder', () => {
     const page = read('admin/_auth.html');
     assert.ok(!/field-label-row/.test(page), 'the forgot link is back inside the password label');
     assert.ok(
@@ -1198,12 +1198,12 @@ test('PasswordFormTabOrder', () => {
     );
 });
 
-test('PasswordTabInitialised', () => {
+test('PasswordTabIsInitialized', () => {
     const auth = read('js/auth.js');
     assert.ok(/switchAuthMode\('password'\)/.test(auth), 'the active tab is never initialised');
 });
 
-test('OneTimePasswordForcesChange', () => {
+test('OneTimePasswordRequiresChange', () => {
     const page = read('admin/_auth.html');
     const auth = read('js/auth.js');
     assert.ok(/id='changeCard'[^>]*hidden/.test(page), 'the change card is missing from the auth page');
@@ -1264,7 +1264,7 @@ test('DoubleClickCopiesCell', () => {
     );
 });
 
-test('FieldConfigShowsStructure', () => {
+test('FieldConfigDisplaysStructure', () => {
     const js = read('js/tables.js');
     const css = read('app.css');
     assert.ok(
@@ -1277,7 +1277,7 @@ test('FieldConfigShowsStructure', () => {
     assert.ok(/\.field-expr\s*{[^}]*overflow-wrap/.test(css), 'a long expression cannot wrap');
 });
 
-test('ToastKindInTokens', () => {
+test('ToastKindUsesColorTokens', () => {
     const css = read('ui.css');
     const app = read('app.css');
     assert.ok(!/border-left:\s*3px/.test(css), 'the alert stripe is back');
@@ -1326,7 +1326,7 @@ test('TypingDoesNotMarkUnfinished', () => {
     assert.ok(module.changeProblem(false), 'an empty confirmation passes on submit');
 });
 
-test('LoginCardIsOwnPage', () => {
+test('LoginHasSeparatePage', () => {
     const shell = read('admin/_shell.html');
     const footer = read('admin/_footer.html');
     const page = read('admin/_auth.html');
@@ -1341,7 +1341,7 @@ test('LoginCardIsOwnPage', () => {
     assert.ok(!footer.includes("id='loginScreen'"), 'the footer still includes the login card');
 });
 
-test('SwitchIsOneComponent', () => {
+test('SwitchMarkupIsShared', () => {
     const css = read('app.css');
     assert.ok(!css.includes('.switch-track'), 'a second switch implementation crept back in');
     ['ui.js', 'js/tables.js', 'js/settings.js'].forEach((file) => {
@@ -1350,7 +1350,7 @@ test('SwitchIsOneComponent', () => {
     });
 });
 
-test('AuthPageLabelled', () => {
+test('AuthPageIsLabelled', () => {
     const sidebar = read('js/sidebar.js');
     const settings = read('js/settings.js');
     assert.ok(/\[\s*'auth',\s*'Authentication'/.test(sidebar), 'the sidebar still says Auth');
@@ -1380,7 +1380,7 @@ test('ScheduleSavesExplicitly', () => {
     assert.ok(settings.includes("ev.key !== 'Enter'"), 'Enter no longer commits a schedule edit');
 });
 
-test('BackupsPaneRetention', () => {
+test('BackupsPaneHasRetentionAndArchives', () => {
     const html = read('admin/views/settings.html');
     const settings = read('js/settings.js');
     assert.ok(html.includes("id='settingsBackupRetention'"), 'the retention input is gone');
@@ -1392,7 +1392,7 @@ test('BackupsPaneRetention', () => {
     assert.ok(!settings.includes("/api/_admin/backup'"), 'the one-off snapshot download endpoint is still called');
 });
 
-test('BackupsPaneLayout', () => {
+test('BackupsPaneHasSeparateSections', () => {
     const html = read('admin/views/settings.html');
     const css = read('app.css');
     const pane = html.slice(html.indexOf("data-pane='backups'"));
@@ -1419,7 +1419,7 @@ test('TablesOverviewShowsInventoryTotals', () => {
     for (const key of ['dbSizeBytes', 'estimatedIndexBytes', 'usersEnabled']) assert.ok(settings.includes('s.' + key));
 });
 
-test('UsersPageLayout', () => {
+test('UsersPageHasHeaderActions', () => {
     const auth = read('admin/views/auth.html');
     assert.ok(/<div class='page-actions'>/.test(auth), 'the users header has no actions');
     assert.ok(/data-click='loadAccounts'>Refresh/.test(auth), 'the users header lost its refresh button');
@@ -1442,7 +1442,7 @@ test('AccountShowsRole', () => {
     assert.ok(!/isAdmin/.test(accounts), 'the isAdmin flag came back');
 });
 
-test('CreateControlsInHeader', () => {
+test('CreateControlsAreInHeader', () => {
     const sidebar = read('js/sidebar.js');
     assert.ok(!/action: \(\) => ui\.button\('New'/.test(sidebar), 'a New button crept back into the sidebar');
     const sql = read('admin/views/sql.html');
@@ -1460,7 +1460,7 @@ test('CreateControlsInHeader', () => {
     assert.ok(!/actions: \[/.test(sidebar), 'the subbar still includes per-item action buttons');
 });
 
-test('ConsoleChromeLayout', () => {
+test('ConsoleShellHasSidebarAndTopbar', () => {
     const shell = read('admin/_shell.html');
     const footer = read('admin/_footer.html');
     const sidebar = read('js/sidebar.js');
@@ -1484,7 +1484,7 @@ test('ConsoleChromeLayout', () => {
     );
 });
 
-test('NewTableFromOverview', () => {
+test('TablesOverviewHasNewTableAction', () => {
     const tables = read('admin/views/tables.html');
     const core = read('js/core.js');
     assert.ok(/data-click='newTable'/.test(tables), 'the tables overview lost its New table action');
@@ -1492,7 +1492,7 @@ test('NewTableFromOverview', () => {
     assert.ok(!/createMenu/.test(read('js/sidebar.js')), 'the sidebar still builds a create menu');
 });
 
-test('SqlActionsNeedSavedQuery', () => {
+test('SqlActionsRequireSavedQuery', () => {
     const { install } = require('./dom-stub');
     install(['sqlQueryName', 'sqlQueryActions', 'sqlInput', 'sqlStatus', 'sqlResult', 'sqlNoData']);
     global.escapeHtml = (s) => String(s == null ? '' : s);
@@ -1510,7 +1510,7 @@ test('SqlActionsNeedSavedQuery', () => {
     assert.ok(actions.classList.contains('hidden'), 'query actions visible again after clearing');
 });
 
-test('FormEditorHasDelete', () => {
+test('FormEditorHasDeleteAction', () => {
     const forms = read('admin/views/forms.html');
     assert.ok(
         /class='[^']*hidden[^']*' id='formDeleteBtn' data-click='deleteCurrentForm'[\s\S]*>Delete/.test(forms),
@@ -1547,7 +1547,7 @@ test('OverviewSortControlsMatchTables', () => {
     }
 });
 
-test('FormsRowHasOpen', () => {
+test('FormsRowHasOpenAction', () => {
     const fragments = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
     const formsRow = fragments.slice(fragments.indexOf('fragments/forms'), fragments.indexOf('fragments/accounts'));
     assert.ok(
@@ -1567,7 +1567,7 @@ test('FormsRowHasOpen', () => {
     assert.ok(!/function\s+selectForm/.test(read('forms.js')), 'selectForm survived as a dead navigation alias');
 });
 
-test('HeaderActionOrder', () => {
+test('HeaderActionsHaveExpectedOrder', () => {
     const tables = read('admin/views/tables.html');
     const sql = read('admin/views/sql.html');
     const actions = (src) => src.slice(src.indexOf("class='page-actions'"));
@@ -1581,7 +1581,7 @@ test('HeaderActionOrder', () => {
     assert.ok(after(saved, 'Save', 'Rename'), 'sql: Rename must sit left of Save');
 });
 
-test('FormsSubbarIsFlat', () => {
+test('FormsSubbarListsFormsWithoutGroups', () => {
     const { install } = require('./dom-stub');
     install([]);
     global.ui = {
@@ -1663,7 +1663,7 @@ test('SubbarPillHasTooltip', () => {
     assert.ok(!pill.onmouseenter, 'a hover handler still toasts the name');
 });
 
-test('TablesSubbarMarksProxy', () => {
+test('TablesSubbarMarksProxyTables', () => {
     const { install } = require('./dom-stub');
     install([]);
     global.ui = {
@@ -1737,7 +1737,7 @@ test('SqlEditorIsCodeMirror', () => {
     );
 });
 
-test('SchemaCanvasLayout', () => {
+test('SchemaCanvasFillsViewport', () => {
     const css = read('app.css');
     const js = read('js/schema.js');
     assert.ok(/\.schema-canvas\s*\{[^}]*flex: 1/.test(css), 'the canvas no longer stretches to the viewport bottom');
@@ -1750,7 +1750,7 @@ test('SchemaCanvasLayout', () => {
 
 /* the public API reference */
 
-test('ReferenceServedLocally', () => {
+test('ReferenceIsServedLocally', () => {
     const page = read('docs.html');
     assert.ok(
         page.indexOf("src='/js/docs-config.js'") >= 0 &&
@@ -1793,7 +1793,7 @@ test('ConsoleLinksToReference', () => {
     assert.ok(!read('js/sidebar.js').includes("window.open('/api/openapi.json'"), 'the rail still opens raw JSON');
 });
 
-test('RowHandlersDefined', () => {
+test('RowHandlersAreDefined', () => {
     const fragments = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
     const js = readAll();
     const defined = new Set([...js.matchAll(/function\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
@@ -1836,7 +1836,7 @@ test('RenderExpressionCannotInject', () => {
     }
 });
 
-test('SqlEditorBuiltWhenVisible', () => {
+test('SqlEditorIsCreatedWhenVisible', () => {
     const sql = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'js', 'sql.js'), 'utf8');
     const core = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'js', 'core.js'), 'utf8');
 
@@ -1848,7 +1848,7 @@ test('SqlEditorBuiltWhenVisible', () => {
     );
 });
 
-test('ButtonActionOptions', () => {
+test('ButtonActionListsAllOptions', () => {
     const forms = read('forms.js');
     const btn = forms.slice(forms.indexOf('function rowFields('), forms.indexOf('function clientArrayColumns('));
     ['submit', 'reset', 'cancel', 'validate', 'link', 'run'].forEach((action) => {
@@ -1856,7 +1856,7 @@ test('ButtonActionOptions', () => {
     });
 });
 
-test('ButtonActionRevealsField', () => {
+test('ButtonActionDisplaysRelatedField', () => {
     const forms = read('forms.js');
     const btn = forms.slice(forms.indexOf('function rowFields('), forms.indexOf('function clientArrayColumns('));
     assert.ok(/row\.action === 'cancel'[\s\S]*?'href'/.test(btn), 'cancel never gets an href field');
@@ -1867,7 +1867,7 @@ test('ButtonActionRevealsField', () => {
     );
 });
 
-test('ColumnWidthWritesValue', () => {
+test('ColumnWidthUpdatesLayout', () => {
     const forms = read('forms.js');
     assert.ok(
         /widthSel\.onchange = \(\) => \{\s*col\.w = Number\(widthSel\.value\)/.test(forms),
@@ -1879,7 +1879,7 @@ test('ColumnWidthWritesValue', () => {
     );
 });
 
-test('PaletteBlocksClickToAdd', () => {
+test('PaletteBlocksAreAddedByClick', () => {
     const forms = read('forms.js');
     const wiring = forms.slice(
         forms.indexOf("querySelectorAll('.builder-palette [data-block]')"),
@@ -1892,7 +1892,7 @@ test('PaletteBlocksClickToAdd', () => {
     );
 });
 
-test('RedirectOnlyAfterSuccess', () => {
+test('RedirectFollowsSuccessOnly', () => {
     const embed = read('embed.js');
     const submitHandler = embed.slice(embed.indexOf('formEl.onsubmit'), embed.indexOf('parent.appendChild(formEl)'));
     const success = submitHandler.indexOf('if (ok) {');
@@ -1903,7 +1903,7 @@ test('RedirectOnlyAfterSuccess', () => {
     assert.ok(!failureBranch.includes('onSuccessRedirect'), 'a failed submit can still redirect');
 });
 
-test('EmbedGuardsUnsafeHrefs', () => {
+test('EmbedRejectsUnsafeHrefs', () => {
     const embed = read('embed.js');
     const guarded = [
         /row\.action === 'cancel'[\s\S]{0,200}isUnsafeUrl\(url\)/,
@@ -1914,7 +1914,7 @@ test('EmbedGuardsUnsafeHrefs', () => {
     guarded.forEach((re, i) => assert.ok(re.test(embed), `href call site ${i} is missing the isUnsafeUrl guard`));
 });
 
-test('LookupAutoRunsFromQuery', () => {
+test('LookupRunsFromQueryParameter', () => {
     const embed = read('embed.js');
     const lookup = embed.slice(embed.indexOf('function renderLookup'), embed.indexOf('function renderRecordTable'));
     assert.ok(lookup.includes('function runLookup'), 'the lookup logic was never extracted into a reusable function');
@@ -1988,7 +1988,7 @@ test('FormSignInKeepsOnlyOpaqueIdsAndDoesNotRedirectToProfile', async () => {
     assert.equal(module.formSignInQuery(), '');
 });
 
-test('TokenHolderNotAskedToSignIn', async () => {
+test('SignedInVisitorIsNotAskedToSignIn', async () => {
     const { module, replaced } = loadUserAuth(
         {
             auth_token: 't',
@@ -2001,19 +2001,19 @@ test('TokenHolderNotAskedToSignIn', async () => {
     assert.deepStrictEqual(replaced, ['/auth/profile'], '/auth/login keeps a signed-in user on the login card');
 });
 
-test('CookieSessionRecognised', async () => {
+test('CookieSessionIsRecognized', async () => {
     const { module, replaced } = loadUserAuth(null, true);
     await module.bpGuestOnly();
     assert.deepStrictEqual(replaced, ['/auth/profile'], 'a cookie session still gets the login card');
 });
 
-test('GuestStaysOnLogin', async () => {
+test('GuestRemainsOnLogin', async () => {
     const { module, replaced } = loadUserAuth(null, false);
     await module.bpGuestOnly();
     assert.deepStrictEqual(replaced, [], 'a visitor with no session is bounced to a profile they cannot load');
 });
 
-test('SignOutReachesServer', () => {
+test('SignOutCallsServer', () => {
     const js = read('js/userauth.js');
     const block = js.slice(js.indexOf('async function bpSignOut'), js.indexOf('async function bpDeleteAccount'));
     assert.ok(!/if \(current\) \{/.test(block), 'sign-out is still conditional on stored tokens');
@@ -2030,7 +2030,7 @@ test('GuestPagesCallGuard', () => {
     });
 });
 
-test('AdminSheetGreysRefusedFields', () => {
+test('AdminSheetDisablesRefusedFields', () => {
     const js = read('js/accounts.js');
     const open = js.slice(js.indexOf('function openAccountForm'), js.indexOf('function adminNotice'));
     assert.ok(/const locked = !!a && a\.role === 'admin'/.test(open), 'an admin is no longer detected');
@@ -2043,7 +2043,7 @@ test('AdminSheetGreysRefusedFields', () => {
     assert.ok(open.includes('adminNotice(a)'), 'nothing points an operator at the CLI');
 });
 
-test('AdminLockScope', () => {
+test('AdminSheetDisablesOnlyProtectedFields', () => {
     const js = read('js/accounts.js');
     const open = js.slice(js.indexOf('function openAccountForm'), js.indexOf('function adminNotice'));
     const greyed = open.match(/\[([^\]]*)\]\s*\.forEach\(\(id\) => \{/);
@@ -2064,7 +2064,7 @@ test('AdminLockScope', () => {
     assert.ok(!/if \(!locked\) \{\s*const saveBtn/.test(open), 'an admin sheet still has no way to save');
 });
 
-test('AdminRoleOnlyOnCreate', () => {
+test('AdminRoleIsOfferedOnlyOnCreate', () => {
     const js = read('js/accounts.js');
     const roleField = js.slice(js.indexOf("id: 'accRole'"), js.indexOf('if (a) {'));
     const adminOption = roleField.indexOf("['admin',");
@@ -2072,7 +2072,7 @@ test('AdminRoleOnlyOnCreate', () => {
     assert.ok(branch >= 0 && adminOption > branch, 'admin is offered unconditionally on the role select');
 });
 
-test('BlankPasswordNotSent', () => {
+test('BlankPasswordIsNotSent', () => {
     const js = read('js/accounts.js');
     const submit = js.slice(js.indexOf('async function submitAccount'), js.indexOf('async function deleteAccount'));
     assert.ok(
@@ -2104,7 +2104,7 @@ test('GeneratedPasswordMeetsMinimum', () => {
     assert.ok(lengths.size > 1, 'the length never varies, the range is decorative');
 });
 
-test('ShellCommandsCopyable', () => {
+test('ShellCommandsAreCopyable', () => {
     const accounts = read('js/accounts.js');
     assert.ok(/ui\.copyable\(commands/.test(accounts), 'the command block has no copy affordance');
     const ui_ = read('ui.js');
@@ -2114,7 +2114,7 @@ test('ShellCommandsCopyable', () => {
     assert.ok(!read('app.css').includes('.copy-btn'), 'app.css redefines the copy button');
 });
 
-test('SwitchIsPrimitive', () => {
+test('SwitchIsStyledInUiCss', () => {
     const uiCss = read('ui.css');
     const appCss = read('app.css');
     const count = (css) => (css.match(/^\.switch[^{]*\{/gm) || []).length;
@@ -2140,7 +2140,7 @@ test('PaletteOffersBlocks', () => {
     });
 });
 
-test('AddRowShapesBlocks', () => {
+test('AddRowCreatesBlocks', () => {
     const forms = read('forms.js');
     const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
     assert.ok(
@@ -2170,7 +2170,7 @@ test('PaletteOffersChildTable', () => {
     assert.ok(/data-block=['"]child_table['"]/.test(html), "no palette entry for 'child_table'");
 });
 
-test('AddRowBuildsChildTable', () => {
+test('AddRowCreatesChildTable', () => {
     const forms = read('forms.js');
     const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
     assert.ok(
@@ -2196,7 +2196,7 @@ test('EmbedRendersChildTable', () => {
     assert.ok(embed.includes('block.markInvalid(res.rowIndex'));
 });
 
-test('StepBreakFollowsTheNextRowWithoutOverwritingAnotherStep', () => {
+test('StepBreakMovesToNextRowWithoutOverwritingStep', () => {
     const remove = loadFunction('forms.js', 'removeLayoutRow');
     const order = { id: 'order1234567', title: 'Order' };
     const contact = { id: 'phone1234567', title: 'Phone' };
@@ -2209,7 +2209,7 @@ test('StepBreakFollowsTheNextRowWithoutOverwritingAnotherStep', () => {
     assert.deepEqual(rows, []);
 });
 
-test('StepValidationUsesOnlyActiveControlsAndTheDeclaredArrayShape', () => {
+test('StepValidationUsesActiveControlsAndArraySchema', () => {
     const makeValidator = new Function(
         'tableSchema',
         'arrayColumns',
@@ -2317,7 +2317,7 @@ test('EmbedLoadsPreact', () => {
     );
 });
 
-test('UndoSnapshotsAtChokePoint', () => {
+test('EveryLayoutEditAddsUndoSnapshot', () => {
     const forms = read('forms.js');
     for (const entry of ['saveLayoutSnapshot', 'insertColumn', 'insertLookupResultField']) {
         const code = forms.slice(forms.indexOf('function ' + entry + '(')).split('\n}')[0];
@@ -2344,7 +2344,7 @@ test('EmbedRendersBlocks', () => {
     );
 });
 
-test('ButtonBarSubmitSuppressesDefault', () => {
+test('ButtonBarReplacesDefaultSubmit', () => {
     const embed = read('embed.js');
     const loop = embed.slice(embed.indexOf('layout.rows.forEach((row) => {'), embed.indexOf('if (!hasSubmitButton)'));
     assert.ok(
@@ -2353,7 +2353,7 @@ test('ButtonBarSubmitSuppressesDefault', () => {
     );
 });
 
-test('SumRewrittenToPropertyAccess', () => {
+test('SumIsRewrittenToPropertyAccess', () => {
     const embed = read('embed.js');
     assert.ok(embed.includes('function sumOverColumn('), 'sumOverColumn helper is missing');
     assert.ok(/replace\(\/\\bSUM\\\(/.test(embed), 'safeEval no longer rewrites bare-identifier SUM(...) calls');
@@ -2363,7 +2363,7 @@ test('SumRewrittenToPropertyAccess', () => {
     );
 });
 
-test('UndoButtonsShowDisabled', () => {
+test('UndoButtonsDisplayDisabledState', () => {
     const html = read('admin/views/forms.html');
     for (const id of ['builderUndo', 'builderRedo']) {
         assert.ok(new RegExp(`id='${id}'[^>]*disabled`).test(html), `${id} does not start disabled`);
@@ -2375,7 +2375,7 @@ test('UndoButtonsShowDisabled', () => {
     );
 });
 
-test('BlocksHeadingSpacing', () => {
+test('BlocksHeadingHasTopMargin', () => {
     const appCss = read('app.css');
     assert.ok(!/\.builder-palette h4\+h4/.test(appCss), 'the dead h4+h4 selector is still there');
     assert.ok(
@@ -2384,7 +2384,7 @@ test('BlocksHeadingSpacing', () => {
     );
 });
 
-test('RawJsonInsideBuilder', () => {
+test('RawJsonIsInsideBuilder', () => {
     const html = read('admin/views/forms.html');
     const builderMain = html.slice(html.indexOf("class='builder-main'"), html.indexOf('Redirect on success'));
     assert.ok(builderMain.includes("id='layoutCanvas'"), 'sanity: builder-main no longer contains the canvas');
@@ -2394,7 +2394,7 @@ test('RawJsonInsideBuilder', () => {
     assert.ok(/\.builder-raw-json\s*\{/.test(appCss), 'builder-raw-json has no spacing/border of its own');
 });
 
-test('FormsSidebarIcons', () => {
+test('FormsSidebarHasIconPerKind', () => {
     const sidebar = read('js/sidebar.js');
     const formsSpec = sidebar.slice(sidebar.indexOf('forms: {'), sidebar.indexOf('sql: {'));
     assert.ok(!/badge:/.test(formsSpec), 'a redundant Form/List text tag is still built for every forms sidebar item');
@@ -2509,7 +2509,7 @@ test('NewLookupStartsWizard', () => {
     assert.ok(!dom.byId.lookupStepNotFound.classList.contains('hidden'), 'the flat panel should show Not-found');
 });
 
-test('WizardNextIsGated', () => {
+test('WizardNextRequiresCompleteStep', () => {
     const { dom, module } = loadFormsModule();
     module.setTableFields([
         {
@@ -2595,7 +2595,7 @@ test('ChipDropReorders', () => {
     );
 });
 
-test('DragShowsIndicator', () => {
+test('DragDisplaysIndicator', () => {
     const forms = read('forms.js');
     assert.ok(
         /chip\.addEventListener\('dragover', \(ev\) => \{[\s\S]{0,80}chip\.classList\.add\('drop-before'\)/.test(forms),
@@ -2633,7 +2633,7 @@ test('DropBorderDoesNotFlicker', () => {
     );
 });
 
-test('RunButtonRevealsExpression', () => {
+test('RunButtonDisplaysExpressionField', () => {
     const forms = read('forms.js');
     ["row.action === 'run'", "btn.action === 'run'"].forEach((needle) => {
         assert.ok(forms.includes(needle), `${needle} editor branch is missing`);
@@ -2650,7 +2650,7 @@ test('RunButtonRevealsExpression', () => {
     );
 });
 
-test('RunButtonShowsToast', () => {
+test('RunButtonDisplaysToast', () => {
     const embed = read('embed.js');
     assert.ok(
         /row\.action === 'run'\)[\s\S]{0,350}toast\(String\(result\), 'info'\)/.test(embed),
@@ -2662,7 +2662,7 @@ test('RunButtonShowsToast', () => {
     );
 });
 
-test('CanvasFieldLabels', () => {
+test('CanvasFieldLabelsHaveOwnStyle', () => {
     const forms = read('forms.js');
     assert.ok(
         !forms.includes("label.className = 'brow-type';"),
@@ -2681,7 +2681,7 @@ test('CanvasFieldLabels', () => {
     );
 });
 
-test('StepIndicatorIsControl', () => {
+test('StepIndicatorIsClickable', () => {
     const html = read('admin/views/forms.html');
     assert.ok(
         /data-step='0' data-click='goToLookupStep' data-args='\[0\]'/.test(html),
@@ -2716,7 +2716,7 @@ test('StepIndicatorIsControl', () => {
 });
 
 for (const kind of ['list', 'lookup']) {
-    test('SharedFormHistory_' + kind, () => {
+    test('FormHistoryIsSharedBy_' + kind, () => {
         const { dom, module } = loadFormsModule();
         const list = kind === 'list';
         global.currentTables = [
@@ -2763,7 +2763,7 @@ for (const kind of ['list', 'lookup']) {
 
 /* single sign-on and the redesigned sign-in screens */
 
-test('SignInIsColumn', () => {
+test('SignInPagesUseColumnLayout', () => {
     const css = read('app.css');
     for (const page of ['admin/_auth.html', 'auth/login.html', 'auth/register.html', 'auth/profile.html'])
         assert.ok(!/login-card|login-screen/.test(read(page)), `${page} still renders the login card`);
@@ -2787,7 +2787,7 @@ test('WordmarkIsMasked', () => {
     assert.ok(!/#000155/.test(svg), 'the wordmark includes a hard-coded colour');
 });
 
-test('SignInProvidersShared', () => {
+test('SignInProvidersAreShared', () => {
     const consolePage = read('admin/_auth.html');
     const publicPage = read('auth/login.html');
     for (const page of [consolePage, publicPage]) {
@@ -2809,7 +2809,7 @@ test('SignInProvidersShared', () => {
     assert.ok(/ssoInit\('console'\)/.test(read('js/auth.js')), 'the console screen does not say which door it is');
 });
 
-test('ProvidersFromPayload', () => {
+test('ProvidersAreReadFromPayload', () => {
     const sso = read('js/sso.js');
     assert.ok(!/fetch\(/.test(sso), 'the sign-in screen asks the server for its providers');
     assert.ok(/getElementById\('bootstrap'\)/.test(sso), 'the providers are not read from the rendered payload');
@@ -2832,7 +2832,7 @@ test('FailedSignInClearsCode', () => {
     assert.ok(/ui\.toast\(/.test(sso), 'the outcome is not reported through the one feedback surface');
 });
 
-test('OnePanelAtATime', () => {
+test('SignInDisplaysOnePanel', () => {
     const auth = read('js/auth.js');
     assert.ok(/function showPanel/.test(auth), 'the panels are toggled ad hoc again');
     assert.ok(/ssoBlock[\s\S]{0,120}name !== 'login'/.test(auth), 'the provider block outlives the sign-in panel');
@@ -2873,7 +2873,7 @@ test('ConfirmIsModal', () => {
     assert.ok(z('.modal-overlay {') < z('.toasts {'), 'a confirmation covers the toasts that report its outcome');
 });
 
-test('CurrencyAndZonesFromBrowser', () => {
+test('CurrencyAndZonesAreReadFromBrowser', () => {
     const settings = read('js/settings.js');
     const html = read('admin/views/settings.html');
     assert.ok(/<select class='input' id='settingsCurrency'>/.test(html), 'the currency is typed in again');
@@ -2899,7 +2899,7 @@ test('CurrencyAndZonesFromBrowser', () => {
         );
 });
 
-test('NewProviderOffered', () => {
+test('NewProviderIsOffered', () => {
     const settings = read('js/settings.js');
     const sheet = settings.slice(settings.indexOf('function openOidcSheet'), settings.indexOf('function callbackFor'));
     assert.ok(
@@ -2955,7 +2955,7 @@ function loadAccountMenu(stored) {
     return { dom, module, rows };
 }
 
-test('AvatarMenuNamesAccount', () => {
+test('AvatarMenuDisplaysAccount', () => {
     const shell = read('admin/_shell.html');
     const auth = read('js/auth.js');
     assert.ok(/id='accountMenu'[^>]*role='menu'/.test(shell), 'the account menu is not a menu');
@@ -3051,7 +3051,7 @@ function loadReporter() {
     return { ui, sent, listeners, dom };
 }
 
-test('UncaughtFailureReported', () => {
+test('UncaughtFailureIsReported', () => {
     const { sent, listeners } = loadReporter();
     const reason = new Error('ui.themeChoice is not a function');
     reason.stack =
@@ -3073,7 +3073,7 @@ test('ReportOmitsQuery', () => {
     assert.ok(!/token=secret/.test(JSON.stringify(sent[0].body)), 'a query token reached the report');
 });
 
-test('RepeatedFailureReportedOnce', () => {
+test('RepeatedFailureIsReportedOnce', () => {
     const { sent, listeners } = loadReporter();
     for (let i = 0; i < 5; i++) listeners.unhandledrejection({ reason: new Error('boom') });
     assert.strictEqual(sent.length, 1, 'a throwing loop floods the server');
@@ -3137,7 +3137,7 @@ module.sections = SIDEBARS;
 
 const pills = (bar) => bar.children.filter((c) => c.classList.contains('subbar-pill'));
 
-test('SectionRootNotPeer', () => {
+test('SectionRootIsSeparatedFromItems', () => {
     const { module, subbar } = loadSidebar();
     global.currentTables = [
         { id: 't1', name: 'Orders' },
@@ -3174,7 +3174,7 @@ test('ShortListHasFilter', () => {
     );
 });
 
-test('EmptyFilterSaysSo', () => {
+test('EmptyFilterDisplaysMessage', () => {
     const { module, subbar } = loadSidebar();
     global.currentTables = [{ id: 't1', name: 'Orders' }];
     module.filters.tables = 'zzz';
@@ -3188,7 +3188,7 @@ test('EmptyFilterSaysSo', () => {
     );
 });
 
-test('FilterKeepsCaret', () => {
+test('FilterKeepsCaretPosition', () => {
     const js = read('js/sidebar.js');
     assert.ok(/next\.setSelectionRange/.test(js), 'typing in the filter loses the caret');
 });
@@ -3244,7 +3244,7 @@ test('MobileDrawerShowsOneListAtATime', () => {
     assert.strictEqual(navDrawer.children.length, 2);
 });
 
-test('SettingsRowBorderCleared', () => {
+test('SettingsRowHasNoBorder', () => {
     const css = read('app.css');
     assert.ok(/\.setting-row \+ \.field \{[^}]*margin-top/.test(css), 'a field after a settings row has no top margin');
 
@@ -3262,7 +3262,7 @@ test('ImportSheetStoresRows', () => {
     assert.ok(!/getElementById\('imp/.test(src), 'the sheet is re-querying its own elements by id');
 });
 
-test('WhitelistHasNoRealElements', () => {
+test('RuntimeIdWhitelistExcludesMarkupIds', () => {
     const html = readHtml();
     const runtime = ['toasts', 'sheetOverlay', 'pwCurrent', 'pwNew', 'fieldEditError', 'bootstrap', 'fieldType'];
     const present = new Set([...html.matchAll(/id=['"]([\w-]+)['"]/g)].map((m) => m[1]));
@@ -3277,7 +3277,7 @@ test('IdsAreUnique', () => {
     assert.deepStrictEqual(dupes, [], `id used more than once: ${dupes.join(', ')}`);
 });
 
-test('DirtyFlagsTrackUnsaved', () => {
+test('DirtyFlagsTrackUnsavedChanges', () => {
     const core = read('js/core.js');
     const fn = core.slice(core.indexOf('function hasUnsavedChanges'), core.indexOf('async function navigate'));
     assert.ok(!/getElementById/.test(fn), 'hasUnsavedChanges reads an element again');
@@ -3288,7 +3288,7 @@ test('DirtyFlagsTrackUnsaved', () => {
     assert.ok(/tableDirty = false/.test(open), 'opening a table no longer clears the dirty flag');
 });
 
-test('ComputedTypeGreysFields', () => {
+test('ComputedTypeDisablesFields', () => {
     const src = read('js/tables.js');
     assert.ok(/function syncComputedGuards/.test(src), 'the editor no longer mirrors the computed guard');
     assert.ok(/syncComputedGuards\(t\)/.test(src), 'the guard never runs when the type changes');
@@ -3297,7 +3297,7 @@ test('ComputedTypeGreysFields', () => {
     assert.ok(/el\.checked = false/.test(fn), 'a ticked switch survives the change to a computed type');
 });
 
-test('IdentifierTicksRequired', () => {
+test('IdentifierSelectsRequired', () => {
     const src = read('js/tables.js');
     const editor = src.slice(src.indexOf("settingSwitch('feUnique'"), src.indexOf("settingSwitch('feHidden'"));
     assert.ok(/required\.checked = true/.test(editor), 'ticking Identifier no longer ticks Required');
@@ -3313,7 +3313,7 @@ test('IdentifierTicksRequired', () => {
     );
 });
 
-test('OpenApiSwitchNeedsExposure', () => {
+test('OpenApiSwitchRequiresExposure', () => {
     const tables = read('js/tables.js');
     const sheet = tables.slice(tables.indexOf("'sheetApiDocsEnabled'"), tables.indexOf('const displayName'));
     assert.ok(!/Hides endpoint/.test(sheet), 'the help text still describes the off state as the action');
@@ -3342,7 +3342,7 @@ test('ReferencePreselectsScheme', () => {
     assert.ok(docs.includes(`preferredSecurityScheme: '${match[1]}'`), `docs.html does not preselect '${match[1]}'`);
 });
 
-test('ComputedTypesFromPayload', () => {
+test('ComputedTypesAreReadFromPayload', () => {
     const src = read('js/tables.js');
     assert.ok(
         /if \(t\.computed\) COMPUTED_TYPES\.push\(t\.name\)/.test(src),
@@ -3360,7 +3360,7 @@ test('ComputedTypesFromPayload', () => {
     );
 });
 
-test('TableRenameRepaints', () => {
+test('TableRenameUpdatesDisplay', () => {
     const html = readHtml();
     const tables = read('js/tables.js');
     const records = read('js/records.js');
@@ -3371,7 +3371,7 @@ test('TableRenameRepaints', () => {
     assert.ok(/paintTableName\(table\)/.test(records), 'a saved rename never repaints the heading');
 });
 
-test('TableNameEscaped', () => {
+test('TableNameIsEscaped', () => {
     const tables = read('js/tables.js');
     const sub = tables.slice(
         tables.indexOf('function paintTableName'),
@@ -3399,7 +3399,7 @@ test('PreviewAndCreateShareRoute', () => {
     assert.ok(/importForm\(\{\s*name,/.test(src), 'the create call no longer re-sends the file');
 });
 
-test('ImportResultsHandled', () => {
+test('ImportResultsUseUiHandle', () => {
     const src = read('js/import.js');
     assert.ok(!/res\.ok/.test(src), 'a fetch result is read by hand instead of through ui.handle');
     const fetches = (src.match(/await fetch\(/g) || []).length;
@@ -3407,14 +3407,14 @@ test('ImportResultsHandled', () => {
     assert.strictEqual(fetches, handled, 'a fetch in the import flow is not handled');
 });
 
-test('ImportStubGone', () => {
+test('ImportActionsAreImplemented', () => {
     const src = readAll();
     assert.ok(!/coming soon/i.test(src), 'the "coming soon" import stub is still shipping');
     assert.ok(/function openImportDefinition/.test(read('js/import.js')), 'the definition import is not defined');
     assert.ok(/function openImportRecords/.test(read('js/import.js')), 'the record import is not defined');
 });
 
-test('DropdownCaretFollowsMenu', () => {
+test('DropdownCaretMatchesMenuState', () => {
     const html = readHtml();
     const css = read('app.css');
     const triggers = (html.match(/data-click='toggleDropdown' data-args='\["\$event", "\$el"\]'/g) || []).length;
@@ -3428,7 +3428,7 @@ test('DropdownCaretFollowsMenu', () => {
     assert.ok(!/dropdown-caret/.test(read('js/tables.js')), 'a handler took over rotating the caret');
 });
 
-test('NewRecordDropdownDefined', () => {
+test('NewRecordDropdownIsDefined', () => {
     const html = readHtml();
     assert.ok(/id='newRecordMenu'/.test(html), 'the record dropdown is gone');
     assert.ok(
@@ -3447,7 +3447,7 @@ test('ActionEditorOffersHttp', () => {
     );
 });
 
-test('AddActionStepBuildsHttp', () => {
+test('AddActionStepCreatesHttpStep', () => {
     const js = read('js/actions.js');
     const addStep = js.slice(js.indexOf('function addActionStep('), js.indexOf('const STEP_LABELS'));
     assert.ok(
@@ -3456,7 +3456,7 @@ test('AddActionStepBuildsHttp', () => {
     );
 });
 
-test('HttpStepEditorKeyValues', () => {
+test('HttpStepEditorUsesKeyValueLists', () => {
     const js = read('js/actions.js');
     assert.ok(js.includes('function actionHttpRequestEditor('), 'actionHttpRequestEditor is missing');
     assert.ok(js.includes('function actionKeyValueList('), 'actionKeyValueList is missing');
@@ -3509,7 +3509,7 @@ test('MultiselectCannotInject', () => {
     assert.ok(out.includes('ok'), 'the harmless item was lost');
 });
 
-test('JsonValueEscaped', () => {
+test('JsonValueIsEscaped', () => {
     const { renderCell } = embedFunctions('renderCell', 'escapeDeep', 'escapeHtml');
     const out = renderCell("'<b>' + data.meta.note + '</b>'", { meta: { note: '<img src=x onerror=alert(1)>' } });
 

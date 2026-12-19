@@ -13,14 +13,14 @@ public class PostgresRewriteTests
     [InlineData("SELECT a::double precision FROM t", "SELECT a FROM t")]
     [InlineData("SELECT a::\"char\" FROM t", "SELECT a FROM t")]
     [InlineData("SELECT relname FROM pg_class", "SELECT relname FROM pg_class")]
-    public void CastStripped(string sql, string expected) =>
+    public void CastIsStripped(string sql, string expected) =>
         Assert.Equal(expected, PostgresConnection.StripCasts(sql));
 
     [Theory]
     [InlineData("SELECT * FROM t WHERE name = 'a::b'")]
     [InlineData("SELECT \"a::b\" FROM t")]
     [InlineData("SELECT * FROM t WHERE name = 'it''s a::b'")]
-    public void CastInLiteralKept(string sql) =>
+    public void CastInLiteralIsKept(string sql) =>
         Assert.Equal(sql, PostgresConnection.StripCasts(sql));
 
     [Theory]
@@ -36,14 +36,14 @@ public class PostgresRewriteTests
         => Assert.Equal("SELECT NULL", PostgresConnection.Inline("SELECT $1", [null]));
 
     [Fact]
-    public void ParametersByPosition()
+    public void ParametersAreMatchedByPosition()
         => Assert.Equal("SELECT 'a', 2, 'c'", PostgresConnection.Inline("SELECT $1, $2, $3", ["a", "2", "c"]));
 
     [Fact]
-    public void PlaceholderInLiteralKept()
+    public void PlaceholderInLiteralIsKept()
         => Assert.Equal("SELECT '$1', 'x'", PostgresConnection.Inline("SELECT '$1', $1", ["x"]));
 
     [Fact]
-    public void UnboundPlaceholderKept()
+    public void UnboundPlaceholderIsKept()
         => Assert.Equal("SELECT $2", PostgresConnection.Inline("SELECT $2", ["only-one"]));
 }

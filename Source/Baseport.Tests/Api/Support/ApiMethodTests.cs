@@ -15,7 +15,7 @@ public class ApiMethodTests
     };
 
     [Fact]
-    public void DisabledMethodRefused()
+    public void DisabledMethodIsRefused()
     {
         var table = Table("GET,POST");
 
@@ -33,7 +33,7 @@ public class ApiMethodTests
     }
 
     [Fact]
-    public void UnknownMethodDropped()
+    public void UnknownMethodIsDropped()
     {
 
         Assert.Equal("GET,POST", ApiMethods.Serialize(new[] { "GET", "TRACE", "POST", "get" }));
@@ -78,7 +78,7 @@ public class ApiMethodTests
     }
 
     [Fact]
-    public void PublishWithoutMethodsRefused()
+    public void PublishWithoutMethodsIsRefused()
     {
         var table = Table("");
 
@@ -88,7 +88,7 @@ public class ApiMethodTests
     }
 
     [Fact]
-    public void UnpublishedMayDisableAll()
+    public void UnpublishedTableAcceptsNoMethods()
     {
         var table = Table("");
         table.ApiEnabled = false;

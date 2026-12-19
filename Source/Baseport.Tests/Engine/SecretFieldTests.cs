@@ -48,7 +48,7 @@ public class SecretFieldTests : IDisposable
     private const string Chosen = "pbkdf2$1$c2FsdA$Y2hvc2Vu";
 
     [Fact]
-    public async Task Pbkdf2RehashedOnCreate()
+    public async Task Pbkdf2InputIsRehashedOnCreate()
     {
         var obj = new System.Text.Json.Nodes.JsonObject { ["Name"] = "mallory", ["Pw"] = Chosen };
 
@@ -61,7 +61,7 @@ public class SecretFieldTests : IDisposable
     }
 
     [Fact]
-    public async Task Pbkdf2RehashedOnPatch()
+    public async Task Pbkdf2InputIsRehashedOnPatch()
     {
         var record = _db.Records.Single();
 

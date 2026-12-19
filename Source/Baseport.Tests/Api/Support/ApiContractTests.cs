@@ -125,7 +125,7 @@ public partial class ApiContractTests
     }
 
     [Fact]
-    public void EveryDocumentedOperationIsARoute()
+    public void EveryDocumentedOperationHasRoute()
     {
         var routes = Routes().ToHashSet();
 
@@ -135,7 +135,7 @@ public partial class ApiContractTests
     }
 
     [Fact]
-    public void ExclusionsStillExist()
+    public void ExcludedRoutesExist()
     {
         var patterns = Routes().Select(r => r.Pattern).ToHashSet(StringComparer.Ordinal);
 

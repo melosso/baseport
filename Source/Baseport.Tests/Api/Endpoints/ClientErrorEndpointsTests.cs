@@ -37,17 +37,17 @@ public sealed class ClientErrorEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task AnonymousErrorNotAudited() =>
+    public async Task AnonymousErrorIsNotAudited() =>
         Assert.Empty(await ReportAsync(null));
 
     [Theory]
     [InlineData(AccountRoles.User)]
     [InlineData(AccountRoles.Consumer)]
-    public async Task NonAdminErrorNotAudited(string role) =>
+    public async Task NonAdminErrorIsNotAudited(string role) =>
         Assert.Empty(await ReportAsync(new UserAccount { Id = "acct00000001", Role = role }));
 
     [Fact]
-    public async Task AdminErrorAuditedOnce()
+    public async Task AdminErrorIsAuditedOnce()
     {
         var row = Assert.Single(await ReportAsync(new UserAccount { Id = "admin0000001", Role = AccountRoles.Admin }));
 

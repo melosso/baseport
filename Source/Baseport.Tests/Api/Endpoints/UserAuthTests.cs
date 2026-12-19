@@ -46,7 +46,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public void TamperedPayloadRefused()
+    public void TamperedPayloadIsRefused()
     {
         var now = DateTime.UtcNow;
         var parts = UserTokens.Mint(Jane(), "session00001", now).Split('.');
@@ -58,7 +58,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public void ExpiredTokenRefused()
+    public void ExpiredTokenIsRefused()
     {
         var issued = DateTime.UtcNow.AddDays(-1);
         Assert.Null(UserTokens.Verify(UserTokens.Mint(Jane(), "session00001", issued), DateTime.UtcNow));
@@ -97,7 +97,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public async Task RefreshTokenNotRotated()
+    public async Task RefreshTokenIsNotRotated()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var user = Jane();
@@ -143,7 +143,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public async Task RevokeAllKillsRefreshTokens()
+    public async Task RevokeAllInvalidatesRefreshTokens()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var user = Jane();
@@ -159,7 +159,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public async Task RevokeKillsAccessToken()
+    public async Task RevokeInvalidatesAccessToken()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var user = Jane();
@@ -177,7 +177,7 @@ public class UserAuthTests : IDisposable
     }
 
     [Fact]
-    public async Task TokenWithoutSessionRefused()
+    public async Task TokenWithoutSessionIsRefused()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var user = Jane();
@@ -277,7 +277,7 @@ public class UserAuthTests : IDisposable
         Assert.Empty(AccountValidation.Validate(UserAuthEndpoints.DeriveUsername(email), ""));
 
     [Fact]
-    public void PublicAuthOffByDefault()
+    public void PublicAuthIsDisabledByDefault()
     {
         var settings = new AppSettings();
         Assert.False(settings.PublicAuthEnabled);
@@ -295,7 +295,7 @@ public class UserAuthTests : IDisposable
         Assert.Equal(valid, FileStore.IsBucket(bucket));
 
     [Fact]
-    public void SignUpLinkHiddenWhenClosed()
+    public void SignUpLinkIsHiddenWhenRegistrationIsClosed()
     {
         const string page = "<form><!--__SIGNUP__--><p><a href='/auth/register'>Create one</a></p><!--__/SIGNUP__--></form>";
 

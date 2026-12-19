@@ -9,7 +9,11 @@ public enum WireDialect { Postgres, Tds }
 public static class WireCatalog
 {
 
-    private sealed record CatalogColumn(string Name, string DataType, bool Required, string? RefTableId = null, string ReadRule = "");
+    private sealed record CatalogColumn(string Name, string DataType, bool Required, string? RefTableId = null, string ReadRule = "", string? Stored = null)
+    {
+        public string Key => Stored ?? Name;
+    }
+
     private sealed record CatalogTable(string Id, string Name, int Oid, long Rows, List<CatalogColumn> Columns, string ReadRule, string ScopeField);
 
     private sealed record CatalogLink(CatalogTable Table, CatalogColumn Column, CatalogTable Target)
@@ -62,6 +66,8 @@ public static class WireCatalog
                 list.Add(new CatalogColumn(name, dataType, !reader.IsDBNull(3) && reader.GetInt64(3) != 0, refTableId, reader.IsDBNull(5) ? "" : reader.GetString(5)));
             }
 
+        foreach (var list in columns.Values) KeepSystemNames(list);
+
         var tables = new List<CatalogTable>();
         var oid = 16384;
 
@@ -80,6 +86,21 @@ public static class WireCatalog
                 oid += 16;
             }
         return tables;
+    }
+
+    // A field stored before the underscore prefix was reserved can still carry a system column's name.
+    private static void KeepSystemNames(List<CatalogColumn> columns)
+    {
+        for (var i = 0; i < columns.Count; i++)
+        {
+            var column = columns[i];
+            if (!SystemColumns.Any(s => Same(s.Name, column.Name))) continue;
+            var suffix = 2;
+            while (columns.Any(c => Same(c.Name, $"{column.Name}_{suffix}"))) suffix++;
+            columns[i] = column with { Name = $"{column.Name}_{suffix}", Stored = column.Name };
+        }
+
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
     private static List<CatalogLink> Links(List<CatalogTable> tables)
@@ -101,11 +122,11 @@ public static class WireCatalog
         foreach (var table in tables)
         {
             var projection = new StringBuilder(
-                $"SELECT r.Id AS {Quote("id")}, r.CreatedAt AS {Quote("created_at")}, r.UpdatedAt AS {Quote("updated_at")}");
-            var fields = table.Columns.Select(c => new FieldDefinition { Name = c.Name }).ToList();
+                $"SELECT r.Id AS {Quote("_id")}, r.CreatedAt AS {Quote("_created_at")}, r.UpdatedAt AS {Quote("_updated_at")}");
+            var fields = table.Columns.Select(c => new FieldDefinition { Name = c.Key }).ToList();
             foreach (var column in table.Columns)
             {
-                var value = $"json_extract(r.JsonData, '$.{column.Name}')";
+                var value = $"json_extract(r.JsonData, '$.{column.Key}')";
                 if (readRules && RecordAccess.ReadClauseLiteral(column.ReadRule, "", fields, "r", caller) is { } shown)
                     value = $"CASE WHEN COALESCE(({shown}), 0) THEN {value} END";
                 projection.Append($", {value} AS {Quote(column.Name)}");
@@ -206,7 +227,7 @@ public static class WireCatalog
 
         Fill(conn, "information_schema", "key_column_usage",
             "constraint_catalog, constraint_schema, constraint_name, table_catalog, table_schema, table_name, column_name, ordinal_position",
-            tables.Select(t => $"'baseport', 'public', {Literal($"pk_{t.Name}")}, 'baseport', 'public', {Literal(t.Name)}, 'id', 1")
+            tables.Select(t => $"'baseport', 'public', {Literal($"pk_{t.Name}")}, 'baseport', 'public', {Literal(t.Name)}, '_id', 1")
                 .Concat(links.Select(l => $"'baseport', 'public', {Literal(l.Name)}, 'baseport', 'public', {Literal(l.Table.Name)}, {Literal(l.Column.Name)}, 1")));
 
         Fill(conn, "information_schema", "referential_constraints",
@@ -215,7 +236,7 @@ public static class WireCatalog
 
         Fill(conn, "information_schema", "constraint_column_usage",
             "table_catalog, table_schema, table_name, column_name, constraint_catalog, constraint_schema, constraint_name",
-            links.Select(l => $"'baseport', 'public', {Literal(l.Target.Name)}, 'id', 'baseport', 'public', {Literal(l.Name)}"));
+            links.Select(l => $"'baseport', 'public', {Literal(l.Target.Name)}, '_id', 'baseport', 'public', {Literal(l.Name)}"));
         Empty(conn, "information_schema", "routines", "specific_catalog, specific_schema, specific_name, routine_catalog, routine_schema, routine_name, routine_type, data_type");
         Empty(conn, "information_schema", "sequences", "sequence_catalog, sequence_schema, sequence_name, data_type, start_value, minimum_value, maximum_value, increment");
     }
@@ -322,7 +343,7 @@ public static class WireCatalog
 
         Fill(conn, "INFORMATION_SCHEMA", "KEY_COLUMN_USAGE",
             "CONSTRAINT_CATALOG, CONSTRAINT_SCHEMA, CONSTRAINT_NAME, TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION",
-            tables.Select(t => $"'baseport', 'dbo', {Literal($"pk_{t.Name}")}, 'baseport', 'dbo', {Literal(t.Name)}, 'id', 1")
+            tables.Select(t => $"'baseport', 'dbo', {Literal($"pk_{t.Name}")}, 'baseport', 'dbo', {Literal(t.Name)}, '_id', 1")
                 .Concat(links.Select(l => $"'baseport', 'dbo', {Literal(l.Name)}, 'baseport', 'dbo', {Literal(l.Table.Name)}, {Literal(l.Column.Name)}, 1")));
         Empty(conn, "INFORMATION_SCHEMA", "ROUTINES", "SPECIFIC_CATALOG, SPECIFIC_SCHEMA, SPECIFIC_NAME, ROUTINE_CATALOG, ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE, DATA_TYPE");
     }
@@ -332,7 +353,7 @@ public static class WireCatalog
 
     private static readonly CatalogColumn[] SystemColumns =
     [
-        new("id", "text", true), new("created_at", "datetime", true), new("updated_at", "datetime", true)
+        new("_id", "text", true), new("_created_at", "datetime", true), new("_updated_at", "datetime", true)
     ];
 
     private static readonly (string Name, int Oid, string Category)[] PostgresTypes =

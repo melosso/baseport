@@ -85,7 +85,7 @@ public class SqlEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task NullReadsAsNull()
+    public async Task NullIsReturnedAsNull()
     {
         var result = await SqlEngine.ReadAsync(_db, "SELECT NULL AS Empty", ct: TestContext.Current.CancellationToken);
 
@@ -93,7 +93,7 @@ public class SqlEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task RowCountCapped()
+    public async Task RowCountIsLimited()
     {
         for (var i = 0; i < SqlEngine.MaxRows + 5; i++)
             _db.Tables.Add(new TableDefinition { Id = Ids.NewShortId(12), Name = $"T{i}" });
@@ -106,7 +106,7 @@ public class SqlEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task DisguisedWriteRefused()
+    public async Task DisguisedWriteIsRefused()
     {
         var file = Path.Combine(Path.GetTempPath(), $"baseport-{Ids.NewShortId(12)}.db");
         try
@@ -132,7 +132,7 @@ public class SqlEngineTests : IDisposable
     }
 
     [Fact]
-    public void GridValuesEscaped()
+    public void GridValuesAreEscaped()
     {
         var cell = Html.Cell("<script>alert(1)</script>");
 

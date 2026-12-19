@@ -48,7 +48,7 @@ public class WireLimitsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SilentClientDisconnected()
+    public async Task SilentClientIsDisconnected()
     {
         var saved = NetStreamExtensions.HandshakeTimeout;
         NetStreamExtensions.HandshakeTimeout = TimeSpan.FromMilliseconds(200);
@@ -88,7 +88,7 @@ public class WireLimitsTests : IAsyncLifetime
     [Theory]
     [InlineData(WireDialect.Postgres)]
     [InlineData(WireDialect.Tds)]
-    public async Task ConnectionsOverCapClosed(WireDialect dialect)
+    public async Task ConnectionsOverLimitAreClosed(WireDialect dialect)
     {
         using var listener = new TestListener();
         await EnableListenersAsync("127.0.0.1", listener.Port);
@@ -116,7 +116,7 @@ public class WireLimitsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task StoredPublicAddressNotBound()
+    public async Task StoredPublicAddressIsNotBound()
     {
         await EnableListenersAsync("0.0.0.0", 5432);
         // Observe the bind attempt itself. A machine denying every socket must not make this test pass.
@@ -145,7 +145,7 @@ public class WireLimitsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RunawayQueryStopped()
+    public async Task RunawayQueryIsStopped()
     {
         var saved = SqlEngine.StatementDeadline;
         SqlEngine.StatementDeadline = TimeSpan.FromMilliseconds(300);
@@ -168,7 +168,7 @@ public class WireLimitsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task NormalQueryUnaffected()
+    public async Task NormalQueryCompletes()
     {
         using var scope = _services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -185,26 +185,26 @@ public class WireBindTests
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("::1")]
-    public void LoopbackAllowed(string address) =>
+    public void LoopbackIsAllowed(string address) =>
         Assert.Null(WireBind.Problem(address, "Postgres", remoteAllowed: false));
 
     [Theory]
     [InlineData("0.0.0.0")]
     [InlineData("192.168.1.10")]
     [InlineData("::")]
-    public void PublicBindRefused(string address) =>
+    public void PublicBindIsRefused(string address) =>
         Assert.Contains("Baseport:AllowRemoteProviders", WireBind.Problem(address, "Postgres", remoteAllowed: false));
 
     [Fact]
-    public void PublicBindWithSwitch() =>
+    public void PublicBindIsAllowedWithSetting() =>
         Assert.Null(WireBind.Problem("0.0.0.0", "Postgres", remoteAllowed: true));
 
     [Fact]
-    public void MalformedAddressRefused() =>
+    public void MalformedAddressIsRefused() =>
         Assert.Contains("valid IP address", WireBind.Problem("not-an-ip", "TDS", remoteAllowed: true));
 
     [Fact]
-    public void SettingsPatchRefusesPublic()
+    public void SettingsPatchRejectsPublicAddress()
     {
         var settings = new AppSettings();
         var body = new System.Text.Json.Nodes.JsonObject { ["tdsBindAddress"] = "0.0.0.0" };

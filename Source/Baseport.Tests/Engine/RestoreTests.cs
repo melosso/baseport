@@ -66,7 +66,7 @@ public sealed class RestoreTests : IDisposable
         await RestoreCli.RunAsync(Data, archive, yes: true, TextReader.Null, output ?? new StringWriter());
 
     [Fact]
-    public async Task RestoreDrill()
+    public async Task RestoreRecoversDeletedInstance()
     {
         var (archive, secret) = await InstanceWithBackupAsync();
         var signingKey = await File.ReadAllTextAsync(Data.SigningKey, Ct);
@@ -94,7 +94,7 @@ public sealed class RestoreTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusedWhileLocked()
+    public async Task RestoreIsRefusedWhileLocked()
     {
         var (archive, _) = await InstanceWithBackupAsync();
         using var running = InstanceLock.Acquire(Data.Database);
@@ -105,7 +105,7 @@ public sealed class RestoreTests : IDisposable
     }
 
     [Fact]
-    public async Task ReplacedFilesAreKeptAside()
+    public async Task ReplacedFilesAreMovedToPreviousDirectory()
     {
         var (archive, _) = await InstanceWithBackupAsync();
         await File.WriteAllTextAsync(Path.Combine(Data.Uploads, "later.txt"), "after the backup", Ct);
@@ -275,11 +275,11 @@ public sealed class RestoreTests : IDisposable
     [InlineData("uploads\\a.png", false)]
     [InlineData("C:/x", false)]
     [InlineData("manifest.json", false)]
-    public void EntryNamesAreChecked(string name, bool safe) =>
+    public void EntryNamesAreValidated(string name, bool safe) =>
         Assert.Equal(safe, BackupRestore.EntryProblem(name) is null);
 
     [Fact]
-    public async Task CopyStopsAtCap()
+    public async Task CopyStopsAtDeclaredSize()
     {
         using var output = new MemoryStream();
 

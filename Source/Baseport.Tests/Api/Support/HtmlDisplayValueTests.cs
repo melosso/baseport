@@ -7,7 +7,7 @@ namespace Baseport.Tests;
 public class HtmlDisplayValueTests
 {
     [Fact]
-    public void ObjectCellReadsAsTyped()
+    public void ObjectCellDisplaysTypedValues()
     {
         var node = JsonNode.Parse("""{"Phone":"+31 6 1234 5678","Note":"a & b"}""");
 
@@ -19,7 +19,7 @@ public class HtmlDisplayValueTests
     }
 
     [Fact]
-    public void ObjectListReadsAsTyped()
+    public void ObjectListDisplaysTypedValues()
     {
         var node = JsonNode.Parse("""[{"Phone":"+31 6 1234 5678"}]""");
         Assert.DoesNotContain("\\u", Html.DisplayValue(node));

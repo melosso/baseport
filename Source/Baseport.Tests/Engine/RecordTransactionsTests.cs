@@ -104,7 +104,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task NonTransactionalEmitsAtOnce()
+    public async Task NonTransactionalBatchEmitsEventsImmediately()
     {
         var table = await NotesAsync();
         var channel = RecordEvents.TrySubscribe()!;
@@ -138,7 +138,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task NonTransactionalKeepsEarlier()
+    public async Task NonTransactionalBatchKeepsEarlierOperations()
     {
         var table = await NotesAsync();
 
@@ -224,7 +224,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public void RequestRefusesUnknownMembers()
+    public void RequestRejectsUnknownMembers()
     {
         Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<TransactionRequest>(
             """{"operations":[],"transactional":true}""", System.Text.Json.JsonSerializerOptions.Web));
@@ -252,7 +252,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task TransactionalRollsBackAll()
+    public async Task TransactionalBatchRollsBackAllOperations()
     {
         var table = await NotesAsync();
 
@@ -267,7 +267,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task LaterOperationSeesEarlier()
+    public async Task LaterOperationReadsEarlierOperation()
     {
         await NotesAsync();
         var ops = new List<RecordTransactions.Operation> { Create("notes", "v1") };
@@ -286,7 +286,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task OversizedBatchRefused()
+    public async Task OversizedBatchIsRefused()
     {
         await NotesAsync();
         var ops = Enumerable.Range(0, 129).Select(i => Create("notes", i.ToString())).ToList();
@@ -330,7 +330,7 @@ public class RecordTransactionsTests : IDisposable
     }
 
     [Fact]
-    public async Task UnpublishedVerbRefused()
+    public async Task UnpublishedVerbIsRefused()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var table = new TableDefinition

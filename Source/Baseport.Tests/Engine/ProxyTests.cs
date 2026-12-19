@@ -28,7 +28,7 @@ public class ProxyTests
     }
 
     [Fact]
-    public void FirstRecordNullWhenEmpty()
+    public void FirstRecordReturnsNullWhenEmpty()
     {
         Assert.Null(OpenApiProxy.FirstRecord(JsonNode.Parse("""{"value":[]}""")));
         Assert.Null(OpenApiProxy.FirstRecord(JsonNode.Parse("[]")));
@@ -66,7 +66,7 @@ public class ProxyTests
     }
 
     [Fact]
-    public void CanReadNeedsEndpoint()
+    public void CanReadRequiresEndpoint()
     {
         Assert.False(ProxyQuery.CanRead(new TableDefinition { IsProxy = true }));
         Assert.True(ProxyQuery.CanRead(new TableDefinition { IsProxy = true, ProxyReadUrl = "https://example.test/items" }));
@@ -102,7 +102,7 @@ public class ProxyTests
     }
 
     [Fact]
-    public void TryParseErrorKeepsMessage()
+    public void TryParseErrorReturnsMessage()
     {
         Assert.Equal("Authentication required", OpenApiProxy.TryParseError("""{"error":"Authentication required"}"""));
         Assert.Equal("Bad request", OpenApiProxy.TryParseError("""{"title":"Bad request"}"""));
@@ -153,21 +153,21 @@ public class ProxyTests
     [InlineData("file:///etc/passwd")]
     [InlineData("ftp://example.com/spec.json")]
     [InlineData("not a url")]
-    public void PrivateTargetRefused(string url)
+    public void PrivateTargetIsRefused(string url)
     {
         ProxyTarget.Configure(new AppSettings());
         Assert.NotNull(ProxyTarget.Problem(url));
     }
 
     [Fact]
-    public void PublicTargetAllowed()
+    public void PublicTargetIsAllowed()
     {
         ProxyTarget.Configure(new AppSettings());
         Assert.Null(ProxyTarget.Problem("https://93.184.216.34/openapi.json"));
     }
 
     [Fact]
-    public void OperatorCanAllowPrivate()
+    public void SettingAllowsPrivateTarget()
     {
         ProxyTarget.Configure(new AppSettings { ProxyPrivateTargetsEnabled = true });
         Assert.Null(ProxyTarget.Problem("http://127.0.0.1:5000/api/openapi.json"));
@@ -177,7 +177,7 @@ public class ProxyTests
     }
 
     [Fact]
-    public void PrivateDoesNotOpenSchemes()
+    public void PrivateTargetSettingKeepsSchemeCheck()
     {
         ProxyTarget.Configure(new AppSettings { ProxyPrivateTargetsEnabled = true });
         Assert.NotNull(ProxyTarget.Problem("file:///etc/passwd"));

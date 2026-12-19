@@ -18,7 +18,7 @@ public class FieldValidationNewTypesTests
     [InlineData("a@b.com", true)]
     [InlineData("not-an-email", false)]
     [InlineData("a@b", false)]
-    public void EmailShape(string value, bool valid)
+    public void EmailFormatIsValidated(string value, bool valid)
     {
         var errs = Validate(Field("email"), JsonValue.Create(value));
         Assert.Equal(valid, errs.Count == 0);
@@ -28,7 +28,7 @@ public class FieldValidationNewTypesTests
     [InlineData("https://example.com", true)]
     [InlineData("ftp://example.com", false)]
     [InlineData("not a url", false)]
-    public void UrlNeedsHttp(string value, bool valid)
+    public void UrlRequiresHttp(string value, bool valid)
     {
         var errs = Validate(Field("url"), JsonValue.Create(value));
         Assert.Equal(valid, errs.Count == 0);
@@ -38,7 +38,7 @@ public class FieldValidationNewTypesTests
     [InlineData("14:30:00", true)]
     [InlineData("14:30", true)]
     [InlineData("not a time", false)]
-    public void TimeOnly(string value, bool valid)
+    public void TimeFormatIsValidated(string value, bool valid)
     {
         var errs = Validate(Field("time"), JsonValue.Create(value));
         Assert.Equal(valid, errs.Count == 0);
@@ -48,14 +48,14 @@ public class FieldValidationNewTypesTests
     [InlineData("my-slug-123", true)]
     [InlineData("My Slug", false)]
     [InlineData("has_underscore", false)]
-    public void SlugShape(string value, bool valid)
+    public void SlugFormatIsValidated(string value, bool valid)
     {
         var errs = Validate(Field("slug"), JsonValue.Create(value));
         Assert.Equal(valid, errs.Count == 0);
     }
 
     [Fact]
-    public void SlugNeedsSourceField()
+    public void SlugRequiresSourceField()
     {
         var f = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Slug", DataType = "slug", OptionsJson = """{"sourceField":"Ghost"}""" };
         var errs = FieldValidation.ValidateFieldDefinition(f, new List<string> { "Title" }, new List<string> { "Title", "Slug" }, _ => true);
@@ -63,7 +63,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void JsonNeedsObject()
+    public void JsonFieldRequiresObject()
     {
         var f = Field("json");
         Assert.Empty(Validate(f, JsonNode.Parse("""{"a":1}""")));
@@ -81,7 +81,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ArrayItemCap()
+    public void ArrayHasMaximumItemCount()
     {
         var f = Field("array", max: 2);
         Assert.Contains(Validate(f, JsonNode.Parse("[1,2,3]")), e => e.Contains("at most 2"));
@@ -99,7 +99,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void PasswordLengthNotHash()
+    public void PasswordLengthIsValidatedBeforeHashing()
     {
         var f = Field("password", min: 10);
         Assert.Contains(Validate(f, JsonValue.Create("short")), e => e.Contains("at least 10"));
@@ -123,7 +123,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ObjectMembersValidated()
+    public void ObjectMembersAreValidated()
     {
         var f = Field("json", optionsJson: """
             {"fields":[
@@ -140,7 +140,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ObjectDepthCap()
+    public void NestedObjectsAreValidatedAtDepth()
     {
         var deep = Field("json", optionsJson: """
             {"fields":[{"name":"A","dataType":"json","optionsJson":"{\"fields\":[{\"name\":\"B\",\"dataType\":\"json\",\"optionsJson\":\"{\\\"fields\\\":[{\\\"name\\\":\\\"C\\\",\\\"dataType\\\":\\\"number\\\"}]}\"}]}"}]}
@@ -151,13 +151,13 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ObjectWithoutSchemaIsFree()
+    public void ObjectWithoutSchemaAcceptsAnyMember()
     {
         Assert.Empty(Validate(Field("json"), JsonNode.Parse("""{"anything":{"goes":[1,2]}}""")));
     }
 
     [Fact]
-    public void NestedMemberNotComputed()
+    public void NestedMemberCannotBeComputed()
     {
         var f = new FieldDefinition
         {
@@ -171,7 +171,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void CollectionsSkipScalarGuard()
+    public void CollectionFieldsAcceptArraysAndObjects()
     {
 
         Assert.Empty(Validate(Field("multiselect", optionsJson: """["a","b"]"""), JsonNode.Parse("""["a"]""")));
@@ -183,7 +183,7 @@ public class FieldValidationNewTypesTests
     [InlineData("1.5", 2, true)]
     [InlineData("1.505", 2, false)]
     [InlineData("2", 0, true)]
-    public void ScaleCapsDecimals(string value, int scale, bool valid)
+    public void ScaleLimitsDecimals(string value, int scale, bool valid)
     {
         var f = Field("number");
         f.Scale = scale;
@@ -192,7 +192,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ScaleNeedsNumber()
+    public void ScaleRequiresNumberField()
     {
         var f = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Title", DataType = "text", Scale = 2 };
         var errs = FieldValidation.ValidateFieldDefinition(f, new List<string>(), new List<string> { "Title" }, _ => true);
@@ -200,7 +200,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void ScaleRange()
+    public void ScaleHasMaximum()
     {
         var f = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Price", DataType = "currency", Scale = 20 };
         var errs = FieldValidation.ValidateFieldDefinition(f, new List<string>(), new List<string> { "Price" }, _ => true);
@@ -208,7 +208,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void RuleRejectsMalformed()
+    public void MalformedValidationRuleIsRejected()
     {
         var f = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number", ValidationExpr = "data.Qty >" };
         var errs = FieldValidation.ValidateFieldDefinition(f, new List<string>(), new List<string> { "Qty" }, _ => true);
@@ -216,7 +216,7 @@ public class FieldValidationNewTypesTests
     }
 
     [Fact]
-    public void MessageNeedsRule()
+    public void ValidationMessageRequiresRule()
     {
         var f = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number", ValidationMessage = "Nope" };
         var errs = FieldValidation.ValidateFieldDefinition(f, new List<string>(), new List<string> { "Qty" }, _ => true);
@@ -256,7 +256,7 @@ public class RecordEngineNewTypesTests : IDisposable
     private static JsonObject Json(string raw) => (JsonObject)JsonNode.Parse(raw)!;
 
     [Fact]
-    public async Task SlugDerived()
+    public async Task SlugIsDerivedFromSource()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Title", DataType = "text" },
@@ -270,7 +270,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task SlugKeepsSupplied()
+    public async Task SlugKeepsSuppliedValue()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Title", DataType = "text" },
@@ -284,7 +284,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task RichtextSanitized()
+    public async Task RichtextIsSanitized()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Body", DataType = "richtext" });
         var obj = Json("""{ "Body": "<p>hi</p><script>alert(1)</script>" }""");
@@ -298,7 +298,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task PasswordHashedOnce()
+    public async Task PasswordIsHashedOnce()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Password", DataType = "password" });
         var obj = Json("""{ "Password": "correct horse battery staple" }""");
@@ -319,7 +319,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task PasswordNeverRead()
+    public async Task PasswordIsNeverReturned()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Username", DataType = "text" },
@@ -380,7 +380,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task ReplaceReplacesObject()
+    public async Task PutReplacesObject()
     {
         var table = Seed(new FieldDefinition
         {
@@ -403,7 +403,7 @@ public class RecordEngineNewTypesTests : IDisposable
     }
 
     [Fact]
-    public async Task RuleBlocksWithMessage()
+    public async Task ValidationRuleReturnsMessage()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number" },

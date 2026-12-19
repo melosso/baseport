@@ -29,7 +29,7 @@ public class JobsTests : IDisposable
     }
 
     [Fact]
-    public async Task AnonymousSweepTakesUnreachable()
+    public async Task AnonymousSweepDeletesUnreachableAccounts()
     {
         var now = DateTime.UtcNow;
         var old = now.AddDays(-60);
@@ -55,7 +55,7 @@ public class JobsTests : IDisposable
     }
 
     [Fact]
-    public async Task AnonymousSweepOffKeepsAll()
+    public async Task DisabledAnonymousSweepKeepsAllAccounts()
     {
         _db.AppSettings.Add(new AppSettings { AnonymousRetentionDays = 0 });
         _db.UserAccounts.Add(new UserAccount
@@ -128,7 +128,7 @@ public class JobsTests : IDisposable
     }
 
     [Fact]
-    public async Task LogsCleanupRespectsOff()
+    public async Task DisabledLogsCleanupKeepsLogs()
     {
         _db.AppSettings.Add(new AppSettings { LogRetentionSec = 0 });
         _db.AuditLogs.Add(new AuditLog { Id = Ids.NewShortId(12), CreatedAt = DateTime.UtcNow.AddDays(-30) });
@@ -187,7 +187,7 @@ public class JobsTests : IDisposable
     }
 
     [Fact]
-    public async Task FileDeletionsIdleWithoutUploads()
+    public async Task FileDeletionsDoNothingWithoutUploads()
     {
         var result = await Jobs.Find("file-deletions")!.Run(_db, Log, TestContext.Current.CancellationToken);
         Assert.Contains("No uploads", result);

@@ -42,7 +42,7 @@ public class DefinitionImportRowsTests : IDisposable
         DefinitionImport.Parse(Encoding.UTF8.GetBytes(csv), "in.csv").Rows;
 
     [Fact]
-    public async Task BadRowsReportedByLine()
+    public async Task InvalidRowsAreReportedByLine()
     {
         var table = Seed(new FieldDefinition { Name = "email", DataType = "email", IsRequired = true });
         var (prepared, errors) = await DefinitionImport.PrepareRowsAsync(
@@ -54,7 +54,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task DuplicateInFileFailsUnique()
+    public async Task DuplicateInFileViolatesUnique()
     {
         var table = Seed(new FieldDefinition { Name = "code", DataType = "text", IsUnique = true });
         var (prepared, errors) = await DefinitionImport.PrepareRowsAsync(
@@ -65,7 +65,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task StoredValueFailsUnique()
+    public async Task StoredValueViolatesUnique()
     {
         var table = Seed(new FieldDefinition { Name = "code", DataType = "text", IsUnique = true });
         _db.Records.Add(new Record { TableId = table.Id, Id = Ids.NewShortId(12), JsonData = """{"code":"A1"}""" });
@@ -90,7 +90,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task SystemIdColumnIgnored()
+    public async Task SystemIdColumnIsIgnored()
     {
         var table = Seed(
             new FieldDefinition { Name = "ref", DataType = "systemid" },
@@ -148,7 +148,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task TextCellStoredAsFieldType()
+    public async Task TextCellIsStoredAsFieldType()
     {
         var table = Seed(
             new FieldDefinition { Name = "qty", DataType = "number" },
@@ -166,7 +166,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task UnconvertibleValueRefused()
+    public async Task UnconvertibleValueIsRefused()
     {
         var table = Seed(new FieldDefinition { Name = "paid", DataType = "boolean" });
         var (prepared, errors) = await DefinitionImport.PrepareRowsAsync(
@@ -193,7 +193,7 @@ public class DefinitionImportRowsTests : IDisposable
     [InlineData("1234,56")]
     [InlineData("1.234,56")]
     [InlineData("1,234.56")]
-    public void UnknownSeparatorRefused(string text)
+    public void UnknownSeparatorIsRefused(string text)
     {
         var coerced = RecordEngine.CoerceText("number", text);
         Assert.Equal(JsonValueKind.String, coerced!.GetValueKind());
@@ -204,7 +204,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task EuropeanDecimalFailsRow()
+    public async Task EuropeanDecimalIsRejected()
     {
         var table = Seed(new FieldDefinition { Name = "qty", DataType = "number" });
         var (prepared, errors) = await DefinitionImport.PrepareRowsAsync(
@@ -215,7 +215,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public async Task InferredSchemaAcceptsFile()
+    public async Task InferredSchemaAcceptsSourceFile()
     {
         var json = """
         [{"id":1,"title":"Job","isRemote":false,"salary":130000,"status":"Open"},
@@ -326,7 +326,7 @@ public class DefinitionImportRowsTests : IDisposable
     }
 
     [Fact]
-    public void BooleanNeverRequired()
+    public void BooleanIsNeverRequired()
     {
         var fromJson = DefinitionImport.InferFields(
             DefinitionImport.Parse(Encoding.UTF8.GetBytes("""[{"a":false},{"a":true}]"""), "x.json").Rows);

@@ -19,7 +19,20 @@ Other statements and multiple statements are refused; a trailing `;` is allowed.
 
 Results are capped at 200 rows (`SqlEngine.MaxRows`); the response reports truncation.
 
-Field values are stored in `JsonData` and read with SQLite's JSON1 functions:
+Each table is also a view under its own name, with the system columns `_id`, `_created_at` and `_updated_at` followed by its fields. Reference fields join on `_id`:
+
+```sql
+SELECT c.Country, COUNT(DISTINCT o._id) AS orders
+FROM Orders o
+JOIN Customers c ON c._id = o.Customer
+GROUP BY c.Country;
+```
+
+::: warning
+The system columns were named `id`, `created_at` and `updated_at`. Saved and scheduled queries that use the old names must be updated.
+:::
+
+In `_records`, field values are stored in `JsonData` and read with SQLite's JSON1 functions:
 
 ```sql
 SELECT json_extract(JsonData, '$.OrderNo')  AS order_no,

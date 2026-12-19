@@ -156,7 +156,7 @@ public class ClonesTests : IDisposable
     }
 
     [Fact]
-    public async Task MirrorRefusesALargeDelete()
+    public async Task MirrorRejectsLargeDelete()
     {
         var clone = await SetupAsync(CloneModes.Mirror);
         await RunAsync(clone, Serve(Rows(Enumerable.Range(0, 100))));
@@ -171,7 +171,7 @@ public class ClonesTests : IDisposable
     }
 
     [Fact]
-    public async Task MirrorAllowsALargeDeleteWhenAsked()
+    public async Task MirrorAllowsLargeDeleteWhenEnabled()
     {
         var clone = await SetupAsync(CloneModes.Mirror, allowLargeDeletes: true);
         await RunAsync(clone, Serve(Rows(Enumerable.Range(0, 100))));
@@ -212,7 +212,7 @@ public class ClonesTests : IDisposable
     }
 
     [Fact]
-    public async Task OneRunAtATime()
+    public async Task SecondRunIsRefusedDuringActiveRun()
     {
         var clone = await SetupAsync(CloneModes.Upsert);
         Assert.NotNull(await Clones.QueueAsync(_db, clone, DateTime.UtcNow, TestContext.Current.CancellationToken));
@@ -245,7 +245,7 @@ public class ClonesTests : IDisposable
     [InlineData("upsert", "", "key field")]
     [InlineData("mirror", "nope", "key field")]
     [InlineData("sideways", "sku", "Mode")]
-    public async Task RulesRefuseBadConfig(string mode, string key, string expected)
+    public async Task CloneValidationRejectsInvalidConfig(string mode, string key, string expected)
     {
         await SetupAsync(CloneModes.Upsert);
         var clone = new Clone { Id = "x", Name = "bad", ConnectionId = _remote.Id, TableId = _table.Id, Mode = mode, KeyField = key };
@@ -254,7 +254,7 @@ public class ClonesTests : IDisposable
     }
 
     [Fact]
-    public async Task RulesRefuseBadScheduleAndProxy()
+    public async Task CloneValidationRejectsInvalidScheduleAndProxy()
     {
         await SetupAsync(CloneModes.Upsert);
         var proxy = new TableDefinition { Id = Ids.NewShortId(12), Name = "Remote", IsProxy = true, CreatedAt = DateTime.UtcNow };

@@ -16,21 +16,21 @@ public class FieldTypeTableTests
     }
 
     [Fact]
-    public void TypesHavePickerGroup()
+    public void FieldTypesHavePickerGroup()
     {
         foreach (var type in FieldTypes.All)
             Assert.Contains(type.Group, FieldGroups.Order);
     }
 
     [Fact]
-    public void ComputedNotNestable()
+    public void ComputedTypeIsNotNestable()
     {
         foreach (var type in FieldTypes.All.Where(t => t.Computed || t.Secret))
             Assert.False(type.Nestable, $"{type.Name} is computed or secret but marked nestable.");
     }
 
     [Fact]
-    public void ComputedRefusesRequired()
+    public void ComputedTypeRejectsRequired()
     {
         foreach (var t in FieldTypes.All.Where(t => t.Computed))
         {

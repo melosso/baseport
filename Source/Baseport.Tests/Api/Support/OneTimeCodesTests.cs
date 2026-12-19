@@ -32,7 +32,7 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void WrongCodeKeepsRealCode()
+    public void WrongCodeDoesNotConsumeValidCode()
     {
         var code = Fresh("admin");
         Assert.False(OneTimeCodes.Consume("admin", "0123456789"));
@@ -40,13 +40,13 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void NoCodeNothingToConsume()
+    public void ConsumeReturnsFalseWithoutCode()
     {
         Assert.False(OneTimeCodes.Consume("nobody", "AAAAAAAAAA"));
     }
 
     [Fact]
-    public void MutatedCodeRejected()
+    public void MutatedCodeIsRejected()
     {
         var code = Fresh("admin");
 
@@ -57,7 +57,7 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void LiveCodeBlocksNew()
+    public void ActiveCodeBlocksNewCode()
     {
         var (_, retryAfter) = OneTimeCodes.Issue("admin");
         Assert.Equal(TimeSpan.Zero, retryAfter);
@@ -75,7 +75,7 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void LiveCodeNotReplaced()
+    public void ActiveCodeIsNotReplaced()
     {
 
         var now = DateTime.UtcNow;
@@ -90,7 +90,7 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void ExpiredCodeReplaceable()
+    public void ExpiredCodeIsReplaceable()
     {
         var now = DateTime.UtcNow;
         var (_, _) = OneTimeCodes.IssueAt("admin", now);
@@ -100,7 +100,7 @@ public class OneTimeCodesTests
     }
 
     [Fact]
-    public void PruneKeepsLiveCodes()
+    public void PruneKeepsActiveCodes()
     {
         var now = DateTime.UtcNow;
         OneTimeCodes.IssueAt("spent", now);

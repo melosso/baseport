@@ -61,14 +61,14 @@ public class ListFilterTests : IDisposable
         QueryEngine.ListAsync(_db, _table, Array.Empty<FieldDefinition>(), null, true, search, 1, 50, filters);
 
     [Fact]
-    public async Task EqualityFilter()
+    public async Task EqualityFilterReturnsMatchingRows()
     {
         var page = await List(null, Filters("""[{"field":"Status","op":"eq","value":"open"}]"""));
         Assert.Equal(2, page.Total);
     }
 
     [Fact]
-    public async Task NotEqualFilter()
+    public async Task NotEqualFilterExcludesMatchingRows()
     {
         var page = await List(null, Filters("""[{"field":"Status","op":"ne","value":"open"}]"""));
         Assert.Equal(2, page.Total);
@@ -83,7 +83,7 @@ public class ListFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task ContainsFilter()
+    public async Task ContainsFilterMatchesSubstring()
     {
         var page = await List(null, Filters("""[{"field":"OrderNo","op":"contains","value":"A-"}]"""));
         Assert.Equal(4, page.Total);
@@ -97,7 +97,7 @@ public class ListFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task SearchWithoutFilters()
+    public async Task SearchWorksWithoutFilters()
     {
         var page = await List("closed", Array.Empty<QueryEngine.Filter>());
         Assert.Equal(1, page.Total);
@@ -109,7 +109,7 @@ public class ListFilterTests : IDisposable
     [InlineData("Total", "gt", "100", 1)]
     [InlineData("Total", "lt", "35", 2)]
     [InlineData("OrderNo", "contains", "A-", 4)]
-    public void ProxyListFilters(string field, string op, string value, int expected)
+    public void ProxyListAppliesFilters(string field, string op, string value, int expected)
     {
 
         var records = new[]
@@ -128,7 +128,7 @@ public class ListFilterTests : IDisposable
     }
 
     [Fact]
-    public void DeletedFieldFilterDropped()
+    public void FilterOnDeletedFieldIsIgnored()
     {
         var parsed = Filters("""[{"field":"Ghost","op":"eq","value":"x"},{"field":"Status","op":"eq","value":"open"}]""");
         Assert.Single(parsed);
@@ -136,7 +136,7 @@ public class ListFilterTests : IDisposable
     }
 
     [Fact]
-    public void UnknownOperatorIsEquality()
+    public void UnknownOperatorIsTreatedAsEquality()
     {
         var parsed = Filters("""[{"field":"Status","op":"; DROP TABLE","value":"open"}]""");
         Assert.Equal("eq", parsed[0].Operator);

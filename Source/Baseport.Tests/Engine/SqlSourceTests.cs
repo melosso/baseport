@@ -71,7 +71,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task TablesComeFromCatalog()
+    public async Task TablesAreReadFromCatalog()
     {
         var c = await ConnectionAsync();
 
@@ -92,7 +92,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownTableRefused()
+    public async Task UnknownTableIsRefused()
     {
         var c = await ConnectionAsync();
 
@@ -102,7 +102,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task UnmappedColumnNeedsChoice()
+    public async Task UnmappedColumnRequiresChoice()
     {
         var c = await ConnectionAsync();
 
@@ -139,7 +139,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task RowCeilingStops()
+    public async Task ReadStopsAtRowCeiling()
     {
         var c = await ConnectionAsync();
 
@@ -152,7 +152,7 @@ public sealed class SqlSourceTests : IDisposable
     [Theory]
     [InlineData("lines")]
     [InlineData("notes")]
-    public async Task TableNeedsSingleKey(string table)
+    public async Task TableRequiresSingleColumnKey(string table)
     {
         var c = await ConnectionAsync();
 
@@ -162,7 +162,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task MirrorRunFollowsSource()
+    public async Task MirrorRunMatchesSource()
     {
         var c = await ConnectionAsync(rows: 50);
         var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Products", CreatedAt = DateTime.UtcNow };
@@ -214,11 +214,11 @@ public sealed class SqlSourceTests : IDisposable
     [InlineData(SqlSourceKind.SqlServer, @"Server=.\SQLEXPRESS;Database=erp", "localhost")]
     [InlineData(SqlSourceKind.Postgres, "Host=db1,db2:5433;Database=erp", "db1,db2")]
     [InlineData(SqlSourceKind.Postgres, "Host=/var/run/postgresql;Database=erp", "localhost")]
-    public void HostsAreExtracted(SqlSourceKind kind, string connectionString, string expected) =>
+    public void ConnectionStringHostsAreExtracted(SqlSourceKind kind, string connectionString, string expected) =>
         Assert.Equal(expected, string.Join(',', SqlSource.Hosts(kind, connectionString)));
 
     [Fact]
-    public void PrivateHostRefused()
+    public void PrivateHostIsRefused()
     {
         ProxyTarget.AllowPrivateHere.Value = false;
         Assert.NotNull(SqlSource.ConnectionStringProblem(SqlSourceKind.Postgres, "Host=10.1.2.3;Database=erp", "x.db"));
@@ -227,7 +227,7 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
-    public void SqliteSourceIsChecked()
+    public void SqliteSourceIsValidated()
     {
         File.WriteAllText(Source, "");
         Assert.NotNull(SqlSource.ConnectionStringProblem(SqlSourceKind.Sqlite, "Data Source=relative.db", "own.db"));
@@ -247,7 +247,7 @@ public sealed class SqlSourceTests : IDisposable
     [InlineData(SqlSourceKind.Postgres, "integer[]", null)]
     [InlineData(SqlSourceKind.Sqlite, "VARCHAR(20)", "text")]
     [InlineData(SqlSourceKind.Sqlite, "BIGINT", "number")]
-    public void TypesMap(SqlSourceKind kind, string sourceType, string? fieldType) =>
+    public void SourceTypesMapToFieldTypes(SqlSourceKind kind, string sourceType, string? fieldType) =>
         Assert.Equal(fieldType, SqlSource.FieldType(kind, sourceType));
 
     [Fact]

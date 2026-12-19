@@ -9,7 +9,7 @@ Data Model:
   - Orders:      Sales orders scoped by Customer.
   - OrderLines:  Line items linking Orders and Products.
   - Shipments:   Goods-out fulfilled against an Order and source Location.
-  - Portway:     Optional proxy table over the Portway demo API.
+  - Invoices:    One per shipped order, scoped so each customer sees only their own.
 
 Execution Strategy:
   - Schema & DDL: 
@@ -42,8 +42,6 @@ BASE = os.environ.get("BASE_URL", "http://localhost:5000").rstrip("/")
 USER = os.environ.get("ADMIN_USER") or os.environ.get("ADMIN_USERNAME", "")
 PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 NEW_PASSWORD = os.environ.get("ADMIN_NEW_PASSWORD", "baseport-dev-password")
-SPEC = os.environ.get("PORTWAY_SPEC", "")
-TOKEN = os.environ.get("PORTWAY_TOKEN", "")
 
 DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "Source", "Baseport", "baseport.db")
@@ -83,6 +81,11 @@ the name, the address and the role alone.
 
 Read and create accounts, and patch the ones that exist. Accounts are never
 deleted through the API, `DELETE` is switched off for this endpoint.
+"""
+
+INVOICES_DOC = """One invoice per shipped order, read only.
+
+Scoped by `Customer`: an account sees only the invoices of the customer it belongs to.
 """
 
 ORDERS_DOC = """Order headers taken through the portal.
@@ -457,6 +460,15 @@ def main():
     shipments, fresh_s = table("Shipments", "Packing slips against an order", shipment_fields(orders, locations))
     publish(shipments, "shipments", "Shipments", "Warehousing", SHIPMENTS_DOC)
 
+    # has no forms: a table scoped per customer refuses public ones
+    invoices, fresh_i = table("Invoices", "One invoice per shipped order, visible to its own customer",
+                              invoice_fields(customers, orders))
+    publish(invoices, "invoices", "Invoices", "Sales", INVOICES_DOC, methods=("GET",))
+    call("PATCH", f"/api/_admin/tables/{invoices}", {"scopeField": "Customer"})
+
+    # published forms lock the actions on their table, so actions come first
+    seed_actions(orders)
+
     if fresh_loc:
         location_forms(locations)
     if fresh_p:
@@ -471,30 +483,26 @@ def main():
     if fresh_s:
         shipment_forms(shipments)
 
-    if fresh_loc and fresh_p and fresh_c and fresh_sl and fresh_o and fresh_l and fresh_s:
-        fill(args.db, counts, locations, products, customers, stock_levels, orders, lines, shipments)
+    if fresh_loc and fresh_p and fresh_c and fresh_sl and fresh_o and fresh_l and fresh_s and fresh_i:
+        fill(args.db, counts, locations, products, customers, stock_levels, orders, lines, shipments, invoices)
     else:
         print("  Records: skipped, some tables already existed")
 
     seed_queries()
-    seed_actions(orders)
-    seed_scope(args.db, orders)
-    seed_portway()
+    seed_scope(args.db, invoices)
 
 
-def seed_scope(db_path, orders):
-    """Scopes /api/v1/sales-orders by Customer and pairs it with a consumer account for one customer."""
-    call("PATCH", f"/api/_admin/tables/{orders}", {"scopeField": "Customer"})
-
+def seed_scope(db_path, invoices):
+    """Pairs the scoped /api/v1/invoices with a consumer account for one customer."""
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         row = conn.execute(
-            "SELECT json_extract(o.JsonData, '$.Customer') AS c, count(*) FROM _records o "
-            "WHERE o.TableId = ? AND c IS NOT NULL GROUP BY c ORDER BY count(*) DESC, c LIMIT 1", (orders,)).fetchone()
+            "SELECT json_extract(i.JsonData, '$.Customer') AS c, count(*) FROM _records i "
+            "WHERE i.TableId = ? AND c IS NOT NULL GROUP BY c ORDER BY count(*) DESC, c LIMIT 1", (invoices,)).fetchone()
         if row is None:
-            print("  Scope: no orders to scope, skipped")
+            print("  Scope: no invoices to scope, skipped")
             return
-        customer_id, order_count = row
+        customer_id, invoice_count = row
         found = conn.execute("SELECT JsonData FROM _records WHERE Id = ?", (customer_id,)).fetchone()
         customer = json.loads(found[0]) if found else {}
     finally:
@@ -508,9 +516,9 @@ def seed_scope(db_path, orders):
     expires = date(date.today().year + 1, 12, 31).isoformat()
     token = call("POST", f"/api/_admin/accounts/{account['id']}/token", {"expiresAt": expires})[0]["apiToken"]
 
-    print(f"  Scope: sales-orders scoped by Customer; {DEMO_ACCOUNT} sees the {order_count} orders of "
+    print(f"  Scope: invoices scoped by Customer; {DEMO_ACCOUNT} sees the {invoice_count} invoices of "
           f"{customer.get('Name', customer_id)} ({customer.get('Email', 'no e-mail')})")
-    print(f"    curl -H 'Authorization: Bearer {token}' {BASE}/api/v1/sales-orders/records")
+    print(f"    curl -H 'Authorization: Bearer {token}' {BASE}/api/v1/invoices/records")
 
 
 def product_fields():
@@ -662,6 +670,19 @@ def shipment_fields(orders, locations):
     ]
 
 
+def invoice_fields(customers, orders):
+    return [
+        {"name": "InvoiceNo", "label": "Invoice number", "dataType": "text", "isRequired": True,
+         "isUnique": True, "isIdentifier": True},
+        {"name": "Customer", "dataType": "reference", "isRequired": True,
+         "optionsJson": json.dumps({"tableId": customers})},
+        {"name": "Order", "dataType": "reference", "isRequired": True,
+         "optionsJson": json.dumps({"tableId": orders})},
+        {"name": "InvoiceDate", "label": "Invoice date", "dataType": "date"},
+        {"name": "Total", "dataType": "currency", "min": 0},
+    ]
+
+
 def product_forms(products):
     # Slug derives server-side; Attributes/Tags are PIM data filled via the admin grid or import, not typed here
     form(products, kind="form", actions=["submit"], title="Products - Create new",
@@ -793,7 +814,7 @@ def shipment_forms(shipments):
                      "sortField": "ShipDate", "sortDir": "desc", "pageSize": 25})
 
 
-def fill(db_path, counts, locations, products, customers, stock_levels, orders, lines, shipments):
+def fill(db_path, counts, locations, products, customers, stock_levels, orders, lines, shipments, invoices):
     random.seed(SEED)  # short_id draws from the same stream, ids are stable too
     started = time.perf_counter()
     print(f"  Records: generating {sum(counts.values()):,} rows", flush=True)
@@ -924,6 +945,10 @@ def fill(db_path, counts, locations, products, customers, stock_levels, orders, 
         }, stamp(day), record_id=order_id)
         if status in ("shipped", "closed"):
             shippable_orders.append((order_id, order_no, day))
+            bulk.add(invoices, {
+                "InvoiceNo": f"INV-{100000 + i}", "Customer": account, "Order": order_id,
+                "InvoiceDate": str(date.fromordinal(day)), "Total": round(net + vat, 2),
+            }, stamp(day))
             # decremented once per order, not per packing slip: two packages still ship the lines' quantities once
             for product, quantity in order_lines:
                 bin_code = home[product]
@@ -948,7 +973,7 @@ def fill(db_path, counts, locations, products, customers, stock_levels, orders, 
     print(f"  Records: {counts['products']} products, {len(LOCATIONS)} locations, "
           f"{counts['customers']} customers, "
           f"{counts['orders']} orders, {counts['lines']} order lines, "
-          f"{counts['shipments']} shipments, {len(stock)} stock levels "
+          f"{counts['shipments']} shipments, {len(shippable_orders)} invoices, {len(stock)} stock levels "
           f"in {time.perf_counter() - started:.1f}s")
 
 
@@ -956,10 +981,13 @@ def seed_queries():
     """Two worked examples for the SQL console: the same answer against the raw
     record store and against the projected table views, the pair shows what
     the views save."""
-    existing = {q["name"] for q in call("GET", "/api/_admin/queries")[0]}
-    if "Revenue by country" in existing:
-        print("  Queries: already present, skipping")
-        return
+    existing = {q["name"]: q["id"] for q in call("GET", "/api/_admin/queries")[0]}
+
+    def save(name, text):
+        if name in existing:
+            call("PATCH", f"/api/_admin/queries/{existing[name]}", {"sql": text})
+        else:
+            call("POST", "/api/_admin/queries", {"name": name, "sql": text})
 
     sql = """SELECT
     c.JsonData->>'$.Country' As Country,
@@ -971,18 +999,18 @@ INNER JOIN _records c ON c.Id = o.JsonData->>'$.Customer'
 GROUP BY Country
 ORDER BY Revenue DESC"""
 
-    call("POST", "/api/_admin/queries", {"name": "Revenue by country", "sql": sql})
+    save("Revenue by country", sql)
 
     projected = """SELECT
     c.Country,
-    COUNT(DISTINCT o.id) As Orders,
+    COUNT(DISTINCT o._id) As Orders,
     ROUND(SUM(o.Total), 2) As Revenue
 FROM Orders o
-INNER JOIN Customers c ON c.id = o.Customer
+INNER JOIN Customers c ON c._id = o.Customer
 GROUP BY c.Country
 ORDER BY Revenue DESC"""
 
-    call("POST", "/api/_admin/queries", {"name": "Revenue by country (virtual)", "sql": projected})
+    save("Revenue by country (virtual)", projected)
     print("  Queries: 2 saved queries")
 
 
@@ -1012,40 +1040,6 @@ def seed_actions(orders):
         }]),
     })
     print("  Actions: 3 seeded (2 updateRecord, 1 httpRequest template, disabled)")
-
-
-def seed_portway():
-    if not (TOKEN and SPEC):
-        print("  Portway: skipped (set PORTWAY_TOKEN to seed the proxy table)")
-        return
-
-    if any(t["name"] == "Portway Catalogue" for t in call("GET", "/api/_admin/tables")[0]):
-        print("  Portway: already present, skipping")
-        return
-
-    result = call("POST", "/api/_admin/proxy/create", {
-        "name": "Portway Catalogue", "specUrl": SPEC,
-        "path": "/api/{env}/Products/Products", "method": "POST",
-        "pathParams": {"env": "WMS"}, "token": TOKEN,
-    })[0]
-    proxied = result["table"]["id"]
-    call("PATCH", f"/api/_admin/tables/{proxied}", {
-        "description": "Live product catalogue, proxied to the Portway demo API. Nothing is stored here.",
-    })
-    source = "a live sample" if result["inferredFromSample"] else "the spec"
-    print(f"  Portway: {result['fieldCount']} fields inferred from {source}")
-
-    form(proxied, kind="list", title="Portway Catalogue - Browse",
-         description="Read live from the Portway demo API. Nothing is stored here.",
-         configJson={"columns": ["sku", "name"], "searchFields": ["name"], "pageSize": 25})
-    form(proxied, kind="form", actions=["lookup"], title="Portway Catalogue - Look up", isReadOnly=True,
-         description="Enter a SKU to see what Portway stores for it.",
-         configJson={"matchFields": ["sku"], "resultFields": ["sku", "name"],
-                     "notFoundText": "No product with that SKU."})
-    form(proxied, kind="form", actions=["submit"], title="Portway Catalogue - Add",
-         description="Validated here, then forwarded to Portway.",
-         layoutJson=layout(["sku", "name"]))
-    print("  Portway: 3 forms (proxy)")
 
 
 if __name__ == "__main__":

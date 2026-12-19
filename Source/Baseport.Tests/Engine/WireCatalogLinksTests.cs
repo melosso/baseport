@@ -54,11 +54,11 @@ public class WireCatalogLinksTests : IDisposable
             WireDialect.Postgres);
 
         Assert.Null(result.Error);
-        Assert.Equal(new[] { "Orders", "Customer", "Customers", "id" }, Assert.Single(result.Rows));
+        Assert.Equal(new[] { "Orders", "Customer", "Customers", "_id" }, Assert.Single(result.Rows));
     }
 
     [Fact]
-    public async Task PostgresPrimaryKeyOnId()
+    public async Task PostgresReportsPrimaryKeyOnId()
     {
         var result = await Query(
             "SELECT table_name FROM information_schema.table_constraints " +

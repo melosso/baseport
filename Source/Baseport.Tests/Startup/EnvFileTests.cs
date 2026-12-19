@@ -15,7 +15,7 @@ public class EnvFileTests : IDisposable
     private void Write(string text) => File.WriteAllText(EnvFile.Path(_directory), text);
 
     [Fact]
-    public void ParsesNamesAliasesAndQuotes()
+    public void EnvFileParsesNamesAliasesAndQuotes()
     {
         var parsed = EnvFile.Parse("""
             # comment
@@ -42,7 +42,7 @@ public class EnvFileTests : IDisposable
     [InlineData("=value", "not NAME=value")]
     [InlineData("SOMETHING=1", "unknown name SOMETHING")]
     [InlineData("Baseport__AdminAdress=x", "unknown setting Baseport:AdminAdress")]
-    public void ReportsBadLines(string line, string problem)
+    public void EnvFileReportsInvalidLines(string line, string problem)
     {
         var parsed = EnvFile.Parse(line);
 
@@ -50,7 +50,7 @@ public class EnvFileTests : IDisposable
     }
 
     [Fact]
-    public void ReportsRepeatedNamesAndLastWins()
+    public void EnvFileReportsRepeatedNamesAndUsesLast()
     {
         var parsed = EnvFile.Parse("BASEPORT_ADMIN_ADDRESS=a:1\nBaseport__AdminAddress=b:2\n");
 
@@ -72,7 +72,7 @@ public class EnvFileTests : IDisposable
     }
 
     [Fact]
-    public void SitsBetweenJsonAndTheEnvironment()
+    public void EnvFileOverridesJsonAndYieldsToEnvironment()
     {
         File.WriteAllText(Path.Combine(_directory, "appsettings.json"), """{"Baseport":{"AdminAddress":"json:1","AllowRemoteProviders":"false"}}""");
         Write("BASEPORT_ADMIN_ADDRESS=env-file:2\nBASEPORT_ALLOW_REMOTE_PROVIDERS=true\n");
@@ -88,7 +88,7 @@ public class EnvFileTests : IDisposable
     }
 
     [Fact]
-    public void InsertsBeforeEnvironment()
+    public void EnvFileSourceIsInsertedBeforeEnvironment()
     {
         var sources = new List<IConfigurationSource>
         {
@@ -109,7 +109,7 @@ public class EnvFileTests : IDisposable
     [InlineData("/opt/baseport/Baseport", "/var/tmp/.net/x/", "/opt/baseport")]
     [InlineData("/usr/share/dotnet/dotnet", "/src/bin/Debug/", "/src/bin/Debug/")]
     [InlineData(null, "/src/bin/Debug/", "/src/bin/Debug/")]
-    public void EnvFileSitsBesideTheExecutable(string? processPath, string baseDirectory, string expected)
+    public void EnvFileIsReadFromExecutableDirectory(string? processPath, string baseDirectory, string expected)
     {
         Assert.Equal(expected, EnvFile.InstallDirectory(processPath, baseDirectory));
     }
@@ -163,7 +163,7 @@ public class EnvFileTests : IDisposable
     }
 
     [Fact]
-    public void NoCollisionNoProblem()
+    public void DistinctNamesReportNoProblem()
     {
         var layers = new List<ConfigCli.Layer>
         {

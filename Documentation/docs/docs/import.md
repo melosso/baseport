@@ -29,7 +29,7 @@ A file with a UTF-8 or UTF-16 byte order mark is decoded in that encoding. A fil
 
 ## New table from a file
 
-Field names are derived from the column headers (non-alphanumeric characters become `_`). The table name defaults to the file name. Field types are inferred from the first 200 rows:
+Field names are derived from the column headers (non-alphanumeric characters become `_`, and leading underscores are removed because that prefix is [reserved](/docs/tables-and-fields#field-names)). An `id` column is imported as a field named `id`; each record also gets its own record id. The table name defaults to the file name. Field types are inferred from the first 200 rows:
 
 | Column values                                                          | Field type                                            |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |

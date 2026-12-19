@@ -44,9 +44,15 @@ The token must be enabled and unexpired, as for the REST API. Its validity is re
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | One view per table | Tables with **API enabled** and `GET` allowed on both the table and the token's methods                                        |
 | View name          | The table name; tables whose name is not a plain identifier, starts with `_` or `sqlite_` are omitted                          |
-| Columns            | `id`, `created_at`, `updated_at`, then each field with a plain-identifier name. `password` and other secret fields are omitted |
+| Columns            | `_id`, `_created_at`, `_updated_at`, then each field with a plain-identifier name. `password` and other secret fields are omitted |
 | Rows               | Filtered by the table's read rule for the calling account                                                                      |
 | Catalog            | Postgres: `pg_catalog` and `information_schema`. TDS: `sys` and `INFORMATION_SCHEMA`                                           |
+
+The leading underscore marks system columns, so a field named `id` keeps its own column next to the record id in `_id`. Reference fields join on `_id`.
+
+::: warning
+These columns were named `id`, `created_at` and `updated_at`. Update saved queries, scheduled queries and BI connections that use the old names. In a table with its own `id` field, `id` now returns that field's value, not the record id. SQLite can read an unknown double-quoted name such as `"id"` as text instead of reporting an error.
+:::
 
 The underlying `_records`, `_users` and other internal tables are not readable.
 

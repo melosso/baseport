@@ -79,7 +79,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task LookupEmptyTermFindsNothing()
+    public async Task LookupReturnsNothingForEmptyTerm()
     {
         var match = _fields.Where(f => f.Name == "OrderNo").ToList();
         Assert.Null(await QueryEngine.LookupAsync(_db, _table, match, "   ", ct: TestContext.Current.CancellationToken));
@@ -94,7 +94,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ListPages()
+    public async Task ListReturnsRequestedPage()
     {
         var page = await QueryEngine.ListAsync(_db, _table, Array.Empty<FieldDefinition>(), null, true, null, 2, 10, ct: TestContext.Current.CancellationToken);
 
@@ -124,7 +124,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ListSorts()
+    public async Task ListSortsByField()
     {
         var total = _fields.First(f => f.Name == "Total");
 
@@ -193,7 +193,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task CursorSeesEachOnce()
+    public async Task CursorReturnsEachRecordOnce()
     {
         var all = await _db.Records.Where(r => r.TableId == _table.Id).Select(r => r.Id).ToListAsync(TestContext.Current.CancellationToken);
         var seen = await WalkAsync(7);
@@ -203,7 +203,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task CursorStableOnSharedTimestamp()
+    public async Task CursorIsStableForSharedTimestamp()
     {
         var stamped = DateTime.UtcNow;
         foreach (var record in await _db.Records.Where(r => r.TableId == _table.Id).ToListAsync(TestContext.Current.CancellationToken))
@@ -218,7 +218,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task CursorNoRepeatAfterInsert()
+    public async Task CursorDoesNotRepeatRecordAfterInsert()
     {
         var first = await QueryEngine.ListAsync(_db, _table, Array.Empty<FieldDefinition>(), null, true, null, 1, 5, ct: TestContext.Current.CancellationToken);
         Assert.NotNull(first.NextCursor);
@@ -239,7 +239,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public void ForgedCursorRefused()
+    public void ForgedCursorIsRefused()
     {
         var cursor = new QueryEngine.Cursor(new DateTime(2026, 8, 22, 10, 30, 0, DateTimeKind.Utc), "abc123");
         var back = QueryEngine.Cursor.Decode(cursor.Encode());
@@ -261,7 +261,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task EqFilterNarrows()
+    public async Task EqFilterReturnsMatchingRows()
     {
         var customer = _fields.First(f => f.Name == "Customer");
         var filters = new[] { new QueryEngine.Filter(customer, "eq", "Customer 7") };
@@ -273,7 +273,7 @@ public class QueryEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task EqFilterCanBeEmpty()
+    public async Task EqFilterReturnsEmptyWithoutMatch()
     {
         var customer = _fields.First(f => f.Name == "Customer");
         var filters = new[] { new QueryEngine.Filter(customer, "eq", "No Such Customer") };

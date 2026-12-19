@@ -68,7 +68,7 @@ public class ConnectionsTests : IDisposable
     [InlineData("bearer")]
     [InlineData("basic")]
     [InlineData("header")]
-    public async Task AuthNeedsAnExistingSecret(string kind)
+    public async Task AuthRequiresExistingSecret(string kind)
     {
         var c = Conn(c => { c.AuthKind = kind; c.AuthHeaderName = "X-Api-Key"; c.BasicUsername = "svc"; c.AuthSecretId = "missing"; });
 
@@ -97,7 +97,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task HeaderNeedsExactlyOneSource()
+    public async Task HeaderRequiresExactlyOneSource()
     {
         var id = await SecretAsync("tenant", "t1");
 
@@ -113,7 +113,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task NoneClearsCredentialFields()
+    public async Task AuthKindNoneClearsCredentialFields()
     {
         var c = Conn(c => { c.AuthKind = "none"; c.AuthSecretId = "x"; c.BasicUsername = "u"; c.AuthHeaderName = "X-K"; });
 
@@ -124,7 +124,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task BearerRequest()
+    public async Task BearerRequestHasAuthorizationHeader()
     {
         var id = await SecretAsync("tok", "bearer-plain");
         var c = Conn(c => { c.AuthKind = "bearer"; c.AuthSecretId = id; });
@@ -137,7 +137,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task BasicRequest()
+    public async Task BasicRequestHasEncodedCredentials()
     {
         var id = await SecretAsync("pw", "p@ss");
         var c = Conn(c => { c.AuthKind = "basic"; c.BasicUsername = "svc"; c.AuthSecretId = id; });
@@ -148,7 +148,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task HeaderAuthAndSecretHeaders()
+    public async Task HeaderAuthSendsKeyAndSecretHeaders()
     {
         var key = await SecretAsync("key", "k-123");
         var tenant = await SecretAsync("tenant", "t-9");
@@ -172,7 +172,7 @@ public class ConnectionsTests : IDisposable
     [InlineData("https://evil.example/steal")]
     [InlineData("http://93.184.216.34/api")]
     [InlineData("https://93.184.216.34:8443/api")]
-    public async Task CredentialsNeverLeaveTheOrigin(string url)
+    public async Task CredentialsAreSentOnlyToConnectionOrigin(string url)
     {
         var id = await SecretAsync("tok", "bearer-plain");
         var c = Conn(c => { c.AuthKind = "bearer"; c.AuthSecretId = id; });
@@ -181,7 +181,7 @@ public class ConnectionsTests : IDisposable
     }
 
     [Fact]
-    public async Task DtoCarriesSecretIdsNotValues()
+    public async Task DtoContainsSecretIdsWithoutValues()
     {
         var id = await SecretAsync("tok", "bearer-plain");
         var c = Conn(c => { c.AuthKind = "bearer"; c.AuthSecretId = id; c.HeadersJson = Headers(new Connections.HeaderSpec("X-T", SecretId: id)); });

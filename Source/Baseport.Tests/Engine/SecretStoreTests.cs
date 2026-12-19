@@ -43,7 +43,7 @@ public class SecretStoreTests : IDisposable
     [InlineData("token_name", false)]
     [InlineData("x", false)]
     [InlineData("", false)]
-    public void NameRules(string name, bool valid)
+    public void SecretNameIsValidated(string name, bool valid)
     {
         Assert.Equal(valid, SecretStore.NameProblems(name).Count == 0);
     }
@@ -52,14 +52,14 @@ public class SecretStoreTests : IDisposable
     [InlineData(null, false)]
     [InlineData("", false)]
     [InlineData("v", true)]
-    public void ValueRules(string? value, bool valid)
+    public void SecretValueIsValidated(string? value, bool valid)
     {
         Assert.Equal(valid, SecretStore.ValueProblem(value) is null);
         Assert.NotNull(SecretStore.ValueProblem(new string('x', SecretStore.MaxValueLength + 1)));
     }
 
     [Fact]
-    public async Task StoredOnlyEncrypted()
+    public async Task SecretIsStoredEncrypted()
     {
         var secret = await AddAsync("crm-token", "hunter2-plain");
 
@@ -70,7 +70,7 @@ public class SecretStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task ResolveDecryptsAndStampsUse()
+    public async Task ResolveDecryptsSecretAndSetsLastUsed()
     {
         var secret = await AddAsync("crm-token", "hunter2-plain");
 
@@ -85,13 +85,13 @@ public class SecretStoreTests : IDisposable
     [InlineData(null)]
     [InlineData("")]
     [InlineData("missing")]
-    public async Task ResolveUnknownIsNull(string? id)
+    public async Task ResolveReturnsNullForUnknownSecret(string? id)
     {
         Assert.Null(await SecretStore.ResolveAsync(_db, id, TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public async Task DtoNeverCarriesTheValue()
+    public async Task DtoExcludesSecretValue()
     {
         var secret = await AddAsync("crm-token", "hunter2-plain");
 
@@ -103,7 +103,7 @@ public class SecretStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task ProxyTokenStoredEncrypted()
+    public async Task ProxyTokenIsStoredEncrypted()
     {
         var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Remote", IsProxy = true, ProxyTokenProtected = Secrets.Protect("bearer-plain") };
         _db.Tables.Add(table);

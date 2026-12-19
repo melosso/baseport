@@ -26,11 +26,11 @@ public sealed class UpgradeFixtureTests
     private sealed record Expected(Credentials Admin, ApiAccount ApiAccount, Dictionary<string, int> Counts, Dictionary<string, string> Records);
 
     [Fact]
-    public void AtLeastOneFixture() => Assert.NotEmpty(Releases());
+    public void UpgradeFixturesExist() => Assert.NotEmpty(Releases());
 
     [Theory]
     [MemberData(nameof(Releases))]
-    public async Task ReleaseUpgrades(string release)
+    public async Task ReleaseDatabaseUpgradesWithoutDataLoss(string release)
     {
         var ct = TestContext.Current.CancellationToken;
         var expected = JsonSerializer.Deserialize<Expected>(

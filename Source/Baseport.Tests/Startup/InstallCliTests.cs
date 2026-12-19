@@ -11,7 +11,7 @@ public class InstallCliTests
     [InlineData("ExecStart=/opt/baseport/Baseport --urls=http://[::]:5000\n", "http://localhost:5000")]
     [InlineData("ExecStart=/opt/baseport/Baseport --urls http://*:7000\n", "http://localhost:7000")]
     [InlineData("ExecStart=/opt/baseport/Baseport --urls http://10.0.0.5:9000\n", "http://10.0.0.5:9000")]
-    public void ServiceUrlFromUnit(string? unit, string expected) =>
+    public void ServiceUrlIsReadFromUnit(string? unit, string expected) =>
         Assert.Equal(expected, InstallCli.ServiceUrl(unit));
 
     [Fact]
@@ -28,7 +28,7 @@ public class InstallCliTests
     [InlineData(new[] { "logs", "50" }, 50)]
     [InlineData(new[] { "logs", "-5" }, null)]
     [InlineData(new[] { "logs", "ten" }, null)]
-    public void LogLineCount(string[] args, int? expected) =>
+    public void LogLineCountIsParsed(string[] args, int? expected) =>
         Assert.Equal(expected, InstallCli.LineCount(args));
 
     [Fact]

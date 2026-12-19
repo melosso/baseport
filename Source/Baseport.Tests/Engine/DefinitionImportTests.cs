@@ -81,7 +81,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void OverRowCapRefused()
+    public void FileOverRowLimitIsRefused()
     {
         var sb = new StringBuilder("a\n");
         for (var i = 0; i <= DefinitionImport.MaxRows; i++) sb.Append(i).Append('\n');
@@ -91,7 +91,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void ColumnTypedFromAllRows()
+    public void ColumnTypeIsInferredFromAllRows()
     {
         var (rows, _) = Parse(
             "qty,flag,when,stamp,email,site,note\n" +
@@ -116,7 +116,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void BlankCellIgnoredForType()
+    public void BlankCellIsIgnoredForType()
     {
         var (rows, _) = Parse("qty,note\n1,a\n,b\n3,c\n", "gaps.csv");
         var props = DefinitionImport.InferFields(rows);
@@ -141,7 +141,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void SampledColumnNeverSelect()
+    public void SampledColumnIsNeverSelect()
     {
         var (rows, _) = Parse("status\nopen\nclosed\nopen\nclosed\nopen\nclosed\n", "tickets.csv");
         var prop = DefinitionImport.InferFields(rows, detectChoices: false).First(p => p.Name == "status");
@@ -196,7 +196,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void XmlDtdRefused()
+    public void XmlDtdIsRefused()
     {
         var bomb = "<?xml version='1.0'?><!DOCTYPE l [<!ENTITY a 'aa'><!ENTITY b '&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;'>]><l><i>&b;</i></l>";
         var (rows, error) = Parse(bomb, "bomb.xml");
@@ -205,14 +205,14 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void XmlEntityRefused()
+    public void XmlEntityIsRefused()
     {
         var xxe = "<?xml version='1.0'?><!DOCTYPE r [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><r><i>&x;</i></r>";
         Assert.NotNull(Parse(xxe, "xxe.xml").Error);
     }
 
     [Fact]
-    public void ReadStopsAtRowCap()
+    public void ReadStopsAtRowLimit()
     {
         var sb = new StringBuilder("a\n");
         for (var i = 0; i < DefinitionImport.MaxRows * 4; i++) sb.Append(i).Append('\n');
@@ -243,7 +243,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void OneHeaderPerField()
+    public void FieldIsMappedFromOneHeader()
     {
         var fields = new List<FieldDefinition> { new() { Name = "First_Name", Label = "First Name" } };
         var row = new JsonObject { ["First Name"] = "Ada", ["First_Name"] = "Grace" };
@@ -253,7 +253,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void WrapperYieldsToRecord()
+    public void XmlReadsRecordsInsideWrapper()
     {
         var xml = """
         <templates>
@@ -273,7 +273,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void SpreadRecordsAreOneSet()
+    public void XmlCombinesRecordsAcrossGroups()
     {
         var xml = """
         <root>
@@ -296,7 +296,7 @@ public class DefinitionImportTests
     }
 
     [Fact]
-    public void CdataAndNamespaces()
+    public void XmlReadsCdataAndNamespaces()
     {
         var xml = """
         <t:items xmlns:t="https://example.com/ns">

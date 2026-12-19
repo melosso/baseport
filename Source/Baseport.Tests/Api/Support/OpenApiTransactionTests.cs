@@ -24,7 +24,7 @@ public class OpenApiTransactionTests
     private static JsonNode? Execute(JsonObject doc) => doc["paths"]!["/api/transaction/v1/execute"]?["post"];
 
     [Fact]
-    public void AbsentWithoutAWritableTable()
+    public void TransactionPathIsAbsentWithoutWritableTable()
     {
         var doc = Doc(Table("reports", "GET"), Table("remote", "GET,POST", proxy: true));
 
@@ -36,7 +36,7 @@ public class OpenApiTransactionTests
     [InlineData("POST")]
     [InlineData("PATCH")]
     [InlineData("DELETE")]
-    public void PresentWithAnyWriteVerb(string verb)
+    public void TransactionPathIsPresentWithAnyWriteMethod(string verb)
     {
         Assert.NotNull(Execute(Doc(Table("notes", "GET," + verb))));
     }

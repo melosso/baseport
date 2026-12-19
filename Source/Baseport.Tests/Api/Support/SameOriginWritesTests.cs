@@ -32,7 +32,7 @@ public class SameOriginWritesTests
     [Theory]
     [InlineData("same-site")]
     [InlineData("cross-site")]
-    public async Task CrossOriginCookieWriteRefused(string fetchSite)
+    public async Task CrossOriginCookieWriteIsRefused(string fetchSite)
     {
         var (status, reached) = await SendAsync(HttpMethods.Post, fetchSite: fetchSite);
 
@@ -52,11 +52,11 @@ public class SameOriginWritesTests
     [Theory]
     [InlineData("same-origin")]
     [InlineData("none")]
-    public async Task SameOriginWriteAllowed(string fetchSite) =>
+    public async Task SameOriginWriteIsAllowed(string fetchSite) =>
         Assert.True((await SendAsync(HttpMethods.Post, fetchSite: fetchSite)).Reached);
 
     [Fact]
-    public async Task OriginMismatchRefused()
+    public async Task OriginMismatchIsRefused()
     {
         var (status, reached) = await SendAsync(HttpMethods.Patch, origin: "https://evil.example.com");
 
@@ -65,18 +65,18 @@ public class SameOriginWritesTests
     }
 
     [Fact]
-    public async Task MatchingOriginAllowed() =>
+    public async Task MatchingOriginIsAllowed() =>
         Assert.True((await SendAsync(HttpMethods.Post, origin: "https://baseport.example.com")).Reached);
 
     [Fact]
-    public async Task BearerNotChecked() =>
+    public async Task BearerWriteIsNotChecked() =>
         Assert.True((await SendAsync(HttpMethods.Post, cookie: null, fetchSite: "cross-site", origin: "https://app.example.org")).Reached);
 
     [Fact]
-    public async Task NoHeadersAllowed() =>
+    public async Task WriteWithoutOriginHeadersIsAllowed() =>
         Assert.True((await SendAsync(HttpMethods.Post)).Reached);
 
     [Fact]
-    public async Task CrossSiteReadNotChecked() =>
+    public async Task CrossSiteReadIsNotChecked() =>
         Assert.True((await SendAsync(HttpMethods.Get, fetchSite: "cross-site")).Reached);
 }

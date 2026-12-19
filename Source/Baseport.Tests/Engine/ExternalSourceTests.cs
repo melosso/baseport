@@ -127,7 +127,7 @@ public sealed class SqlServerSourceTests : ExternalSourceTests
     }
 
     [Fact]
-    public async Task ReadsAndMaps()
+    public async Task SourceReadsRowsAndMapsTypes()
     {
         UseLocalServer();
         await SeedAsync(snapshot: true);
@@ -145,7 +145,7 @@ public sealed class SqlServerSourceTests : ExternalSourceTests
     }
 
     [Fact]
-    public async Task MirrorRefusesWithoutSnapshot()
+    public async Task MirrorRequiresSnapshot()
     {
         UseLocalServer();
         await SeedAsync(snapshot: false);
@@ -171,7 +171,7 @@ public sealed class PostgresSourceTests : ExternalSourceTests
     protected override DbConnection Open(string connectionString) => new Npgsql.NpgsqlConnection(connectionString);
 
     [Fact]
-    public async Task ReadsAndMaps()
+    public async Task SourceReadsRowsAndMapsTypes()
     {
         UseLocalServer();
         await ExecAsync("""

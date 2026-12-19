@@ -20,14 +20,14 @@ public class FormValidationTests
         Form(FormKinds.Form, config, title, FormActions.Lookup);
 
     [Fact]
-    public void TitleRequired()
+    public void FormRequiresTitle()
     {
         var errors = FieldValidation.ValidateForm(Form(FormKinds.List, """{"columns":["Customer"]}""", title: " "), Fields);
         Assert.Contains(errors, e => e.Contains("title", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void LookupNeedsIdentifier()
+    public void LookupRequiresIdentifier()
     {
         var errors = FieldValidation.ValidateForm(Lookup("{}"), Fields);
         Assert.Contains(errors, e => e.Contains("identifier field"));
@@ -55,14 +55,14 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ListNeedsColumn()
+    public void ListRequiresColumn()
     {
         var errors = FieldValidation.ValidateForm(Form(FormKinds.List, "{}"), Fields);
         Assert.Contains(errors, e => e.Contains("at least one column"));
     }
 
     [Fact]
-    public void ListPageSizeRange()
+    public void ListPageSizeIsValidated()
     {
         var config = """{"columns":["Customer"],"pageSize":100000}""";
         var errors = FieldValidation.ValidateForm(Form(FormKinds.List, config), Fields);
@@ -85,7 +85,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void MalformedConfigReported()
+    public void MalformedConfigIsReported()
     {
         var errors = FieldValidation.ValidateForm(Form(FormKinds.List, "{not json"), Fields);
         Assert.Contains(errors, e => e.Contains("not valid JSON"));
@@ -99,7 +99,7 @@ public class FormValidationTests
 
     [InlineData("submit", FormKinds.Form)]
     [InlineData("LOOKUP", FormKinds.Form)]
-    public void KindNormalizes(string? input, string expected) =>
+    public void LegacyKindIsNormalized(string? input, string expected) =>
         Assert.Equal(expected, FormKinds.Normalize(input));
 
     [Theory]
@@ -112,11 +112,11 @@ public class FormValidationTests
     [InlineData("nonsense", new[] { "submit" })]
     [InlineData("", new[] { "submit" })]
     [InlineData(null, new[] { "submit" })]
-    public void ActionsParseOrdered(string? input, string[] expected) =>
+    public void ActionsKeepOrder(string? input, string[] expected) =>
         Assert.Equal(expected, FormActions.Parse(input));
 
     [Fact]
-    public void BothActionsAllowed()
+    public void BothActionsAreAllowed()
     {
 
         var config = @"{""matchFields"":[""OrderNo""],""resultFields"":[""Customer""]}";
@@ -127,7 +127,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void BothActionsValidated()
+    public void BothActionsAreValidated()
     {
 
         var form = Form(FormKinds.Form, "{}", actions: "submit,lookup");
@@ -156,7 +156,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ComputedNotLookupIdentifier()
+    public void ComputedFieldIsNotLookupIdentifier()
     {
         var field = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Total", DataType = "calculated", Expression = "1 + 1", IsIdentifier = true };
         var errors = FieldValidation.ValidateFieldDefinition(field, Array.Empty<string>(), new[] { "Total" }, _ => true);
@@ -164,7 +164,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void CatastrophicPatternRefused()
+    public void CatastrophicPatternIsRefused()
     {
 
         var field = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Code", DataType = "text", Pattern = "(a+)+$" };
@@ -176,7 +176,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void BadStoredPatternRefuses()
+    public void InvalidStoredPatternRejectsValue()
     {
         var field = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Code", DataType = "text", Pattern = "(?<" };
         var errors = FieldValidation.ValidateFieldValue(field, System.Text.Json.Nodes.JsonValue.Create("anything"), (_, _) => false);
@@ -197,7 +197,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void EmptyLayoutRefused()
+    public void EmptyLayoutIsRefused()
     {
 
         var empty = Form(FormKinds.Form, "{}", title: "Empty");
@@ -209,7 +209,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ShowIfValidated()
+    public void ShowIfIsValidated()
     {
         var form = Form(FormKinds.Form, "{}", title: "Conditional");
         form.LayoutJson = """
@@ -248,7 +248,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void RequiredFieldNeedsAnInputOrDefault()
+    public void RequiredFieldRequiresInputOrDefault()
     {
         var form = Form(FormKinds.Form, "{}");
         form.LayoutJson = """{"rows":[{"t":"row","cols":[{"items":["Customer"]}]}]}""";
@@ -259,7 +259,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void LookupNeedsResultFields()
+    public void LookupRequiresResultFields()
     {
         var errors = FieldValidation.ValidateForm(Lookup(@"{""matchFields"":[""OrderNo""]}"), Fields);
         Assert.Contains(errors, e => e.Contains("at least one field to show"));
@@ -289,7 +289,7 @@ public class FormValidationTests
     [InlineData("sales_orders", false)]
     [InlineData("api", false)]
     [InlineData("openapi.json", false)]
-    public void ApiNameSafeAndUnreserved(string apiName, bool valid)
+    public void ApiNameIsUrlSafeAndUnreserved(string apiName, bool valid)
     {
         var table = new TableDefinition { Name = "Internal Working Name", ApiName = apiName };
         var errors = FieldValidation.ValidateTable(table, Array.Empty<string>());
@@ -297,7 +297,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void PublishNeedsApiName()
+    public void PublishRequiresApiName()
     {
 
         var table = new TableDefinition { Name = "Internal Working Name", ApiEnabled = true };
@@ -309,14 +309,14 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void UnpublishedNeedsNoApiName()
+    public void UnpublishedTableRequiresNoApiName()
     {
         var table = new TableDefinition { Name = "Scratch", ApiEnabled = false };
         Assert.Empty(FieldValidation.ValidateTable(table, Array.Empty<string>()));
     }
 
     [Fact]
-    public void ProxyNeedsTargetAndMethod()
+    public void ProxyRequiresTargetAndMethod()
     {
         var table = new TableDefinition { Name = "Remote", IsProxy = true, ProxyUrl = "not-a-url", ProxyMethod = "FETCH" };
         var errors = FieldValidation.ValidateTable(table, Array.Empty<string>());
@@ -329,7 +329,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void MinAboveMaxRejected()
+    public void MinAboveMaxIsRejected()
     {
         var field = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number", Min = 10, Max = 1 };
         var errors = FieldValidation.ValidateFieldDefinition(field, Array.Empty<string>(), new[] { "Qty" }, _ => true);
@@ -341,7 +341,7 @@ public class FormValidationTests
     [InlineData("reset")]
     [InlineData("cancel")]
     [InlineData("validate")]
-    public void ButtonActionsAccepted(string action)
+    public void ButtonActionsAreAccepted(string action)
     {
         var form = Form(FormKinds.Form, "{}", title: "Buttons");
         form.LayoutJson = $$"""{"rows":[{"t":"button","label":"Go","action":"{{action}}"}]}""";
@@ -349,7 +349,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void UnknownButtonActionRejected()
+    public void UnknownButtonActionIsRejected()
     {
         var form = Form(FormKinds.Form, "{}", title: "Buttons");
         form.LayoutJson = """{"rows":[{"t":"button","label":"Go","action":"teleport"}]}""";
@@ -358,7 +358,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void LinkButtonNeedsHref()
+    public void LinkButtonRequiresHref()
     {
         var missing = Form(FormKinds.Form, "{}", title: "Buttons");
         missing.LayoutJson = """{"rows":[{"t":"button","label":"View","action":"link"}]}""";
@@ -376,7 +376,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void RunButtonNeedsExpression()
+    public void RunButtonRequiresExpression()
     {
 
         var missing = Form(FormKinds.Form, "{}", title: "Buttons");
@@ -393,7 +393,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void OnSuccessRedirectValidated()
+    public void OnSuccessRedirectIsValidated()
     {
         var layout = """{"rows":[{"t":"row","cols":[{"t":"col","w":12,"items":["Customer"]}]}]}""";
 
@@ -411,7 +411,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ListButtonNeedsLabelAndHref()
+    public void ListButtonRequiresLabelAndHref()
     {
         var noLabel = Form(FormKinds.List, """{"columns":["Customer"],"actions":[{"hrefExpr":"data.OrderNo"}]}""");
         Assert.Contains(FieldValidation.ValidateForm(noLabel, Fields), e => e.Contains("requires a label"));
@@ -424,7 +424,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void HrefHasEncodeUriComponent()
+    public void HrefExpressionAcceptsEncodeUriComponent()
     {
 
         var validation = JsExpr.Validate("encodeURIComponent('a b/c')", Array.Empty<string>());
@@ -453,7 +453,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void SumRejectsOtherShapes()
+    public void SumRejectsInvalidArguments()
     {
         Assert.False(JsExpr.Validate("SUM(Lines)", new[] { "Lines" }).Valid);
         Assert.False(JsExpr.Validate("SUM(data.Lines, 'Qty')", new[] { "Lines" }).Valid);
@@ -461,7 +461,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void LineItemsNeedArrayField()
+    public void LineItemsRequireArrayField()
     {
         var withField = new List<FieldDefinition>(Fields) { LineItemsField };
 
@@ -485,7 +485,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void LineItemsCountAsField()
+    public void LineItemsCountAsRenderedField()
     {
         var withField = new List<FieldDefinition>(Fields) { LineItemsField };
         var form = Form(FormKinds.Form, "{}", title: "Order");
@@ -494,7 +494,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ChildTableNeedsReference()
+    public void ChildTableRequiresReference()
     {
         var missingBoth = Form(FormKinds.Form, "{}", title: "Order");
         missingBoth.LayoutJson = """{"rows":[{"t":"child_table"}]}""";
@@ -510,7 +510,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ChildTableCountsAsField()
+    public void ChildTableCountsAsRenderedField()
     {
         var form = Form(FormKinds.Form, "{}", title: "Order");
         form.LayoutJson = """{"rows":[{"t":"child_table","table":"tbl_lines","refField":"OrderId"}]}""";
@@ -518,7 +518,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ContainerNestsRows()
+    public void ContainerAcceptsNestedRows()
     {
         var good = Form(FormKinds.Form, "{}", title: "Sections");
         good.LayoutJson = """{"rows":[{"t":"container","title":"Addresses","rows":[{"t":"row","cols":[{"t":"col","w":6,"items":["Customer"]}]}]}]}""";
@@ -534,7 +534,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void ButtonBarValidated()
+    public void ButtonBarIsValidated()
     {
         var good = Form(FormKinds.Form, "{}", title: "Actions");
         good.LayoutJson = """{"rows":[{"t":"button_bar","align":"space-between","buttons":[{"label":"Cancel","action":"cancel"},{"label":"Save","action":"submit"}]}]}""";
@@ -554,7 +554,7 @@ public class FormValidationTests
     }
 
     [Fact]
-    public void LineItemColumnsValidated()
+    public void LineItemColumnsAreValidated()
     {
         var goodCols = """{"fields":[{"name":"Qty","dataType":"number"},{"name":"Price","dataType":"currency"}]}""";
         var good = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Lines", DataType = "array", OptionsJson = goodCols };

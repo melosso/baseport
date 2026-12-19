@@ -24,6 +24,12 @@ A field's type determines the accepted values on write and the form control.
 
 A `currency` field carries an ISO 4217 code, defaulting to the instance currency. `date` and `datetime` are stored in UTC and rendered in the instance time zone. Both defaults are set in **Settings > Host** and are included in a published form's schema, so an embed formats values the same way as the console.
 
+## Field names
+
+A field name starts with a letter and contains only letters, digits and underscores, up to 64 characters. A leading underscore is reserved for the system columns `_id`, `_created_at` and `_updated_at` in SQL; creating a field with one, or renaming a field to one, is refused. Names such as `id` and `created_at` are free to use.
+
+Fields that already start with an underscore keep working. Proxy tables are exempt, because their field names must match the remote API.
+
 ## Objects and lists
 
 A `json` field holds an object; an `array` field holds a list. Without a schema, both accept any value.

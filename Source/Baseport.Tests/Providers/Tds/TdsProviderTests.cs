@@ -72,7 +72,7 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT passwordhash FROM _users")]
     [InlineData("SELECT * FROM _records")]
     [InlineData("SELECT name FROM sqlite_master")]
-    public async Task SystemTableRefused(string sql)
+    public async Task SystemTableIsRefused(string sql)
     {
         var stream = await ConnectAsync(Token);
         await WriteTdsMessageAsync(stream, 0x01, Encoding.Unicode.GetBytes(sql));
@@ -81,7 +81,7 @@ public class TdsProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WrongTokenRefused()
+    public async Task WrongTokenIsRefused()
     {
         var stream = await _wire.OpenAsync();
 
@@ -124,7 +124,7 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT DB_NAME()", "baseport")]
     [InlineData("SELECT SCHEMA_NAME()", "dbo")]
     [InlineData("SELECT SERVERPROPERTY('ProductVersion')", "15.0.0")]
-    public async Task IdentityAnswersLikeSqlServer(string sql, string expected)
+    public async Task IdentityQueryMatchesSqlServer(string sql, string expected)
     {
         var stream = await ConnectAsync(Token);
         var (_, rows) = await RunBatchAsync(stream, sql);
@@ -135,7 +135,7 @@ public class TdsProviderTests : IAsyncLifetime
     [InlineData("SELECT TOP 10 name FROM sys.tables")]
     [InlineData("SELECT TOP (10) name FROM sys.tables")]
     [InlineData("select top 10 name from sys.tables;")]
-    public async Task TopCapsResult(string sql)
+    public async Task TopLimitsResult(string sql)
     {
         var stream = await ConnectAsync(Token);
         var (columns, rows) = await RunBatchAsync(stream, sql);
@@ -152,7 +152,7 @@ public class TdsProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UnpublishedTableHidden()
+    public async Task UnpublishedTableIsHidden()
     {
         await SeedTableAsync("Drafts", apiEnabled: false, readRule: "");
 

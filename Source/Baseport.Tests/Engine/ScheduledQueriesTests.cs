@@ -64,7 +64,7 @@ public class ScheduledQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task RunWithoutDestinationRecords()
+    public async Task RunWithoutDestinationRecordsResult()
     {
         var query = Save("SELECT 1 AS n");
         var now = DateTime.UtcNow;
@@ -91,7 +91,7 @@ public class ScheduledQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusingDestinationRecorded()
+    public async Task DestinationRefusalIsRecorded()
     {
         var query = Save("SELECT 1 AS n", webhook: "https://203.0.113.9/hook");
 
@@ -102,7 +102,7 @@ public class ScheduledQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task WriteQueryNeverPosted()
+    public async Task WriteQueryIsNeverPosted()
     {
         var stub = Answering(System.Net.HttpStatusCode.OK);
         var query = Save("DELETE FROM _records", webhook: "https://203.0.113.9/hook");
@@ -115,7 +115,7 @@ public class ScheduledQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task PrivateDestinationRefused()
+    public async Task PrivateDestinationIsRefused()
     {
         var stub = Answering(System.Net.HttpStatusCode.OK);
         var query = Save("SELECT 1 AS n", webhook: "http://127.0.0.1:9/hook");
@@ -127,7 +127,7 @@ public class ScheduledQueriesTests : IDisposable
     }
 
     [Fact]
-    public async Task OnlyDueSchedulesReturned()
+    public async Task OnlyDueSchedulesAreReturned()
     {
         var now = DateTime.UtcNow;
         var due = Save("SELECT 1 AS n");
@@ -151,7 +151,7 @@ public class ScheduledQueriesTests : IDisposable
     [InlineData("0 7 * * *", null)]
     [InlineData("@daily", null)]
     [InlineData("not a cron", "Schedule must be")]
-    public void ScheduleCheckedOnSave(string cron, string? expected)
+    public void ScheduleIsValidatedOnSave(string cron, string? expected)
     {
         var problem = ScheduledQueries.ScheduleProblem(cron);
         if (expected is null) Assert.Null(problem);
@@ -163,7 +163,7 @@ public class ScheduledQueriesTests : IDisposable
     [InlineData("https://203.0.113.9/hook", null)]
     [InlineData("ftp://example.com/hook", "The URL must be")]
     [InlineData("http://169.254.169.254/latest", "That address is on a private")]
-    public void DestinationCheckedOnSave(string url, string? expected)
+    public void DestinationIsValidatedOnSave(string url, string? expected)
     {
         var problem = ScheduledQueries.WebhookProblem(url);
         if (expected is null) Assert.Null(problem);

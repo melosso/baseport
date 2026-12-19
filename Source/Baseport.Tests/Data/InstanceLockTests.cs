@@ -14,7 +14,7 @@ public sealed class InstanceLockTests : IDisposable
     private string Db => Path.Combine(_root, "baseport.db");
 
     [Fact]
-    public void SecondHolderIsRefused()
+    public void SecondProcessIsRefused()
     {
         using var first = InstanceLock.Acquire(Db);
 
@@ -23,7 +23,7 @@ public sealed class InstanceLockTests : IDisposable
     }
 
     [Fact]
-    public void DisposeReleases()
+    public void DisposeReleasesLock()
     {
         InstanceLock.Acquire(Db).Dispose();
 
@@ -45,7 +45,7 @@ public sealed class InstanceLockTests : IDisposable
     }
 
     [Fact]
-    public void MemoryDatabaseNeedsNoLock()
+    public void MemoryDatabaseRequiresNoLock()
     {
         using var first = InstanceLock.ForConnection("Data Source=:memory:");
         using var second = InstanceLock.ForConnection("Data Source=:memory:");

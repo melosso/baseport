@@ -52,7 +52,7 @@
                 class="input textarea sql-editor"
                 spellcheck="false"
                 rows="5"
-                placeholder="SELECT c.Country, COUNT(*) AS Orders, ROUND(SUM(o.Total), 2) AS Revenue FROM Orders o JOIN Customers c ON c.id = o.Customer GROUP BY c.Country ORDER BY Revenue DESC;"
+                placeholder="SELECT c.Country, COUNT(*) AS Orders, ROUND(SUM(o.Total), 2) AS Revenue FROM Orders o JOIN Customers c ON c._id = o.Customer GROUP BY c.Country ORDER BY Revenue DESC;"
             >
             </textarea>
             <div id="sqlResult" class="sql-result hidden"></div>

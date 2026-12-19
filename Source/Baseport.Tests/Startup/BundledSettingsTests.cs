@@ -13,7 +13,7 @@ public class BundledSettingsTests : IDisposable
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     [Fact]
-    public void ReadsTheFileBesideTheBinary()
+    public void BundledSettingsAreReadFromExecutableDirectory()
     {
         File.WriteAllText(Path.Combine(_directory, BundledSettings.FileName), """{"Baseport":{"AdminAddress":"127.0.0.1:5264"}}""");
 
@@ -23,7 +23,7 @@ public class BundledSettingsTests : IDisposable
     }
 
     [Fact]
-    public void LaterSourcesOverrideIt()
+    public void LaterSourcesOverrideBundledSettings()
     {
         File.WriteAllText(Path.Combine(_directory, BundledSettings.FileName), """{"Baseport":{"AdminAddress":"127.0.0.1:5264"}}""");
 
@@ -36,7 +36,7 @@ public class BundledSettingsTests : IDisposable
     }
 
     [Fact]
-    public void MissingFileIsNotAnError()
+    public void MissingSettingsFileIsIgnored()
     {
         var config = new ConfigurationBuilder().Add(BundledSettings.Source(_directory)).Build();
 

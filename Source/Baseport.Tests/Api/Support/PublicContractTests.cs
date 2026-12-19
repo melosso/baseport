@@ -13,7 +13,7 @@ public class PublicContractTests
     private static IEnumerable<string> Keys(JsonObject o) => o.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal);
 
     [Fact]
-    public void TokenPairWireNames()
+    public void TokenPairHasExpectedJsonNames()
     {
         var dto = TokenPairDto.From(new UserTokenPair("a", "r", new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
         var json = Serialize(dto);
@@ -23,13 +23,13 @@ public class PublicContractTests
     }
 
     [Fact]
-    public void SignedOutStatusCarriesOnlyTheFlag()
+    public void SignedOutStatusContainsOnlyTheFlag()
     {
         Assert.Equal(new[] { "authenticated" }, Keys(Serialize(AuthStatusDto.SignedOut)));
     }
 
     [Fact]
-    public void SignedInStatusWireNames()
+    public void SignedInStatusHasExpectedJsonNames()
     {
         var user = new UserAccount { Id = "u1", Username = "jane", Email = "j@example.com", Role = AccountRoles.User, IsAnonymous = true };
 
@@ -41,7 +41,7 @@ public class PublicContractTests
     }
 
     [Fact]
-    public void StoredFileWireNames()
+    public void StoredFileHasExpectedJsonNames()
     {
         var json = Serialize(new StoredFileDto("b/x.png", "b", "x.png", "http://h/uploads/b/x.png", 3, "image/png"));
 
@@ -49,7 +49,7 @@ public class PublicContractTests
     }
 
     [Fact]
-    public void SmallResultWireNames()
+    public void SmallResultsHaveExpectedJsonNames()
     {
         Assert.Equal(new[] { "signed_out" }, Keys(Serialize(new SignedOutDto(true))));
         Assert.Equal(new[] { "deleted" }, Keys(Serialize(new AccountDeletedDto(true))));
@@ -57,7 +57,7 @@ public class PublicContractTests
     }
 
     [Fact]
-    public void RecordChangeWireNames()
+    public void RecordChangeHasExpectedJsonNames()
     {
         var created = Serialize(new RecordChangeDto("create", "r1", new JsonObject { ["a"] = 1 }));
         var deleted = Serialize(new RecordChangeDto("delete", "r1", null));
@@ -68,7 +68,7 @@ public class PublicContractTests
     }
 
     [Fact]
-    public void ProblemCarriesExtensions()
+    public void ProblemIncludesExtensions()
     {
         var ctx = new DefaultHttpContext();
         ctx.Request.Path = "/api/auth/v1/login";
@@ -97,7 +97,7 @@ public class PublicContractTests
     [InlineData(404, 404)]
     [InlineData(418, 400)]
     [InlineData(599, 500)]
-    public void ProblemForStatus(int status, int expected)
+    public void ForStatusReturnsMatchingProblem(int status, int expected)
     {
         Assert.Equal(expected, ApiProblem.ForStatus(status).Status);
     }
@@ -111,7 +111,7 @@ public class PublicContractTests
     [InlineData("/api/authority", null)]
     [InlineData("/api/_admin/forms/x/draft", BodyLimits.FormDefinitionBytes)]
     [InlineData("/api/forms/x/form", null)]
-    public void BodyLimitByPath(string path, long? expected)
+    public void BodyLimitDependsOnPath(string path, long? expected)
     {
         Assert.Equal(expected, BodyLimits.For(new PathString(path)));
     }

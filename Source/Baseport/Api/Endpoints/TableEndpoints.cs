@@ -122,6 +122,8 @@ public static class TableEndpoints
             if (table == null) return Results.NotFound();
             var others = table.Fields.Select(f => f.Name).ToList();
 
+            if (FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
+                return Results.BadRequest(new { errors = new[] { reserved } });
             var errs = FieldValidation.ValidateFieldDefinition(field, others, others.Append(field.Name).ToList(), tpid => db.Tables.Any(t => t.Id == tpid));
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             field.ReadRule = field.ReadRule.Trim();
@@ -202,6 +204,8 @@ public static class TableEndpoints
 
             var others = table.Fields.Where(f => f.Id != fpid).Select(f => f.Name).ToList();
             var all = table.Fields.Select(f => f.Name).ToList();
+            if (field.Name != wasName && FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
+                return Results.BadRequest(new { errors = new[] { reserved } });
             var errs = FieldValidation.ValidateFieldDefinition(field, others, all, tpid => db.Tables.Any(t => t.Id == tpid));
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             if (await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.ToList(), field) is { } fieldRuleProblem)
@@ -542,6 +546,8 @@ public static class TableEndpoints
             if (errs.Count > 0) return Results.Ok(new { valid = false, errors = errs, dataType = field.DataType });
 
             var stored = table.Fields.FirstOrDefault(f => f.Id == fieldId);
+            if (field.Name != stored?.Name && FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
+                return Results.Ok(new { valid = false, errors = new[] { reserved }, dataType = field.DataType });
             var conflicts = await RecordEngine.ConstraintErrorsAsync(db, table, field, stored?.Name);
             if (conflicts.Count > 0) return Results.Ok(new { valid = false, errors = conflicts, dataType = field.DataType });
 
@@ -662,13 +668,14 @@ public static class TableEndpoints
         return errs;
     }
 
-    private static List<string> FieldErrors(AppDbContext db, TableDefinition table)
+    internal static List<string> FieldErrors(AppDbContext db, TableDefinition table)
     {
         var all = table.Fields.Select(f => f.Name).ToList();
         var errs = new List<string>();
         for (var i = 0; i < table.Fields.Count; i++)
         {
             var others = table.Fields.Where((_, j) => j != i).Select(f => f.Name).ToList();
+            if (FieldValidation.ReservedNameProblem(table, table.Fields[i].Name) is { } reserved) errs.Add(reserved);
             errs.AddRange(FieldValidation.ValidateFieldDefinition(table.Fields[i], others, all, tpid => db.Tables.Any(t => t.Id == tpid)));
         }
         return errs;

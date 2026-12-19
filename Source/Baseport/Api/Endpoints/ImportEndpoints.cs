@@ -35,7 +35,7 @@ public static class ImportEndpoints
                     c.IsKey,
                     Choice = settings.FirstOrDefault(s => s.Column == c.Name)?.Choice
                 }),
-                Errors = FieldValidation.ValidateTable(table, existing)
+                Errors = (string[])[.. FieldValidation.ValidateTable(table, existing), .. TableEndpoints.FieldErrors(db, table)]
             });
         }).WithRequestTimeout(Timeouts.Long);
 
@@ -68,7 +68,8 @@ public static class ImportEndpoints
             {
                 table = TableFrom(Text(body, "tableName") ?? (source is null ? connection!.Name : source.Value.Table.Name), rows, source, run!);
                 var existing = await db.Tables.Select(t => t.Name).ToListAsync();
-                if (FieldValidation.ValidateTable(table, existing) is { Count: > 0 } tableErrors) return Results.BadRequest(new { errors = tableErrors });
+                List<string> tableErrors = [.. FieldValidation.ValidateTable(table, existing), .. TableEndpoints.FieldErrors(db, table)];
+                if (tableErrors.Count > 0) return Results.BadRequest(new { errors = tableErrors });
                 db.Tables.Add(table);
                 await db.SaveChangesAsync();
                 await RecordIndexes.SyncAsync(db, table);

@@ -74,7 +74,7 @@ public class ImportRunsTests : IDisposable
     private Task<int> RecordCount(string tableId) => _db.Records.CountAsync(r => r.TableId == tableId, TestContext.Current.CancellationToken);
 
     [Fact]
-    public async Task EveryPageLands()
+    public async Task ImportStoresEveryPage()
     {
         var (table, run) = await SetupAsync();
 
@@ -114,7 +114,7 @@ public class ImportRunsTests : IDisposable
     }
 
     [Fact]
-    public async Task AllRejectedFails()
+    public async Task ImportFailsWhenEveryRowIsRejected()
     {
         var (_, run) = await SetupAsync(requireQty: true);
 
@@ -126,7 +126,7 @@ public class ImportRunsTests : IDisposable
     }
 
     [Fact]
-    public async Task ProxyTargetFails()
+    public async Task ImportIntoProxyTableFails()
     {
         var (table, run) = await SetupAsync(proxy: true);
 
@@ -137,7 +137,7 @@ public class ImportRunsTests : IDisposable
     }
 
     [Fact]
-    public async Task OnlyQueuedRunsExecute()
+    public async Task OnlyQueuedRunsAreExecuted()
     {
         var (_, run) = await SetupAsync();
         run.Status = ImportRunStatus.Done;

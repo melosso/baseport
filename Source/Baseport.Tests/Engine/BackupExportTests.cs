@@ -18,7 +18,7 @@ public class BackupExportTests
     };
 
     [Fact]
-    public void ConfiguredNeedsEveryField()
+    public void ConfiguredRequiresEveryField()
     {
         Assert.False(BackupExport.IsConfigured(new AppSettings()));
         Assert.False(BackupExport.IsConfigured(new AppSettings { S3ExportEnabled = true }));

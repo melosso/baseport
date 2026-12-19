@@ -40,7 +40,7 @@ public class SecurityHeadersTests
         Assert.Contains("require-trusted-types-for 'script'; trusted-types default dompurify", await PolicyForAsync(path));
 
     [Fact]
-    public async Task ReferencePageLeavesTrustedTypesOff() =>
+    public async Task ReferencePageDoesNotEnforceTrustedTypes() =>
         Assert.DoesNotContain("trusted-types", await PolicyForAsync("/docs"));
 
     [Fact]

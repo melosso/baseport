@@ -7,7 +7,7 @@ namespace Baseport.Tests;
 public sealed class HealthEndpointsTests
 {
     [Fact]
-    public async Task ReadyNeedsMigrations()
+    public async Task ReadinessRequiresMigrations()
     {
         using var conn = new SqliteConnection("Filename=:memory:");
         conn.Open();

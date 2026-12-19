@@ -69,7 +69,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task SystemIdNotReplaced()
+    public async Task SystemIdIsNotReplaced()
     {
         var table = Seed("""{"qty":1,"ref":"KEEPTHISONE"}""", """{"qty":2}""");
         AddField(table, new FieldDefinition { Name = "ref", DataType = "systemid" });
@@ -135,7 +135,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task BadRowLeavesOthers()
+    public async Task InvalidRowDoesNotBlockOtherRows()
     {
         var table = Seed("""{"qty":2}""", """{}""");
         AddField(table, new FieldDefinition { Name = "doubled", DataType = "calculated", Expression = "data.qty * 2" });
@@ -147,7 +147,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task NoComputedFieldsUntouched()
+    public async Task TableWithoutComputedFieldsIsUnchanged()
     {
         var table = Seed("""{"qty":1}""");
         Assert.Equal(0, await RecordEngine.ReconcileComputedAsync(_db, table));
@@ -155,7 +155,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultNotBackfilled()
+    public async Task DefaultIsNotBackfilled()
     {
         var table = Seed("""{"qty":1}""");
         AddField(table, new FieldDefinition { Name = "status", DataType = "text", DefaultValue = "open" });
@@ -170,7 +170,7 @@ public class RecordReconcileTests : IDisposable
     [InlineData(7L)]
     [InlineData(7.0)]
     [InlineData(7.5)]
-    public void NumberReadsAlike(object boxed)
+    public void NumberReaderAcceptsAnyNumericNode(object boxed)
     {
         JsonNode node = boxed switch
         {
@@ -240,7 +240,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task RenameCarriesValues()
+    public async Task RenameMovesValues()
     {
         var table = Seed("""{"qty":1,"sku":"A1"}""", """{"qty":2,"sku":"A2"}""");
         AddField(table, new FieldDefinition { Name = "sku", DataType = "text" });
@@ -270,7 +270,7 @@ public class RecordReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task RenameOntoOrphanKeepsValue()
+    public async Task RenameOverwritesOrphanedValue()
     {
         var table = Seed("""{"qty":1,"sku":"MINE","article":"ORPHAN"}""");
         await RecordEngine.RenameFieldDataAsync(_db, table, "sku", "article");

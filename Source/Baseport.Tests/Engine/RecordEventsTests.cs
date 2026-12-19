@@ -26,7 +26,7 @@ public class RecordEventsTests : IDisposable
     }
 
     [Fact]
-    public async Task AWriteEmitsCreateThenUpdateThenDelete()
+    public async Task WritesEmitCreateUpdateAndDeleteInOrder()
     {
         _db.Tables.Add(new TableDefinition { Id = "table-1", Name = "T", CreatedAt = DateTime.UtcNow });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -66,7 +66,7 @@ public class RecordEventsTests : IDisposable
     }
 
     [Fact]
-    public async Task AWriteStampsModified()
+    public async Task WriteSetsUpdatedAt()
     {
         _db.Tables.Add(new TableDefinition { Id = "table-2", Name = "U", CreatedAt = DateTime.UtcNow });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -100,7 +100,7 @@ public class RecordEventsTests : IDisposable
     }
 
     [Fact]
-    public async Task ASaveThatChangesNoRecordEmitsNothing()
+    public async Task SaveWithoutRecordChangeEmitsNoEvent()
     {
         var channel = RecordEvents.TrySubscribe()!;
         try
@@ -165,7 +165,7 @@ public class RecordEventsTests : IDisposable
     }
 
     [Fact]
-    public void SubscriptionOverCapRefused()
+    public void SubscriptionOverLimitIsRefused()
     {
         var saved = RecordEvents.MaxSubscribers;
         RecordEvents.MaxSubscribers = RecordEvents.SubscriberCount;
@@ -185,7 +185,7 @@ public class RecordEventsTests : IDisposable
     }
 
     [Fact]
-    public void ClosedSubscriptionFreesSlot()
+    public void ClosedSubscriptionReleasesSlot()
     {
         var saved = RecordEvents.MaxSubscribers;
         RecordEvents.MaxSubscribers = RecordEvents.SubscriberCount + 1;

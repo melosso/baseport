@@ -60,7 +60,7 @@ public class ConsoleEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task NonAdminRedirectedToSignIn()
+    public async Task NonAdminIsRedirectedToSignIn()
     {
         var ctx = await SignedInAsync(AccountRoles.User);
 

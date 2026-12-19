@@ -77,11 +77,11 @@ public class OidcTests : IDisposable
     [InlineData("http://localhost:9091", true)]
     [InlineData("http://auth.example.com", false)]
     [InlineData("https://auth.example.com", false)]
-    public void PlainHttpOnlyForLocalProvider(string authority, bool allowed) =>
+    public void PlainHttpIsAcceptedOnlyForLocalProvider(string authority, bool allowed) =>
         Assert.Equal(allowed, OidcFlow.AllowsPlainHttp(authority));
 
     [Fact]
-    public void SessionCookiesSurviveReturn()
+    public void SessionCookiesAreSentOnProviderReturn()
     {
 
         var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext();
@@ -98,7 +98,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public void AuthorizeCarriesPkceStateNonce()
+    public void AuthorizeIncludesPkceStateAndNonce()
     {
         var start = OidcFlow.Begin(Document(), Provider(), "https://app.example.com/api/auth/oidc/authelia/callback", "/_/admin", console: true);
 
@@ -123,7 +123,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public void UnknownStateRefused()
+    public void UnknownStateIsRefused()
     {
         Assert.Null(OidcFlow.Claim("never-issued", OidcFlow.Binding("never-issued")));
         Assert.Null(OidcFlow.Claim("", ""));
@@ -131,7 +131,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public void CallbackNeedsBindingCookie()
+    public void CallbackRequiresBindingCookie()
     {
         var start = OidcFlow.Begin(Document(), Provider(), "https://app.example.com/cb", "/_/admin", console: true);
 
@@ -162,7 +162,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public void AbandonedSignInPruned()
+    public void AbandonedSignInIsPruned()
     {
         var start = OidcFlow.Begin(Document(), Provider(), "https://app.example.com/cb", "/_/admin", console: true);
 
@@ -171,7 +171,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task SubjectSurvivesRename()
+    public async Task SubjectMatchesAfterRename()
     {
         var provider = Provider();
         var linked = Account("jane", providerId: provider.Id, subject: "sub-1");
@@ -221,7 +221,7 @@ public class OidcTests : IDisposable
     [InlineData("admin", "", false)]
 
     [InlineData("", "admin@example.com", true)]
-    public async Task AdminNeverLinkedByClaim(string username, string email, bool verified)
+    public async Task AdminIsNeverLinkedByClaim(string username, string email, bool verified)
     {
         var provider = Provider();
         Account("admin", email: "admin@example.com", role: AccountRoles.Admin);
@@ -236,7 +236,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public void LinkFlowCarriesAccount()
+    public void LinkFlowHasAccount()
     {
         var provider = Provider();
         var link = OidcFlow.Begin(Document(), provider, "https://app.example.com/cb", "/_/admin/settings/auth", console: true, linkTo: "acct00000001");
@@ -248,7 +248,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkBindsOnlyStarter()
+    public async Task LinkRequiresStartingAccount()
     {
         var provider = Provider();
         var starter = Account("alice");
@@ -262,7 +262,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkNeedsSession()
+    public async Task LinkRequiresSession()
     {
         var provider = Provider();
         var flow = Flow(provider, linkTo: Account("alice").Id);
@@ -272,7 +272,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task SignInIsNotLink()
+    public async Task LinkRejectsSignInFlow()
     {
         var provider = Provider();
         var alice = Account("alice");
@@ -282,7 +282,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkRefusesTakenSubject()
+    public async Task LinkRejectsLinkedSubject()
     {
         var provider = Provider();
         Account("bob", providerId: provider.Id, subject: "sub-1");
@@ -294,7 +294,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkWithLiveSessionAllowed()
+    public async Task LinkWithLiveSessionIsAllowed()
     {
         var provider = Provider();
         var alice = Account("alice");
@@ -316,7 +316,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkedAdminsNeedNoHint()
+    public async Task LinkedAdminsReceiveNoHint()
     {
         var provider = Provider();
         Account("admin-a1b2c3d4", role: AccountRoles.Admin, providerId: provider.Id, subject: "sub-9");
@@ -354,7 +354,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkedAccountNotRelinked()
+    public async Task LinkedAccountIsNotRelinked()
     {
         var provider = Provider();
         Account("jane", providerId: "other0000001", subject: "sub-elsewhere");
@@ -393,7 +393,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownSubjectNeedsProvisioning()
+    public async Task UnknownSubjectRequiresProvisioning()
     {
         var provider = Provider(createAccounts: false);
 
@@ -406,7 +406,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task ProvisionedAccountNotAdmin()
+    public async Task ProvisionedAccountIsNotAdmin()
     {
         var provider = Provider(createAccounts: true);
 
@@ -435,7 +435,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task DisabledAccountAlwaysRefused()
+    public async Task DisabledAccountIsAlwaysRefused()
     {
         var provider = Provider();
         Account("jane", providerId: provider.Id, subject: "sub-1", disabled: true);
@@ -448,7 +448,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task UnofferedProviderIsInert()
+    public async Task ProviderWithoutSurfaceIsRejected()
     {
 
         var body = new System.Text.Json.Nodes.JsonObject
@@ -468,7 +468,7 @@ public class OidcTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusalNamesEmailPath()
+    public async Task RefusalExplainsMissingEmailMatch()
     {
         var provider = Provider();
 
@@ -493,7 +493,7 @@ public class OidcTests : IDisposable
     [InlineData("/api/auth/oidc/authelia/callback", true)]
 
     [InlineData("/api/_admin/oidc-providers", false)]
-    public void FlowAnonymousManagementNot(string path, bool anonymous) =>
+    public void OidcFlowIsPublicAndManagementIsNot(string path, bool anonymous) =>
         Assert.Equal(anonymous, AdminAuthMiddleware.IsPublicPath(path));
 
     public void Dispose()

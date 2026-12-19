@@ -56,7 +56,7 @@ public class RecordAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task RuleSeesRole()
+    public async Task RuleReadsUserRole()
     {
         var (table, fields) = await NotesAsync(createRule: "_USER_.role = 'consumer'");
 
@@ -71,13 +71,13 @@ public class RecordAccessTests : IDisposable
     }
 
     [Fact]
-    public void OtherUserFieldRefused()
+    public void OtherUserFieldIsRefused()
     {
         Assert.NotNull(RecordAccess.Problem("_USER_.email = 'x'", new List<FieldDefinition>()));
     }
 
     [Fact]
-    public async Task NoRuleIsOpen()
+    public async Task MissingRuleAllowsAccess()
     {
         var (table, fields) = await NotesAsync();
         var id = await RecordAsync(table, "alice", "hello");
@@ -96,7 +96,7 @@ public class RecordAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task AnonymousFailsUserRule()
+    public async Task UserRuleRefusesAnonymousCaller()
     {
         var (table, fields) = await NotesAsync(readRule: "_USER_.id = _ROW_.owner");
         var id = await RecordAsync(table, "alice", "hello");
@@ -105,7 +105,7 @@ public class RecordAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingRecordRefuses()
+    public async Task MissingRecordIsRefused()
     {
         var (table, fields) = await NotesAsync(readRule: "_USER_.id = _ROW_.owner");
 
@@ -193,7 +193,7 @@ public class RecordAccessTests : IDisposable
     }
 
     [Fact]
-    public async Task FilteredCountMatches()
+    public async Task FilteredCountMatchesVisibleRows()
     {
         var (table, fields) = await NotesAsync(readRule: "_USER_.id = _ROW_.owner");
         await RecordAsync(table, "alice", "first");
@@ -221,14 +221,14 @@ public class RecordAccessTests : IDisposable
     [InlineData("_USER_.name = 'alice'", "Only _USER_.id")]
     [InlineData("1=1; DROP TABLE _records", "single expression")]
     [InlineData("_OTHER_.id = 1", "not one of")]
-    public async Task BrokenRuleRefused(string rule, string expected)
+    public async Task BrokenRuleIsRefused(string rule, string expected)
     {
         var (_, fields) = await NotesAsync();
         Assert.Contains(expected, RecordAccess.Problem(rule, fields));
     }
 
     [Fact]
-    public async Task UnparseableRuleRefused()
+    public async Task UnparseableRuleIsRefused()
     {
         var (table, fields) = await NotesAsync();
         Assert.Null(await RecordAccess.SqlProblemAsync(_db, table, fields, "_USER_.id = _ROW_.owner"));
@@ -284,14 +284,14 @@ public class RecordAccessTests : IDisposable
 public class AdminSurfaceTests
 {
     [Fact]
-    public void NoAdminAddressNoFiltering()
+    public void EmptyAdminAddressDisablesFiltering()
     {
         Assert.Null(AdminSurface.Configure(""));
         Assert.Null(AdminSurface.Port);
     }
 
     [Fact]
-    public void BareHostIsHttp()
+    public void HostWithoutSchemeUsesHttp()
     {
         Assert.Equal("http://127.0.0.1:5264", AdminSurface.Configure("127.0.0.1:5264"));
         Assert.Equal(5264, AdminSurface.Port);
@@ -317,7 +317,7 @@ public class AdminSurfaceTests
     }
 
     [Fact]
-    public void InvalidAdminAddressIsOneLine()
+    public void InvalidAdminAddressReturnsOneLineMessage()
     {
         var ex = Assert.Throws<InvalidOperationException>(() => AdminSurface.Configure("not an address"));
         AdminSurface.Configure("");
@@ -333,7 +333,7 @@ public class AdminSurfaceTests
     }
 
     [Fact]
-    public void ConsoleLinkPerAddress()
+    public void ConsoleLinkIsListedPerAddress()
     {
         var urls = AdminSurface.ConsoleUrls(["http://0.0.0.0:5000", "http://[::]:5001", "http://127.0.0.1:5002"], null);
 
@@ -341,7 +341,7 @@ public class AdminSurfaceTests
     }
 
     [Fact]
-    public void AdminPortIsConsole()
+    public void ConsoleUrlUsesAdminPort()
     {
         var urls = AdminSurface.ConsoleUrls(["http://[::]:5000", "http://127.0.0.1:5264"], 5264);
 
@@ -361,7 +361,7 @@ public class AdminSurfaceTests
     [InlineData("/api/forms/abc/form", false)]
     [InlineData("/api/openapi.json", false)]
     [InlineData("/docs", false)]
-    public void OperatorSurfaceMoves(string path, bool isAdmin) =>
+    public void AdminPathsAreRecognized(string path, bool isAdmin) =>
         Assert.Equal(isAdmin, AdminSurface.IsAdminPath(path));
 }
 
@@ -378,7 +378,7 @@ public class PublicAccountGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task LastAdminGuardOnPublicSurface()
+    public async Task PublicApiKeepsLastAdmin()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var admin = await _db.UserAccounts.SingleAsync(TestContext.Current.CancellationToken);

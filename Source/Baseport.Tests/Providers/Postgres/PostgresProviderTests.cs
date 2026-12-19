@@ -72,7 +72,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT passwordhash FROM _users")]
     [InlineData("SELECT * FROM _records")]
     [InlineData("SELECT name FROM sqlite_master")]
-    public async Task SystemTableRefused(string sql)
+    public async Task SystemTableIsRefused(string sql)
     {
         var stream = await ConnectAsync();
         await SendQueryAsync(stream, sql);
@@ -80,7 +80,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WrongTokenRefused()
+    public async Task WrongTokenIsRefused()
     {
         var stream = await _wire.OpenAsync();
         await SendStartupAsync(stream);
@@ -114,7 +114,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("RESET ALL")]
     [InlineData("begin")]
     [InlineData("commit")]
-    public async Task SessionStatementIsNoOp(string sql)
+    public async Task SessionStatementReturnsWithoutEffect(string sql)
     {
         var stream = await ConnectAsync();
         await SendQueryAsync(stream, sql);
@@ -136,12 +136,12 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ColumnProbeReportsFields()
+    public async Task ColumnQueryReturnsFields()
     {
         var stream = await ConnectAsync();
         var (_, rows) = await RunQueryAsync(stream,
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'Orders' ORDER BY ordinal_position");
-        Assert.Equal(new[] { "id", "created_at", "updated_at" }, rows.Select(r => r[0]));
+        Assert.Equal(new[] { "_id", "_created_at", "_updated_at" }, rows.Select(r => r[0]));
     }
 
     [Theory]
@@ -159,7 +159,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SELECT version()", "version", "PostgreSQL 15.0 (Baseport)")]
     [InlineData("SELECT current_schema()", "current_schema", "public")]
     [InlineData("SELECT current_database()", "current_database", "baseport")]
-    public async Task IdentityAnswersLikePostgres(string sql, string column, string value)
+    public async Task IdentityQueryMatchesPostgres(string sql, string column, string value)
     {
         var stream = await ConnectAsync();
         var (columns, rows) = await RunQueryAsync(stream, sql);
@@ -171,7 +171,7 @@ public class PostgresProviderTests : IAsyncLifetime
     [InlineData("SHOW search_path", "search_path", "public")]
     [InlineData("SHOW TRANSACTION ISOLATION LEVEL", "transaction_isolation", "read committed")]
     [InlineData("SHOW nonsense_setting", "nonsense_setting", "")]
-    public async Task ShowStatementAnswers(string sql, string column, string value)
+    public async Task ShowStatementReturnsValue(string sql, string column, string value)
     {
         var stream = await ConnectAsync();
         var (columns, rows) = await RunQueryAsync(stream, sql);
@@ -180,7 +180,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UnpublishedTableHidden()
+    public async Task UnpublishedTableIsHidden()
     {
         await SeedTableAsync("Drafts", apiEnabled: false, readRule: "");
 
@@ -205,7 +205,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OversizedMessageCloses()
+    public async Task OversizedMessageClosesConnection()
     {
         var stream = await _wire.OpenAsync();
         var header = new byte[4];
@@ -218,7 +218,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RevokedTokenRefused()
+    public async Task RevokedTokenIsRefused()
     {
         var stream = await ConnectAsync();
         await UpdateAccountAsync(a => a.ApiEnabled = false);
@@ -228,7 +228,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TableWithoutGetHidden()
+    public async Task TableWithoutGetIsHidden()
     {
         var tableId = await SeedTableAsync("Inbox", apiEnabled: true, readRule: "");
         using (var scope = _services.CreateScope())
@@ -244,7 +244,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task KeyWithoutGetSeesNothing()
+    public async Task KeyWithoutGetListsNoTables()
     {
         await UpdateAccountAsync(a => a.ApiTokenMethods = "POST");
 
@@ -254,7 +254,7 @@ public class PostgresProviderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WirePragmaRefused()
+    public async Task WirePragmaIsRefused()
     {
         var stream = await ConnectAsync();
         await SendQueryAsync(stream, "PRAGMA locking_mode = EXCLUSIVE");

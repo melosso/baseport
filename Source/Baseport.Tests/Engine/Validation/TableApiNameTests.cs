@@ -28,14 +28,14 @@ public class TableApiNameTests : IDisposable
         new() { Id = Ids.NewShortId(12), Name = "Orders", ApiName = apiName, ApiEnabled = published };
 
     [Fact]
-    public void PublishWithoutApiNameRejected()
+    public void PublishWithoutApiNameIsRejected()
     {
         var errs = FieldValidation.ValidateTable(Table("", true), Array.Empty<string>());
         Assert.Contains(errs, e => e.Contains("API name"));
     }
 
     [Fact]
-    public void ClearApiNameWhenUnpublished()
+    public void UnpublishedTableAcceptsEmptyApiName()
     {
         Assert.Empty(FieldValidation.ValidateTable(Table("", false), Array.Empty<string>()));
     }
@@ -46,13 +46,13 @@ public class TableApiNameTests : IDisposable
     [InlineData("1orders")]
     [InlineData("o")]
     [InlineData("orders/records")]
-    public void ApiNamePatternEnforced(string apiName)
+    public void ApiNamePatternIsEnforced(string apiName)
     {
         Assert.NotEmpty(FieldValidation.ValidateTable(Table(apiName, true), Array.Empty<string>()));
     }
 
     [Fact]
-    public void ApiNameNormalized()
+    public void ApiNameIsNormalized()
     {
         var table = Table("  Sales-Orders  ", true);
         Assert.Empty(FieldValidation.ValidateTable(table, Array.Empty<string>()));
@@ -60,13 +60,13 @@ public class TableApiNameTests : IDisposable
     }
 
     [Fact]
-    public void ReservedApiNameRejected()
+    public void ReservedApiNameIsRejected()
     {
         Assert.NotEmpty(FieldValidation.ValidateTable(Table("openapi", true), Array.Empty<string>()));
     }
 
     [Fact]
-    public async Task RejectedEditNotSaved()
+    public async Task RejectedEditIsNotSaved()
     {
         var table = Table("sales-orders", true);
         _db.Tables.Add(table);

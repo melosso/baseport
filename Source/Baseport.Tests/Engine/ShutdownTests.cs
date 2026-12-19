@@ -28,7 +28,7 @@ public sealed class ShutdownTests
     }
 
     [Fact]
-    public async Task HostDeadlineCancelsJob()
+    public async Task HostShutdownDeadlineCancelsJob()
     {
         var started = new TaskCompletionSource();
         var cancelled = false;

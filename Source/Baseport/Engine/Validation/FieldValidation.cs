@@ -704,6 +704,12 @@ public static class FieldValidation
         return errs;
     }
 
+    // Proxy field names must match the remote API, and proxy tables have no SQL view.
+    public static string? ReservedNameProblem(TableDefinition table, string name) =>
+        !table.IsProxy && name.StartsWith('_')
+            ? $"Field name '{name}' cannot start with an underscore: that prefix is reserved for system columns."
+            : null;
+
     public static IReadOnlyList<string> ValidateTable(TableDefinition table, IReadOnlyCollection<string> existingNames)
     {
         var errs = new List<string>();

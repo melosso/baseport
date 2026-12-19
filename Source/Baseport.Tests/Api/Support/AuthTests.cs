@@ -67,11 +67,11 @@ public class AuthTests
     [InlineData("a b", false)]
     [InlineData("a/b", false)]
     [InlineData("", false)]
-    public void UsernameCharactersRestricted(string username, bool valid) =>
+    public void UsernameCharactersAreRestricted(string username, bool valid) =>
         Assert.Equal(valid, !AccountValidation.Validate(username, "").Any());
 
     [Fact]
-    public void EmptyEmailAllowed() =>
+    public void EmptyEmailIsAllowed() =>
         Assert.Empty(AccountValidation.Validate("jane", ""));
 
     [Fact]
@@ -98,7 +98,7 @@ public class AuthTests
         Assert.False(AdminAuth.CheckPassword("constant-time-decoy", null));
 
     [Fact]
-    public void DisabledAccountRefused()
+    public void DisabledAccountIsRefused()
     {
         var account = new UserAccount { Id = "acct00000001", Username = "jane", IsDisabled = true, PasswordHash = AdminAuth.HashPassword("hunter2hunter2") };
         Assert.False(AdminAuth.CheckPassword("hunter2hunter2", account));
@@ -180,7 +180,7 @@ public class AuthTests
     };
 
     [Fact]
-    public async Task TokenResolvesOwner()
+    public async Task TokenResolvesToOwner()
     {
         var (db, conn) = NewDb();
         using var _ = conn;
@@ -228,7 +228,7 @@ public class AuthTests
     }
 
     [Fact]
-    public async Task TokenWithoutExpiryHonoured()
+    public async Task TokenWithoutExpiryIsAccepted()
     {
 
         var (db, conn) = NewDb();
@@ -242,7 +242,7 @@ public class AuthTests
     }
 
     [Fact]
-    public async Task ExpiredTokenRefused()
+    public async Task ExpiredTokenIsRefused()
     {
         var (db, conn) = NewDb();
         using var _ = conn;
@@ -253,7 +253,7 @@ public class AuthTests
     }
 
     [Fact]
-    public async Task DisabledAccountTokenRefused()
+    public async Task DisabledAccountTokenIsRefused()
     {
         var (db, conn) = NewDb();
         using var _ = conn;
@@ -264,7 +264,7 @@ public class AuthTests
     }
 
     [Fact]
-    public async Task DisabledTokenRefused()
+    public async Task DisabledTokenIsRefused()
     {
         var (db, conn) = NewDb();
         using var _ = conn;
@@ -278,7 +278,7 @@ public class AuthTests
     [InlineData("")]
     [InlineData("wrong-token")]
     [InlineData("alice-token-with-suffix")]
-    public async Task UnknownTokenResolvesNobody(string presented)
+    public async Task UnknownTokenResolvesToNoUser(string presented)
     {
         var (db, conn) = NewDb();
         using var _ = conn;
@@ -294,7 +294,7 @@ public class AuthTests
     [InlineData("\"><script>alert(1)</script>", "&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;")]
     [InlineData("Tom & Jerry's", "Tom &amp; Jerry&#39;s")]
     [InlineData("plain text", "plain text")]
-    public void FragmentValuesEscaped(string raw, string expected)
+    public void FragmentValuesAreEscaped(string raw, string expected)
     {
 
         Assert.Equal(expected, Html.Text(raw));
@@ -316,7 +316,7 @@ public class AuthTests
     }
 
     [Fact]
-    public void RateLimitPerClientAndForm()
+    public void RateLimitKeyIncludesClientAndForm()
     {
         var a = Context("203.0.113.7", "form-a");
         var b = Context("203.0.113.8", "form-a");
@@ -347,7 +347,7 @@ public class AuthTests
         Assert.Equal(same, RateLimit.ClientKey(Context(a, "")) == RateLimit.ClientKey(Context(b, "")));
 
     [Fact]
-    public void ForwardedHeaderIgnored()
+    public void ForwardedHeaderIsIgnored()
     {
 
         var ctx = new DefaultHttpContext();
@@ -387,14 +387,14 @@ public class AuthTests
     [InlineData("https", "baseport.example.com")]
     [InlineData("http", "baseport.example.com")]
     [InlineData("http", "192.168.1.20:5000")]
-    public void CookiesSecureOnPublicHost(string scheme, string host) =>
+    public void CookiesAreSecureOnPublicHost(string scheme, string host) =>
         Assert.Contains("secure", CookiesFor(scheme, host));
 
     [Theory]
     [InlineData("localhost:5000")]
     [InlineData("127.0.0.1:5000")]
     [InlineData("[::1]:5000")]
-    public void CookiesInsecureOnLocalhost(string host) =>
+    public void CookiesAreNotSecureOnLocalhost(string host) =>
         Assert.DoesNotContain("secure", CookiesFor("http", host));
 
     [Theory]
@@ -402,7 +402,7 @@ public class AuthTests
     [InlineData("https", "baseport.example.com", false)]
     [InlineData("http", "localhost:5000", false)]
     [InlineData("http", "[::1]:5000", false)]
-    public void SignInNeedsHttps(string scheme, string host, bool refused)
+    public void SignInRequiresHttps(string scheme, string host, bool refused)
     {
         var ctx = new DefaultHttpContext();
         ctx.Request.Scheme = scheme;
@@ -469,7 +469,7 @@ public class AuthTests
         Assert.NotEqual(LoginGuard.Key("admin", Context("203.0.113.66", "")), LoginGuard.Key("other", Context("203.0.113.66", "")));
 
     [Fact]
-    public void PruneKeepsLiveLockout()
+    public void PruneKeepsActiveLockout()
     {
         LoginGuard.Reset();
         var now = DateTime.UtcNow;

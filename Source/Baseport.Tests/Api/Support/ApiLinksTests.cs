@@ -67,7 +67,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task RecordCarriesLinks()
+    public async Task RecordHasLinks()
     {
         var (orders, fields, _, customer) = await ShopAsync();
         var order = await RecordAsync(orders, new JsonObject { ["customer"] = customer.Id, ["total"] = 10 });
@@ -82,7 +82,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task UnpublishedTargetNotLinked()
+    public async Task UnpublishedTargetIsNotLinked()
     {
         var (orders, fields, _, customer) = await ShopAsync(customersPublished: false);
         var order = await RecordAsync(orders, new JsonObject { ["customer"] = customer.Id });
@@ -98,7 +98,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task TargetWithoutGetNotLinked()
+    public async Task TargetWithoutGetIsNotLinked()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var customers = await TableAsync("Customers", "customers", methods: "POST");
@@ -126,7 +126,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task ExpandObeysReadRule()
+    public async Task ExpandAppliesReadRule()
     {
         var (orders, fields, _, customer) = await ShopAsync(customersReadRule: "_ROW_.owner = _USER_.id");
         var order = await RecordAsync(orders, new JsonObject { ["customer"] = customer.Id });
@@ -144,7 +144,7 @@ public class ApiLinksTests : IDisposable
     private static UserAccount Caller(string id, string role = AccountRoles.Consumer) => new() { Id = id, Role = role };
 
     [Fact]
-    public async Task ExpandObeysRoleRule()
+    public async Task ExpandAppliesRoleRule()
     {
         var (orders, fields, _, customer) = await ShopAsync(customersReadRule: "_USER_.role = 'consumer'");
         var order = await RecordAsync(orders, new JsonObject { ["customer"] = customer.Id });
@@ -159,7 +159,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownRelationRefused()
+    public async Task UnknownRelationIsRefused()
     {
         var (_, fields, _, _) = await ShopAsync();
         var relations = await ApiLinks.RelationsAsync(_db, fields, TestContext.Current.CancellationToken);
@@ -217,7 +217,7 @@ public class ApiLinksTests : IDisposable
     }
 
     [Fact]
-    public void NoLastLinkWhenCountInexact()
+    public void ListingOmitsLastLinkForInexactCount()
     {
         var request = new DefaultHttpContext().Request;
         request.Path = "/api/v1/orders/records";

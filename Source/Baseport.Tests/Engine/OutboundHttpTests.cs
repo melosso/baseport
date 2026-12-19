@@ -50,7 +50,7 @@ public sealed class OutboundHttpTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task RedirectNotFollowed()
+    public async Task RedirectIsNotFollowed()
     {
         var handler = ProxyTarget.Handler(allowPrivate: true);
         if (_listener.InMemory) handler.ConnectCallback = (_, ct) => _listener.ConnectAsync(ct);
@@ -64,7 +64,7 @@ public sealed class OutboundHttpTests : IAsyncDisposable
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("localhost")]
-    public async Task PrivateAddressRefused(string host)
+    public async Task PrivateAddressIsRefused(string host)
     {
         using var http = new HttpClient(ProxyTarget.Handler(allowPrivate: false));
 
@@ -73,7 +73,7 @@ public sealed class OutboundHttpTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task DefaultClientGuarded()
+    public async Task DefaultClientRefusesPrivateAddress()
     {
         ProxyTarget.Configure(new AppSettings());
         var registrations = new ServiceCollection().AddOutboundHttp();

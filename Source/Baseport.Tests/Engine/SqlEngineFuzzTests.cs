@@ -129,7 +129,7 @@ public class SqlEngineFuzzTests : IDisposable
     [InlineData("PRAGMA journal_mode(MEMORY)")]
     [InlineData("PRAGMA wal_checkpoint(TRUNCATE)")]
     [InlineData("PRAGMA optimize")]
-    public async Task WritingPragmaRefused(string sql)
+    public async Task WritingPragmaIsRefused(string sql)
     {
         var mode = JournalMode();
         var watch = System.Diagnostics.Stopwatch.StartNew();

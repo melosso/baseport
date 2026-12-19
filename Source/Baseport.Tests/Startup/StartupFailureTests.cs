@@ -8,7 +8,7 @@ namespace Baseport.Tests;
 public class StartupFailureTests
 {
     [Fact]
-    public void AddressInUse()
+    public void AddressInUseMessageNamesAddress()
     {
         var inner = new SocketException((int)SocketError.AddressAlreadyInUse);
         var outer = new IOException("Failed to bind to address http://127.0.0.1:5000: address already in use.", inner);
@@ -21,7 +21,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void PermissionDenied()
+    public void PermissionDeniedReturnsMessage()
     {
         var inner = new SocketException((int)SocketError.AccessDenied);
         var outer = new IOException("Failed to bind to address http://0.0.0.0:80: access denied.", inner);
@@ -34,7 +34,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void AddressNotAvailable()
+    public void AddressNotAvailableReturnsMessage()
     {
         var inner = new SocketException((int)SocketError.AddressNotAvailable);
         var outer = new IOException("Failed to bind to address http://10.0.0.1:5000: address not available.", inner);
@@ -46,7 +46,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void MissingDatabasePassesThrough()
+    public void DatabaseMessageIsReturnedUnchanged()
     {
         var ex = new InvalidOperationException("Please delete the database file and restart.");
 
@@ -54,7 +54,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void SqliteCannotOpen()
+    public void SqliteOpenFailureNamesConnectionString()
     {
         var ex = new SqliteException("unable to open database file", 14);
 
@@ -67,7 +67,7 @@ public class StartupFailureTests
     [Theory]
     [InlineData(5)]
     [InlineData(8)]
-    public void SqliteLocked(int sqliteErrorCode)
+    public void SqliteLockReturnsMessage(int sqliteErrorCode)
     {
         var ex = new SqliteException("database is locked", sqliteErrorCode);
 
@@ -78,7 +78,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void UnauthorizedAccess()
+    public void UnauthorizedAccessReturnsMessage()
     {
         var ex = new UnauthorizedAccessException("Access to the path is denied.");
 
@@ -90,7 +90,7 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void MissingConfigFile()
+    public void MissingConfigFileReturnsMessage()
     {
         var ex = new FileNotFoundException("Could not find file.", "appsettings.json");
 
@@ -101,13 +101,13 @@ public class StartupFailureTests
     }
 
     [Fact]
-    public void UnknownExceptionNotDescribed()
+    public void UnknownExceptionReturnsNoMessage()
     {
         Assert.Null(StartupFailure.Describe(new Exception("something else entirely")));
     }
 
     [Fact]
-    public void NestedCauseFound()
+    public void NestedCauseIsDescribed()
     {
         var root = new SqliteException("database is locked", 5);
         var middle = new InvalidOperationException("wrapped once", root);

@@ -9,7 +9,7 @@ public class OpenApiCacheTests
 {
 
     [Fact]
-    public void GetMissesOnAVersionNeverSet()
+    public void GetReturnsNothingForUnsetVersion()
     {
         OpenApiCache.Invalidate();
         var version = OpenApiCache.CurrentVersion;
@@ -17,7 +17,7 @@ public class OpenApiCacheTests
     }
 
     [Fact]
-    public void SetThenGetOnTheSameVersionHits()
+    public void GetReturnsDocumentForSameVersion()
     {
         OpenApiCache.Invalidate();
         var version = OpenApiCache.CurrentVersion;
@@ -26,7 +26,7 @@ public class OpenApiCacheTests
     }
 
     [Fact]
-    public void InvalidateMissesAPreviouslyCachedVersion()
+    public void InvalidateRemovesCachedVersion()
     {
         OpenApiCache.Invalidate();
         var version = OpenApiCache.CurrentVersion;
@@ -125,7 +125,7 @@ public class OpenApiCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task SavingATableBumpsTheVersion()
+    public async Task TableSaveIncrementsVersion()
     {
         var before = OpenApiCache.CurrentVersion;
         _db.Tables.Add(new TableDefinition { Id = Ids.NewShortId(12), Name = "T", CreatedAt = DateTime.UtcNow });
@@ -134,7 +134,7 @@ public class OpenApiCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task SavingAFieldBumpsTheVersion()
+    public async Task FieldSaveIncrementsVersion()
     {
         var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "T2", CreatedAt = DateTime.UtcNow };
         _db.Tables.Add(table);
@@ -147,7 +147,7 @@ public class OpenApiCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task ARecordAddIsNotASchemaChange()
+    public async Task RecordAddKeepsVersion()
     {
         var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "T3", CreatedAt = DateTime.UtcNow };
         _db.Tables.Add(table);
@@ -158,7 +158,7 @@ public class OpenApiCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsChangeBumpsTheVersion()
+    public async Task SettingsChangeIncrementsVersion()
     {
         _db.AppSettings.Add(new AppSettings());
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -171,14 +171,14 @@ public class OpenApiCacheInvalidationTests : IDisposable
     }
 
     [Fact]
-    public void AnOidcProviderAddIsASchemaChange()
+    public void OidcProviderAddIncrementsVersion()
     {
         _db.OidcProviders.Add(new OidcProvider { Id = Ids.NewShortId(12), Slug = "acme" });
         Assert.True(RecordChangeInterceptor.SchemaEntriesChanged(_db.ChangeTracker));
     }
 
     [Fact]
-    public void ATableAddIsASchemaChange()
+    public void TableAddIncrementsVersion()
     {
         _db.Tables.Add(new TableDefinition { Id = Ids.NewShortId(12), Name = "T4", CreatedAt = DateTime.UtcNow });
         Assert.True(RecordChangeInterceptor.SchemaEntriesChanged(_db.ChangeTracker));

@@ -21,7 +21,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task TheBootstrapGeneratesAPreviewSecret()
+    public async Task BootstrapGeneratesPreviewSecret()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var secret = (await _db.AppSettings.FirstAsync(TestContext.Current.CancellationToken)).PreviewSecret;
@@ -30,7 +30,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ARestartKeepsTheSameSecret()
+    public async Task RestartKeepsPreviewSecret()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var first = (await _db.AppSettings.FirstAsync(TestContext.Current.CancellationToken)).PreviewSecret;
@@ -51,7 +51,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ASessionOnTheOneTimePasswordIsPennedIn()
+    public async Task OneTimePasswordSessionRequiresPasswordChange()
     {
         var user = await AccountAsync("u1", AccountRoles.Admin, mustChange: true);
         var resolved = await AdminAuth.ResolveAsync(_db, await SignedInAsync(user));
@@ -61,7 +61,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ConsumerGetsNoConsole()
+    public async Task ConsumerIsRefusedConsole()
     {
         var consumer = await AccountAsync("c1", AccountRoles.Consumer);
         var resolved = await AdminAuth.ResolveAsync(_db, await SignedInAsync(consumer));
@@ -71,7 +71,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOperatorSessionReachesTheConsole()
+    public async Task OperatorSessionOpensConsole()
     {
         var operatorAccount = await AccountAsync("o1", AccountRoles.Admin);
         var resolved = await AdminAuth.ResolveAsync(_db, await SignedInAsync(operatorAccount));
@@ -95,7 +95,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ADisabledAccountResolvesToNobody()
+    public async Task DisabledAccountResolvesToNoUser()
     {
         var account = await AccountAsync("x1", AccountRoles.Admin);
         var ctx = await SignedInAsync(account);
@@ -107,7 +107,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ASessionSurvivesTheProcessThatIssuedIt()
+    public async Task SessionIsValidAfterRestart()
     {
         var account = await AccountAsync("r1", AccountRoles.Admin);
         var ctx = await SignedInAsync(account);
@@ -117,7 +117,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task StaleCookieRemintedFromRefresh()
+    public async Task ExpiredCookieIsReissuedFromRefreshToken()
     {
         var account = await AccountAsync("s1", AccountRoles.Admin);
         var tokens = await UserTokens.IssueAsync(_db, account, DateTime.UtcNow);
@@ -130,7 +130,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ConsumerRefusedLastAdminKept()
+    public async Task ConsumerIsRefusedAndLastAdminIsKept()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         var admin = await _db.UserAccounts.SingleAsync(TestContext.Current.CancellationToken);
@@ -147,7 +147,7 @@ public class StartupGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ASessionOnAChosenPasswordIsNot()
+    public async Task ChosenPasswordSessionRequiresNoPasswordChange()
     {
         var user = await AccountAsync("u2", AccountRoles.Admin);
         Assert.False((await AdminAuth.ResolveAsync(_db, await SignedInAsync(user)))!.MustChangePassword);

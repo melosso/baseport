@@ -72,7 +72,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void RecordStreamPublished()
+    public void RecordStreamIsPublished()
     {
         var op = (Paths(Table())["/api/v1/orders/subscribe/{recordId}"] as JsonObject)?["get"] as JsonObject;
         Assert.NotNull(op);
@@ -81,7 +81,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void StreamsDocumentCap()
+    public void StreamsDocumentSubscriberLimit()
     {
         foreach (var path in new[] { "/api/v1/orders/subscribe", "/api/v1/orders/subscribe/{recordId}" })
         {
@@ -91,7 +91,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void StreamFollowsGet()
+    public void StreamRequiresGetMethod()
     {
         var t = Table();
         t.ApiMethods = "POST";
@@ -226,7 +226,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void ErrorSchemaShape()
+    public void ErrorSchemaHasTypedMembers()
     {
         var schema = ErrorSchema();
         Assert.Equal("object", schema!["type"]?.GetValue<string>());
@@ -256,7 +256,7 @@ public class OpenApiSpecTests
     };
 
     [Fact]
-    public void OnlyPublishedNameDocumented()
+    public void OnlyPublishedNameIsDocumented()
     {
 
         var t = Detailed();
@@ -301,7 +301,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void SystemIdIsDocumentedWithoutBeingHidden()
+    public void SystemIdIsDocumented()
     {
         var t = Detailed();
         var field = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Ref", DataType = "systemid", Label = "Reference" };
@@ -325,7 +325,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void FieldCarriesMetadata()
+    public void FieldIncludesMetadata()
     {
 
         var schema = (OpenApiSpec.BuildSchemas(new List<TableDefinition> { Detailed() })["SalesOrders"] as JsonObject)!;
@@ -406,7 +406,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void DisabledMethodNotDocumented()
+    public void DisabledMethodIsNotDocumented()
     {
         var t = Detailed();
         t.ApiMethods = "GET,POST";
@@ -424,7 +424,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void EmptyPathNotPublished()
+    public void EmptyPathIsNotPublished()
     {
 
         var t = Detailed();
@@ -505,7 +505,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void NoNamespaceNoGrouping()
+    public void TableWithoutNamespaceHasNoParentTag()
     {
         var tags = Tags(Named("sales-orders", ""), Named("customers", "  "));
 
@@ -548,7 +548,7 @@ public class OpenApiSpecTests
     }
 
     [Fact]
-    public void NoNullableKeyword()
+    public void DocumentOmitsNullableKeyword()
     {
         var t = Detailed();
         var tables = new List<TableDefinition> { t };
@@ -576,7 +576,7 @@ public class OpenApiSpecTests
         OpenApiSpec.BuildDocument(new DocumentInputs(tables, new AppSettings { ApiTitle = "Shop", ApiDescription = "Orders and more" }, "1.2.3", [], []));
 
     [Fact]
-    public void DocumentHeader()
+    public void DocumentHeaderUsesSettings()
     {
         var doc = Document(Table());
 

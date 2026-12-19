@@ -85,7 +85,7 @@ public class CustomerScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task OtherCustomerRowRefused()
+    public async Task OtherCustomerRowIsRefused()
     {
         var (table, fields) = await OrdersAsync();
         var globex = await OrderAsync(table, "GLOBEX", "g1");
@@ -168,7 +168,7 @@ public class CustomerScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task OtherCustomerEventRefused()
+    public async Task OtherCustomerEventIsRefused()
     {
         var (table, fields) = await OrdersAsync();
         var row = new JsonObject { ["client_id"] = "GLOBEX", ["body"] = "g1" };
@@ -178,7 +178,7 @@ public class CustomerScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task TransactionCannotTouchOtherCustomer()
+    public async Task TransactionCannotChangeOtherCustomer()
     {
         var (table, _) = await OrdersAsync();
         var globex = await OrderAsync(table, "GLOBEX", "g1");
@@ -225,7 +225,7 @@ public class CustomerScopeTests : IDisposable
     }
 
     [Fact]
-    public async Task CreatingATableChecksItsScopeField()
+    public async Task TableCreateValidatesScopeField()
     {
         await SchemaBootstrap.ApplyAsync(_db);
         TableDefinition Table(string scopeField, bool proxy = false) => new()
@@ -253,7 +253,7 @@ public class CustomerScopeTests : IDisposable
         Assert.Equal(valid, AccountValidation.ScopeProblem(scope) is null);
 
     [Fact]
-    public void AccountScopeHasALengthCap() =>
+    public void AccountScopeHasMaximumLength() =>
         Assert.NotNull(AccountValidation.ScopeProblem(new string('x', AccountValidation.ScopeMax + 1)));
 
     [Fact]

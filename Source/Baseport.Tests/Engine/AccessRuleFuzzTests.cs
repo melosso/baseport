@@ -172,7 +172,7 @@ public partial class AccessRuleFuzzTests : IDisposable
     [InlineData("$x = 1")]
     [InlineData("_USER_.id = @p0")]
     [InlineData("'_USER_.id' = 1")]
-    public async Task BreakoutRuleRefused(string rule)
+    public async Task BreakoutRuleIsRefused(string rule)
     {
         Assert.Null(await ViolationAsync(rule));
         Assert.NotNull(await RecordAccess.RuleProblemAsync(_db, _table, Fields, rule));
@@ -189,7 +189,7 @@ public partial class AccessRuleFuzzTests : IDisposable
     [InlineData("_ROW_.owner = _USER_.id")]
     [InlineData("(_ROW_.status = 'a)b' OR _ROW_.\"owner\" = ')(')")]
     [InlineData("_USER_.role IN ('consumer', 'admin')")]
-    public async Task BracketsInStringsAccepted(string rule) =>
+    public async Task BracketsInStringsAreAccepted(string rule) =>
         Assert.Null(await RecordAccess.RuleProblemAsync(_db, _table, Fields, rule));
 
     [GeneratedRegex(@"\{(\d+)\}")]

@@ -90,7 +90,7 @@ public class FieldRuleTests : IDisposable
     }
 
     [Fact]
-    public async Task RedactionNeverTouchesTheStoredRecord()
+    public async Task RedactionDoesNotChangeStoredRecord()
     {
         var (table, fields) = await PeopleAsync(salaryRead: "0");
         var record = await PersonAsync(table, "Ann", "staff", 5000);
@@ -143,7 +143,7 @@ public class FieldRuleTests : IDisposable
     }
 
     [Fact]
-    public async Task TransactionHonoursWriteRule()
+    public async Task TransactionAppliesWriteRule()
     {
         var (table, _) = await PeopleAsync(salaryWrite: "_USER_.role = 'consumer'");
         var record = await PersonAsync(table, "Ann", "visitor", 5000);

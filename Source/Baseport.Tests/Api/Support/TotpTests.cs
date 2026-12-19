@@ -21,11 +21,11 @@ public class TotpVectorTests
     [InlineData(1234567890L, "005924")]
     [InlineData(2000000000L, "279037")]
     [InlineData(20000000000L, "353130")]
-    public void Rfc6238Vectors(long unixSeconds, string expected) =>
+    public void CodeMatchesRfc6238Vectors(long unixSeconds, string expected) =>
         Assert.Equal(expected, Totp.Code(RfcKey, unixSeconds / 30));
 
     [Fact]
-    public void AdjacentStepAccepted()
+    public void AdjacentStepIsAccepted()
     {
         var now = DateTimeOffset.FromUnixTimeSeconds(1111111111).UtcDateTime;
         var step = 1111111111L / 30;
@@ -37,7 +37,7 @@ public class TotpVectorTests
     }
 
     [Fact]
-    public void UsedStepRefused()
+    public void UsedStepIsRefused()
     {
         var now = DateTimeOffset.FromUnixTimeSeconds(1111111111).UtcDateTime;
         var code = Totp.Code(RfcKey, 1111111111L / 30);
@@ -51,7 +51,7 @@ public class TotpVectorTests
     [InlineData("12345")]
     [InlineData("abcdef")]
     [InlineData("0508471")]
-    public void MalformedCodeRefused(string code) =>
+    public void MalformedCodeIsRefused(string code) =>
         Assert.False(Totp.Verify(RfcKey, code, 0, DateTime.UtcNow, out _));
 
     [Fact]
@@ -141,7 +141,7 @@ public class TotpDoorTests : IDisposable
         UserAuthEndpoints.LoginAsync(_db, Request(), new LoginRequest(username, Password, code));
 
     [Fact]
-    public async Task EnrolledAdminNeedsCode()
+    public async Task EnrolledAdminRequiresCode()
     {
         var (_, key) = await EnrolledAdminAsync("totp-doors");
 
@@ -157,7 +157,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task PublicDoorAcceptsCode()
+    public async Task PublicSignInAcceptsCode()
     {
         var (_, key) = await EnrolledAdminAsync("totp-public");
         Assert.Equal(200, Status(await PublicAsync("totp-public", Now(key))));
@@ -199,7 +199,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task WrongCodeCountsToLockout()
+    public async Task WrongCodeCountsTowardLockout()
     {
         var (_, key) = await EnrolledAdminAsync("totp-lockout");
 
@@ -210,7 +210,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task CodeNotReusable()
+    public async Task CodeIsNotReusable()
     {
         var (_, key) = await EnrolledAdminAsync("totp-replay");
         var code = Now(key);
@@ -249,7 +249,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task SetupNeedsAdmin()
+    public async Task SetupRequiresAdmin()
     {
         var (_, cookie) = await SignedInAsync("totp-consumer", AccountRoles.Consumer);
         Assert.Equal(403, Status(await AuthEndpoints.TotpSetupAsync(_db, Request(cookie))));
@@ -292,7 +292,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task SetupRefusedWhenEnabled()
+    public async Task SetupIsRefusedWhenEnabled()
     {
         var (admin, cookie) = await SignedInAsync("totp-twice", AccountRoles.Admin);
         admin.TotpSecretProtected = Secrets.Protect(Convert.ToBase64String(Totp.NewKey()));
@@ -303,7 +303,7 @@ public class TotpDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task DisableNeedsPasswordAndCode()
+    public async Task DisableRequiresPasswordAndCode()
     {
         var (admin, cookie) = await SignedInAsync("totp-off", AccountRoles.Admin);
         var key = Totp.NewKey();

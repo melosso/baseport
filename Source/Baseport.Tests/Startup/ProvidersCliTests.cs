@@ -37,7 +37,7 @@ public class ProvidersCliTests : IDisposable
     }
 
     [Fact]
-    public async Task EnablePostgresDefaults()
+    public async Task EnablePostgresUsesDefaults()
     {
         await EnsureMigratedAsync();
 
@@ -48,7 +48,7 @@ public class ProvidersCliTests : IDisposable
     }
 
     [Fact]
-    public async Task EnablePostgresWithOptions()
+    public async Task EnablePostgresAppliesOptions()
     {
         await EnsureMigratedAsync();
 
@@ -61,7 +61,7 @@ public class ProvidersCliTests : IDisposable
     }
 
     [Fact]
-    public async Task DisableTds()
+    public async Task DisableTdsUpdatesSettings()
     {
         await EnsureMigratedAsync();
         await RunAsync("tds", "enable");
@@ -73,7 +73,7 @@ public class ProvidersCliTests : IDisposable
     }
 
     [Fact]
-    public async Task PortRangeEnforced()
+    public async Task PortRangeIsEnforced()
     {
         await EnsureMigratedAsync();
 
@@ -84,7 +84,7 @@ public class ProvidersCliTests : IDisposable
     }
 
     [Fact]
-    public async Task InvalidBindRefused()
+    public async Task InvalidBindIsRefused()
     {
         await EnsureMigratedAsync();
 

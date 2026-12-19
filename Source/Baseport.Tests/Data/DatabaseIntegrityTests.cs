@@ -47,7 +47,7 @@ public sealed class DatabaseIntegrityTests : IDisposable
     [Theory]
     [InlineData(4096 * 10 + 3, 4096 * 10 + 5)]
     [InlineData(4096 * 2, 4096 * 6)]
-    public async Task DamagedPagesFail(int from, int to)
+    public async Task DamagedPagesFailIntegrityCheck(int from, int to)
     {
         Fill();
         Damage(from, to);
@@ -57,7 +57,7 @@ public sealed class DatabaseIntegrityTests : IDisposable
     }
 
     [Fact]
-    public async Task NotADatabaseFails()
+    public async Task NonDatabaseFileFailsIntegrityCheck()
     {
         await File.WriteAllTextAsync(Db, new string('x', 8192), Ct);
 
@@ -92,7 +92,7 @@ public sealed class DatabaseIntegrityTests : IDisposable
     }
 
     [Fact]
-    public async Task LeftoverWalMeansUnclean()
+    public async Task LeftoverWalMarksStartUnclean()
     {
         Fill();
         Assert.False(DatabaseIntegrity.UncleanShutdown(Db));
@@ -127,7 +127,7 @@ public sealed class DatabaseIntegrityTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckVerbExitsOneOnCorruptFile()
+    public async Task CheckReturnsOneForCorruptFile()
     {
         Fill();
         Assert.Equal(0, await DatabaseIntegrity.RunCliAsync($"Data Source={Db}", TextWriter.Null));
@@ -139,6 +139,6 @@ public sealed class DatabaseIntegrityTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckVerbExitsOneWithoutDatabase() =>
+    public async Task CheckReturnsOneWithoutDatabase() =>
         Assert.Equal(1, await DatabaseIntegrity.RunCliAsync($"Data Source={Db}", TextWriter.Null));
 }

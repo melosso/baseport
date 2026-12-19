@@ -15,7 +15,7 @@ public class SqlitePragmasTests
     public void InvalidRegexpIsNoMatch() => Assert.False(SqlitePragmas.Regexp("(", "a"));
 
     [Fact]
-    public async Task ConnectionOpensWithTheTunedSettings()
+    public async Task ConnectionHasConfiguredPragmas()
     {
         var path = Path.Combine(Path.GetTempPath(), $"baseport-pragma-{Guid.NewGuid():N}.db");
         try
@@ -42,7 +42,7 @@ public class SqlitePragmasTests
     }
 
     [Fact]
-    public async Task BootstrapPutsTheDatabaseIntoWalMode()
+    public async Task BootstrapEnablesWalMode()
     {
         var path = Path.Combine(Path.GetTempPath(), $"baseport-wal-{Guid.NewGuid():N}.db");
         try

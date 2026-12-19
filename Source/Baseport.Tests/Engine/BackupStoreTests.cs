@@ -43,7 +43,7 @@ public class BackupStoreTests : IDisposable
     }
 
     [Fact]
-    public void LowDiskRefused()
+    public void BackupIsRefusedOnLowDisk()
     {
 
         var storePath = Path.Combine(_dir, "store.db");
@@ -75,7 +75,7 @@ public class BackupStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task PruneReportsRemoved()
+    public async Task PruneReturnsRemovedCount()
     {
         var storePath = Path.Combine(_dir, "store.db");
         using var store = NewFileStore(storePath);
@@ -116,7 +116,7 @@ public class BackupStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task NoExportWithoutS3()
+    public async Task BackupWithoutS3SkipsExport()
     {
         var storePath = Path.Combine(_dir, "store.db");
         using var store = NewFileStore(storePath);
@@ -160,7 +160,7 @@ public class BackupStoreTests : IDisposable
     private static HashSet<string> Entries(ZipArchive zip) => zip.Entries.Select(e => e.FullName).ToHashSet();
 
     [Fact]
-    public async Task ArchiveHoldsEverything()
+    public async Task ArchiveContainsDatabaseUploadsAndKeys()
     {
         using var store = Instance();
 
@@ -178,7 +178,7 @@ public class BackupStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task S3ArchiveLeavesOutSigningKey()
+    public async Task S3ArchiveExcludesSigningKey()
     {
         using var store = Instance();
         var uploader = new FakeUploader();
@@ -260,7 +260,7 @@ public class BackupStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task PruneCoversLegacySnapshots()
+    public async Task PruneIncludesLegacySnapshots()
     {
         using var store = Instance();
         Directory.CreateDirectory(Backups);

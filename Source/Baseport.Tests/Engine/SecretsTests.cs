@@ -17,7 +17,7 @@ public class SecretsTests
     }
 
     [Fact]
-    public void EmptyCiphertextIsEmpty()
+    public void EmptyCiphertextDecryptsToEmpty()
     {
         Assert.Equal("", Secrets.Unprotect(""));
     }

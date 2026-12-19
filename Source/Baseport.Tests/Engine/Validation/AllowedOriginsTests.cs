@@ -15,7 +15,7 @@ public class AllowedOriginsTests
     [InlineData("not a url", "")]
     [InlineData("javascript:alert(1)", "")]
     [InlineData("", "")]
-    public void AnOriginIsReducedToSchemeHostAndPort(string raw, string expected) =>
+    public void OriginIsNormalizedToSchemeHostAndPort(string raw, string expected) =>
         Assert.Equal(expected, AllowedOrigins.Normalize(raw));
 
     [Fact]
@@ -23,7 +23,7 @@ public class AllowedOriginsTests
         Assert.True(AllowedOrigins.Allows(AllowedOrigins.Parse(""), "https://anywhere.example"));
 
     [Fact]
-    public void OnlyListedOriginsAreAllowedOnceOneIsSet()
+    public void ConfiguredListAllowsOnlyListedOrigins()
     {
         var allowed = AllowedOrigins.Parse("shop.example.com\nhttp://localhost:3000");
 
@@ -38,14 +38,14 @@ public class AllowedOriginsTests
     }
 
     [Fact]
-    public void ParsingDropsJunkAndDuplicates()
+    public void ParserRemovesInvalidAndDuplicateOrigins()
     {
         var parsed = AllowedOrigins.Parse("shop.example.com, https://shop.example.com/\nnot a url\n\n");
         Assert.Equal(new[] { "https://shop.example.com" }, parsed);
     }
 
     [Fact]
-    public void FrameAncestorsMirrorsTheSameList()
+    public void FrameAncestorsMatchesAllowedOrigins()
     {
         Assert.Equal("*", AllowedOrigins.FrameAncestors(AllowedOrigins.Parse("")));
         Assert.Equal(

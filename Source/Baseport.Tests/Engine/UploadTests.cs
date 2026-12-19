@@ -8,7 +8,7 @@ namespace Baseport.Tests;
 public class UploadTests
 {
     [Fact]
-    public async Task UploadWrittenOnSave()
+    public async Task UploadIsWrittenOnSave()
     {
         FileStore.Initialize("Data Source=baseport.db");
         var bytes = "hello"u8.ToArray();
@@ -48,7 +48,7 @@ public class UploadTests
     [InlineData("GET,POST,DELETE", "GET", "POST", false)]
     [InlineData("GET,POST,DELETE", "GET,POST", "DELETE", false)]
     [InlineData("GET,POST,PATCH,PUT,DELETE", "GET", "get", true)]
-    public void StorageNeedsBucketAndKeyMethod(string keyMethods, string bucketMethods, string method, bool allowed)
+    public void StorageRequiresBucketAndKeyMethod(string keyMethods, string bucketMethods, string method, bool allowed)
     {
         var bucket = new Bucket { ApiMethods = bucketMethods };
         Assert.Equal(allowed, BucketMethods.Allows(bucket, new UserAccount { ApiTokenMethods = keyMethods }, method));

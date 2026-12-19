@@ -32,7 +32,7 @@ public class UploadCapTests : IDisposable
         new(new MemoryStream(new byte[size]), 0, size, "file", "note.txt");
 
     [Fact]
-    public async Task OverCapRefused()
+    public async Task UploadOverLimitIsRefused()
     {
         FileStore.CapBytes = 100;
         var (first, firstError) = await FileStore.SaveAsync(File(60), "docs", TestContext.Current.CancellationToken);
@@ -46,14 +46,14 @@ public class UploadCapTests : IDisposable
     }
 
     [Fact]
-    public void FormUploadCapped()
+    public void FormUploadIsLimited()
     {
         FileStore.CapBytes = 10;
         Assert.Contains("storage is full", FileStore.Problem(File(20)));
     }
 
     [Fact]
-    public async Task DeleteFreesBytes()
+    public async Task DeleteReducesUsedBytes()
     {
         FileStore.CapBytes = 100;
         var (stored, _) = await FileStore.SaveAsync(File(60), "docs", TestContext.Current.CancellationToken);
@@ -65,7 +65,7 @@ public class UploadCapTests : IDisposable
     }
 
     [Fact]
-    public async Task UsedTotalRecounted()
+    public async Task UsedBytesAreRecounted()
     {
         await FileStore.SaveAsync(File(42), "docs", TestContext.Current.CancellationToken);
 
@@ -75,7 +75,7 @@ public class UploadCapTests : IDisposable
     }
 
     [Fact]
-    public void LowDiskRefused()
+    public void UploadIsRefusedOnLowDisk()
     {
         FileStore.MinFreeBytes = long.MaxValue / 2;
         Assert.Contains("low on disk space", FileStore.Problem(File(1)));

@@ -36,12 +36,12 @@ public class TypeDesignTests
             "Seal these classes");
 
     [Fact]
-    public void NoMutableStructs() =>
+    public void StructsAreReadOnly() =>
         Empty(OwnTypes().Where(t => t.IsValueType && !t.IsEnum && !t.IsDefined(typeof(IsReadOnlyAttribute), false)).Select(t => t.FullName!),
             "Make these structs readonly");
 
     [Fact]
-    public void NoPublicListReturns()
+    public void PublicMembersDoNotReturnList()
     {
         var types = OwnTypes().Where(t => t.IsVisible).ToList();
         var methods = types

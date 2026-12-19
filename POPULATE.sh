@@ -7,8 +7,6 @@
 #
 #   ./POPULATE.sh ADMIN_USER=admin-xxx ADMIN_PASSWORD=xxx
 #   BASE_URL=http://localhost:8080 SCALE=0.02 ./POPULATE.sh
-#
-# PORTWAY_TOKEN stays out of this repo.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,8 +24,6 @@ BASE_URL="${BASE_URL:-http://localhost:5000}"
 ADMIN_USER="${ADMIN_USER:-}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 ADMIN_NEW_PASSWORD="${ADMIN_NEW_PASSWORD:-baseport-dev-password}"
-PORTWAY_SPEC="${PORTWAY_SPEC:-https://portway-demo.melosso.com/docs/openapi/v1/openapi.json}"
-PORTWAY_TOKEN="${PORTWAY_TOKEN:-}"
 DB_PATH="${DB_PATH:-$HERE/Source/Baseport/baseport.db}"
 SCALE="${SCALE:-1}"
 
@@ -35,5 +31,4 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
 BASE_URL="$BASE_URL" ADMIN_USER="$ADMIN_USER" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
 ADMIN_NEW_PASSWORD="$ADMIN_NEW_PASSWORD" \
-PORTWAY_SPEC="$PORTWAY_SPEC" PORTWAY_TOKEN="$PORTWAY_TOKEN" \
 python3 "$HERE/Scripts/populate.py" --db "$DB_PATH" --scale "$SCALE" ${REST[@]+"${REST[@]}"}

@@ -56,7 +56,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task IndexBackfillsAndTracks()
+    public async Task IndexIncludesExistingAndNewRecords()
     {
         var before = Add("Acme Industrial", "delivered on time");
         await RecordSearch.EnsureAsync(_db);
@@ -70,7 +70,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateAndDeleteReachIndex()
+    public async Task UpdateAndDeleteChangeIndex()
     {
         var record = Add("Acme Industrial", "first");
         await RecordSearch.EnsureAsync(_db);
@@ -98,7 +98,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task UntokenizableFallsBack()
+    public async Task UntokenizableTermUsesFallbackSearch()
     {
         var record = Add("Acme Industrial", "ref !!!");
         await RecordSearch.EnsureAsync(_db);
@@ -111,7 +111,7 @@ public class RecordSearchTests : IDisposable
     [InlineData("a\0b", "ab")]
     [InlineData("one\0 two", "one")]
     [InlineData("bel\u0007here", "belhere")]
-    public void ControlCharacterDropped(string query, string expected)
+    public void ControlCharacterIsDropped(string query, string expected)
     {
         var expression = RecordSearch.MatchExpression(_table.Id, query);
 
@@ -121,7 +121,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public void ControlOnlyFallsBack() =>
+    public void ControlCharacterTermUsesFallbackSearch() =>
         Assert.Null(RecordSearch.MatchExpression(_table.Id, "\0\u0001\u0002"));
 
     [Fact]
@@ -137,7 +137,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task GeneratedColumnSurvivesTriggers()
+    public async Task GeneratedColumnWorksWithTriggers()
     {
         var record = Add("Acme Industrial", "quiet");
         await RecordSearch.EnsureAsync(_db);
@@ -149,7 +149,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task SearchStaysInTable()
+    public async Task SearchReturnsOnlyRecordsOfTable()
     {
         var other = new TableDefinition { Id = Ids.NewShortId(12), Name = "Invoices" };
         _db.Tables.Add(other);
@@ -169,7 +169,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task BestMatchFirst()
+    public async Task SearchReturnsBestMatchFirst()
     {
         Add("Acme Industrial Holdings International", "a much longer body of text that dilutes the term");
         var tight = Add("Acme", "acme");
@@ -182,7 +182,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task SortBeatsRelevance()
+    public async Task SortOverridesRelevance()
     {
         var first = Add("Acme", "acme acme acme");
         var second = Add("Acme Industrial Holdings International", "one mention only");
@@ -196,7 +196,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task MaintenanceRebuildsDrift()
+    public async Task MaintenanceRebuildsOutdatedIndex()
     {
         var record = Add("Acme Industrial", "quiet");
         await RecordSearch.EnsureAsync(_db);
@@ -211,7 +211,7 @@ public class RecordSearchTests : IDisposable
     }
 
     [Fact]
-    public async Task OldIndexReplaced()
+    public async Task OldIndexIsReplaced()
     {
         var record = Add("Acme Industrial", "quiet");
         await _db.Database.ExecuteSqlRawAsync("""CREATE VIRTUAL TABLE "_records_fts" USING fts5("Body")""", TestContext.Current.CancellationToken);

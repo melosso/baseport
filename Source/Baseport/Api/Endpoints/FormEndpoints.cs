@@ -251,7 +251,7 @@ $$"""
             var sort = visible.FirstOrDefault(f => string.IsNullOrWhiteSpace(f.ReadRule));
             var page = await ReadPageAsync(db, child, childFields, loaded.Caller, [], sort, false, null, 1, QueryEngine.MaxPageSize,
                 [new(block.RefField, "eq", refId)], ctx.RequestAborted);
-            return Results.Ok(new { rows = page.Records.Select(r => { var d = QueryEngine.Project(r, visible); d["id"] = r.Id; return d; }) });
+            return Results.Ok(new { rows = page.Records.Select(r => { var d = QueryEngine.Project(r, visible); d["_id"] = r.Id; return d; }) });
         }).RequireRateLimiting(RateLimit.List);
 
         app.MapPost("/api/forms/{fpid}/child/{childTable}", async (AppDbContext db, HttpContext ctx, string fpid, string childTable, string? refId) =>

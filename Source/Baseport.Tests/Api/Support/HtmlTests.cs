@@ -30,7 +30,7 @@ public class HtmlTests
     }
 
     [Fact]
-    public void LongIdentifierIsCut()
+    public void LongIdentifierIsTruncated()
     {
         Assert.Equal("short", Html.Shorten("short"));
         Assert.Equal(new string('x', 60), Html.Shorten(new string('x', 60)));

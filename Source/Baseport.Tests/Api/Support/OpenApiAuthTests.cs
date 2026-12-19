@@ -43,7 +43,7 @@ public class OpenApiAuthTests
         operation!["security"]!.AsArray().SelectMany(r => r!.AsObject().Select(p => p.Key)).ToList();
 
     [Fact]
-    public void AuthOffPublishesNoAuth()
+    public void DisabledAuthPublishesNoAuthRoutes()
     {
         var doc = Doc(new AppSettings { PublicRegistrationEnabled = true, AnonymousAuthEnabled = true }, new OidcButton("acme", "Acme"));
         var json = doc.ToJsonString();
@@ -55,7 +55,7 @@ public class OpenApiAuthTests
     }
 
     [Fact]
-    public void AuthOnPublishesCoreRoutes()
+    public void EnabledAuthPublishesCoreRoutes()
     {
         var paths = Paths(Doc(Open(registration: false, anonymous: false)));
 
@@ -107,7 +107,7 @@ public class OpenApiAuthTests
     }
 
     [Fact]
-    public void AnonymousRoutesCarryNoSecurity()
+    public void AnonymousRoutesHaveNoSecurity()
     {
         var paths = Paths(Doc(Open(), new OidcButton("acme", "Acme")));
 
@@ -121,7 +121,7 @@ public class OpenApiAuthTests
     }
 
     [Fact]
-    public void SelfServiceRoutesTakeUserJwtOnly()
+    public void SelfServiceRoutesRequireUserJwt()
     {
         var paths = Paths(Doc(Open()));
 
@@ -186,7 +186,7 @@ public class OpenApiAuthTests
     [Theory]
     [InlineData("""{"email_or_username":"a","password":"b","totp":"1"}""")]
     [InlineData("""{"email_or_username":"a","password":"b","extra":true}""")]
-    public void LoginRefusesUnknownMembers(string body)
+    public void LoginRejectsUnknownMembers(string body)
     {
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<LoginRequest>(body, JsonSerializerOptions.Web));
     }

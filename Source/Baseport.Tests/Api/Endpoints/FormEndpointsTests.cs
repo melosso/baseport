@@ -63,7 +63,7 @@ public class FormEndpointsTests : IDisposable
     };
 
     [Fact]
-    public async Task ResolvesBlockWithBackReference()
+    public async Task ChildTableBlockResolvesBackReference()
     {
         var (header, lines) = SeedHeaderAndLines();
         var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["Sku"]}]}""");
@@ -78,7 +78,7 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesUnnamedChildTable()
+    public async Task ChildTableBlockIsNullForTableOutsideLayout()
     {
         var (header, lines) = SeedHeaderAndLines();
         var form = Form(header.Id, "{\"rows\":[]}");
@@ -89,7 +89,7 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesFieldWithoutBackReference()
+    public async Task ChildTableRejectsFieldWithoutBackReference()
     {
         var (header, lines) = SeedHeaderAndLines();
 
@@ -115,14 +115,14 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
-    public void ChildTableIdsFindsEveryTable()
+    public void ChildTableIdsReturnsEveryTable()
     {
         var layout = """{"rows":[{"t":"child_table","table":"tbl_a"},{"t":"row"},{"t":"child_table","table":"tbl_b"}]}""";
         Assert.Equal(new[] { "tbl_a", "tbl_b" }, FormPlan.Read(layout)!.Children.Select(c => c.TableId));
     }
 
     [Fact]
-    public void ChildTableIdsEmptyForBadLayout()
+    public void ChildTableIdsReturnsEmptyForInvalidLayout()
     {
         Assert.Empty(FormPlan.Read("[]")!.Children);
         Assert.Null(FormPlan.Read("not json"));
@@ -579,7 +579,7 @@ public class FormEndpointsTests : IDisposable
     [InlineData("""[["Subject","spacer"]]""")]
     [InlineData("""[{"t":"row","cols":[{"items":["Subject"]}]}]""")]
     [InlineData("""{"rows":[{"t":"line_items","field":"Subject"}]}""")]
-    public void ReadsLegacyAndStructuredBindings(string layout) =>
+    public void LayoutReaderAcceptsLegacyAndStructuredBindings(string layout) =>
         Assert.Equal(["Subject"], FormPlan.Read(layout)!.Bindings.Keys);
 
     [Fact]
@@ -636,6 +636,29 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task ChildRowKeepsItsOwnIdField()
+    {
+        var (header, lines) = SeedHeaderAndLines();
+        lines.Fields.Add(new FieldDefinition { Id = Ids.NewShortId(12), Name = "id", DataType = "text" });
+        var form = Form(header.Id, $$"""{"rows":[{"t":"child_table","table":"{{lines.Id}}","refField":"OrderId","columns":["id"]}]}""");
+        form.Actions = "lookup";
+        form.ConfigJson = """{"matchFields":["Reference"],"resultFields":["Reference"]}""";
+        var parent = new Record { Id = Ids.NewShortId(12), TableId = header.Id, JsonData = """{"Reference":"Test"}""" };
+        var line = new Record { Id = Ids.NewShortId(12), TableId = lines.Id, JsonData = $$"""{"OrderId":"{{parent.Id}}","id":"42"}""" };
+        _db.Records.AddRange(parent, line);
+        _db.FormConfigs.Add(form);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await RecordIndexes.SyncAsync(_db, lines);
+
+        var lookup = await RequestAsync(form, "form", q: "Test");
+        var children = await RequestAsync(form, "child/{childTable}", childId: lines.Id, parentId: parent.Id, proof: (string)lookup.Body!["childToken"]!);
+
+        var row = Assert.Single(children.Body!["rows"]!.AsArray())!;
+        Assert.Equal("42", (string?)row["id"]);
+        Assert.Equal(line.Id, (string?)row["_id"]);
+    }
+
+    [Fact]
     public async Task SubmitCannotSetProtectedFields()
     {
         var table = Seed("Cases",
@@ -662,7 +685,7 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
-    public void ChildRowsNeedSubmitAction()
+    public void ChildRowsRequireSubmitAction()
     {
         var (header, _) = SeedHeaderAndLines();
         var lookup = Form(header.Id, "[]");
@@ -676,7 +699,7 @@ public class FormEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task RefusesProxyChildTable()
+    public async Task ChildTableRejectsProxy()
     {
         var header = Seed("Orders", new FieldDefinition { Id = Ids.NewShortId(12), Name = "Reference", DataType = "text" });
         var proxyLines = new TableDefinition { Id = Ids.NewShortId(12), Name = "RemoteLines", IsProxy = true, ProxyUrl = "https://example.com/lines" };

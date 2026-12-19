@@ -100,7 +100,7 @@ public class BaseportClientTests
     }
 
     [Fact]
-    public async Task SignInAdoptsTokens()
+    public async Task SignInStoresTokens()
     {
         var (client, handler) = Build();
         var expires = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
@@ -116,7 +116,7 @@ public class BaseportClientTests
     }
 
     [Fact]
-    public async Task FailedCallCarriesStatus()
+    public async Task FailedCallHasStatus()
     {
         var (client, handler) = Build();
         handler.Reply(HttpStatusCode.Unauthorized, """{"errors":["Incorrect credentials."]}""");
@@ -129,7 +129,7 @@ public class BaseportClientTests
     }
 
     [Fact]
-    public async Task ExpiredTokenRefreshed()
+    public async Task ExpiredTokenIsRefreshed()
     {
         var (client, handler) = Build();
         var expired = DateTimeOffset.UtcNow.AddSeconds(-10).ToUnixTimeSeconds();
@@ -241,7 +241,7 @@ public class BaseportClientTests
     }
 
     [Fact]
-    public async Task PasswordChangeAdoptsSession()
+    public async Task PasswordChangeStoresNewSession()
     {
         var (client, handler) = Build();
         var expires = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();

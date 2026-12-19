@@ -34,7 +34,7 @@ public class RecordIndexesTests : IDisposable
     }
 
     [Fact]
-    public void AFieldWithoutAnIdIsNeverGivenAColumn()
+    public void FieldWithoutIdGetsNoColumn()
     {
         var orphan = new FieldDefinition { Id = "", Name = "title", DataType = "text" };
         Assert.Null(RecordIndexes.ColumnFor(orphan));
@@ -64,7 +64,7 @@ public class RecordIndexesTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePlannerSeeksTheIndexInsteadOfScanning()
+    public async Task QueryPlanUsesIndex()
     {
         var plan = await ScalarAsync(
             $"""EXPLAIN QUERY PLAN SELECT 1 FROM "_records" r WHERE r."TableId" = 'x' AND r."g_{_reference.Id}" = 'A-1'""",
@@ -86,7 +86,7 @@ public class RecordIndexesTests : IDisposable
     }
 
     [Fact]
-    public async Task UniqueOffDropsIndex()
+    public async Task DisabledUniqueDropsIndex()
     {
         _reference.IsUnique = false;
         await RecordIndexes.SyncAsync(_db, _table);
@@ -118,7 +118,7 @@ public class RecordIndexesTests : IDisposable
     }
 
     [Fact]
-    public async Task DroppingAFieldTakesItsColumnWithIt()
+    public async Task FieldDeleteDropsColumn()
     {
         await RecordIndexes.DropForAsync(_db, new[] { _reference });
         await Assert.ThrowsAsync<SqliteException>(

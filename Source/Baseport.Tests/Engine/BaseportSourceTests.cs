@@ -51,7 +51,7 @@ public class BaseportSourceTests : IDisposable
     };
 
     [Fact]
-    public void DiscoversPublishedTables()
+    public void BaseportSourceListsPublishedTables()
     {
         var hidden = Published("secret-table");
         hidden.ApiEnabled = false;
@@ -66,14 +66,14 @@ public class BaseportSourceTests : IDisposable
     }
 
     [Fact]
-    public void EmptyOrForeignDocumentsListNothing()
+    public void EmptyOrForeignDocumentsListNoTables()
     {
         Assert.Empty(BaseportSource.Tables(null));
         Assert.Empty(BaseportSource.Tables(new JsonObject { ["paths"] = new JsonObject { ["/pets"] = new JsonObject { ["get"] = new JsonObject() } } }));
     }
 
     [Fact]
-    public async Task WalksRecordsByCursorAndUnwrapsData()
+    public async Task FetchReadsRecordsByCursorAndUnwrapsData()
     {
         var stub = new Stub(r =>
         {

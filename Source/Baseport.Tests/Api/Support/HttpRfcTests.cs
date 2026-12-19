@@ -117,7 +117,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Rfc9110And9111ValidatorsAndPrecedence()
+    public async Task Rfc9110And9111ValidatorsFollowPrecedence()
     {
         var created = await Send("POST", Collection, Body);
         Assert.Equal(201, created.Status);
@@ -169,7 +169,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Rfc9457ErrorsFromRoutingBindingAndHandlers()
+    public async Task Rfc9457ProblemsAreReturnedByRoutingBindingAndHandlers()
     {
         var unauthorized = await Send("GET", Collection, key: "invalid");
         Problem(unauthorized, 401);
@@ -190,7 +190,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Rfc9110NegotiationHonorsSpecificExclusions()
+    public async Task Rfc9110NegotiationAppliesSpecificExclusions()
     {
         Problem(await Send("GET", Collection, accept: "application/json;q=0, */*;q=1"), 406);
         Problem(await Send("GET", Collection, accept: "text/event-stream"), 406);
@@ -245,7 +245,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     [InlineData("POST", "/api/transaction/v1/execute", "invalid")]
     [InlineData("POST", Collection, "owner")]
     [InlineData("PATCH", null, "owner")]
-    public async Task StalledBodiesDoNotHoldWriteSlots(string method, string? path, string key)
+    public async Task StalledBodiesDoNotBlockWrites(string method, string? path, string key)
     {
         var ct = TestContext.Current.CancellationToken;
         path ??= (await Send("POST", Collection, Body)).Headers.Location.ToString();
@@ -258,7 +258,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task FullRecordQueuesAnswer429()
+    public async Task FullRecordQueuesReturn429()
     {
         async Task Full(string slots, params (string Method, string Path, string? Body)[] requests)
         {

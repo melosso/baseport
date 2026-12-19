@@ -6,7 +6,7 @@ namespace Baseport.Tests;
 public class AvatarsTests
 {
     [Fact]
-    public void DataUri_RendersSliceAvatarOnAConfiguredBackground()
+    public void DataUriRendersSliceAvatarOnConfiguredBackground()
     {
         var uri = Avatars.DataUri("ada@example.com");
 
@@ -17,13 +17,13 @@ public class AvatarsTests
     }
 
     [Fact]
-    public void DataUri_IsStableForTheSameSeed() =>
+    public void DataUriIsStableForSameSeed() =>
         Assert.Equal(Avatars.DataUri("grace@example.com"), Avatars.DataUri("grace@example.com"));
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public void DataUri_ReturnsNullWithoutASeed(string? seed) =>
+    public void DataUriReturnsNullWithoutSeed(string? seed) =>
         Assert.Null(Avatars.DataUri(seed));
 }

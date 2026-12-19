@@ -108,7 +108,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public async Task TotpResetClears()
+    public async Task TotpResetRemovesTotp()
     {
         var jane = await SeedAsync("jane", AccountRoles.Admin);
         using (var db = Open())
@@ -129,7 +129,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public async Task WeakPasswordRefused()
+    public async Task WeakPasswordIsRefused()
     {
         await SeedAsync("jane", AccountRoles.Admin);
 
@@ -138,7 +138,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public async Task UnknownAccountReported()
+    public async Task UnknownAccountIsReported()
     {
         await SeedAsync("jane", AccountRoles.Consumer);
 
@@ -155,7 +155,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public async Task ReadOnlyDatabaseExplained()
+    public async Task ReadOnlyDatabaseIsExplained()
     {
         if (OperatingSystem.IsWindows()) return;
         await SeedAsync("ro-user", AccountRoles.Consumer);
@@ -181,7 +181,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public void PermissionAdviceNeverEchoesAPassword()
+    public void PermissionAdviceOmitsPassword()
     {
         var message = AccountsCli.OpenProblem("Data Source=/x/baseport.db", ["accounts", "password", "bob", "Hunter2-secret"],
             new Microsoft.Data.Sqlite.SqliteException("readonly", 8));
@@ -195,7 +195,7 @@ public class AccountsCliTests : IDisposable
     [InlineData(14, "cannot write")]
     [InlineData(5, "locked by another process")]
     [InlineData(1, "Could not open the database")]
-    public void OpenProblemNamesTheCause(int code, string expected)
+    public void OpenProblemIncludesCause(int code, string expected)
     {
         var message = AccountsCli.OpenProblem("Data Source=/x/baseport.db", ["accounts", "list"],
             new Microsoft.Data.Sqlite.SqliteException("boom", code));
@@ -205,7 +205,7 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
-    public void QuotedArgumentsSurviveTheAdvice()
+    public void AdviceKeepsQuotedArguments()
     {
         var message = AccountsCli.OpenProblem("Data Source=/x/baseport.db", ["accounts", "rename", "old", "new name"],
             new UnauthorizedAccessException());

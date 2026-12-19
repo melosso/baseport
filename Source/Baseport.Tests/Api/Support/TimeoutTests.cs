@@ -47,7 +47,7 @@ public sealed class TimeoutTests
         Assert.Equal(Timeouts.Long, Route(method, pattern).Metadata.GetMetadata<RequestTimeoutAttribute>()?.PolicyName);
 
     [Fact]
-    public void ReadsStayOnDefault() =>
+    public void ReadsHaveDefaultTimeout() =>
         Assert.Null(Route("GET", "/api/v1/{apiName}/records").Metadata.GetMetadata<RequestTimeoutAttribute>());
 
     [Fact]

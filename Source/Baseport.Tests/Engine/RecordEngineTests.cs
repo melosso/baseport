@@ -40,7 +40,7 @@ public class RecordEngineTests : IDisposable
     private static JsonObject Json(string raw) => (JsonObject)JsonNode.Parse(raw)!;
 
     [Fact]
-    public async Task UnknownKeysStripped()
+    public async Task UnknownKeysAreStripped()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Email", DataType = "text" });
         var obj = Json("""{ "Email": "a@b.com", "Injected": "nope" }""");
@@ -54,7 +54,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task DefaultFillsOnlyAbsent()
+    public async Task DefaultAppliesOnlyToAbsentField()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Status", DataType = "text", DefaultValue = "new" });
 
@@ -68,7 +68,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task NumericBoundsEnforced()
+    public async Task NumericBoundsAreEnforced()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Qty", DataType = "number", Min = 1, Max = 10 });
 
@@ -115,7 +115,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task SystemIdIsServerSide()
+    public async Task SystemIdIsSetByServer()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "Ref", DataType = "systemid" });
         var obj = Json("""{ "Ref": "forged-by-client" }""");
@@ -126,7 +126,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task CalculatedIsServerSide()
+    public async Task CalculatedValueIsSetByServer()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Price", DataType = "number" },
@@ -186,7 +186,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task UniqueRefusedOverDuplicates()
+    public async Task UniqueIsRefusedForStoredDuplicates()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "OrderNo", DataType = "text" });
         _db.Records.Add(new Record { TableId = table.Id, Id = Ids.NewShortId(12), JsonData = """{"OrderNo":"A-1"}""", CreatedAt = DateTime.UtcNow });
@@ -204,7 +204,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task IdentifierRefusedOverBlanks()
+    public async Task IdentifierIsRefusedForStoredBlanks()
     {
         var table = Seed(new FieldDefinition { Id = Ids.NewShortId(12), Name = "OrderNo", DataType = "text", IsRequired = true });
         _db.Records.Add(new Record { TableId = table.Id, Id = Ids.NewShortId(12), JsonData = """{"OrderNo":"A-1"}""", CreatedAt = DateTime.UtcNow });
@@ -248,7 +248,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task ConcurrentWriteLoses()
+    public async Task ConcurrentWriteIsRefused()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "Customer", DataType = "text" },
@@ -298,7 +298,7 @@ public class RecordEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task DuplicateIsConflict()
+    public async Task DuplicateReturnsConflict()
     {
         var table = Seed(
             new FieldDefinition { Id = Ids.NewShortId(12), Name = "OrderNo", DataType = "text", IsUnique = true },

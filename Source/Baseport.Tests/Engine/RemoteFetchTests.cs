@@ -82,7 +82,7 @@ public class RemoteFetchTests : IDisposable
         Assert.Equal(Enumerable.Range(0, Total), rows.Select(r => r["id"]!.GetValue<int>()));
 
     [Fact]
-    public async Task ODataNextLink()
+    public async Task ODataNextLinkIsFollowed()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -98,7 +98,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task ODataSkipWithoutNextLink()
+    public async Task ODataSkipIsUsedWithoutNextLink()
     {
         var (rows, _, stub) = await Run(r => Json(new JsonObject { ["value"] = Slice(Q(r, "$skip", 0), Q(r, "$top", 999)) }), "Items", "odata");
 
@@ -107,7 +107,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkHeader()
+    public async Task LinkHeaderIsFollowed()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -121,7 +121,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task RelativeNextInBody()
+    public async Task RelativeNextUrlInBodyIsFollowed()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -138,7 +138,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task CursorInBody()
+    public async Task CursorInBodyIsFollowed()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -152,7 +152,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task PageNumberWithTotalPages()
+    public async Task PageNumberPagingReadsEveryRow()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -165,7 +165,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task OffsetWithTotal()
+    public async Task OffsetPagingReadsEveryRow()
     {
         var (rows, report, _) = await Run(r =>
         {
@@ -178,7 +178,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task SinglePage()
+    public async Task SinglePageEndsFetch()
     {
         var (rows, report, stub) = await Run(_ => Json(Slice(0, Total)));
 
@@ -188,7 +188,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task NestedDataAndExplicitPointer()
+    public async Task RecordsAreReadFromNestedDataAndPointer()
     {
         var nested = await Run(_ => Json(new JsonObject { ["data"] = new JsonObject { ["items"] = Slice(0, Total) } }));
         AllRows(nested.Rows);
@@ -199,14 +199,14 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task NoRecordListIsAnError()
+    public async Task MissingRecordListThrows()
     {
         var ex = await Assert.ThrowsAsync<RemoteFetch.FetchException>(() => Run(_ => Json(new JsonObject { ["message"] = "hi" })));
         Assert.Contains("records path", ex.Message);
     }
 
     [Fact]
-    public async Task ServerErrorMidRunIsAnError()
+    public async Task ServerErrorDuringFetchThrows()
     {
         var ex = await Assert.ThrowsAsync<RemoteFetch.FetchException>(() => Run(r =>
             Q(r, "page", 1) == 2 ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
@@ -217,7 +217,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task CrossOriginNextStops()
+    public async Task CrossOriginNextUrlStopsFetch()
     {
         var id = Ids.NewShortId(12);
         _db.Secrets.Add(new Secret { Id = id, Name = "tok", ValueProtected = Secrets.Protect("bearer-plain"), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
@@ -238,7 +238,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task RepeatedNextStops()
+    public async Task RepeatedNextUrlStopsFetch()
     {
         var (_, report, stub) = await Run(_ => Json(new JsonObject { ["items"] = Slice(0, 10), ["next"] = "/api/items?page=1" }), "items?page=1");
 
@@ -247,7 +247,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task SamePageUnderAnotherUrlStops()
+    public async Task RepeatedPageContentStopsFetch()
     {
         var (rows, report, stub) = await Run(_ => Json(new JsonObject { ["items"] = Slice(0, 10), ["next"] = "/api/items?page=1" }));
 
@@ -257,7 +257,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task DetectedStrategyHoldsForTheWholeWalk()
+    public async Task DetectedPagingStrategyAppliesToEveryPage()
     {
         var (rows, _, stub) = await Run(r =>
         {
@@ -272,7 +272,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task RowCeiling()
+    public async Task FetchStopsAtRowLimit()
     {
         var (rows, report, _) = await Run(r => Json(new JsonObject { ["items"] = Slice(Q(r, "offset", 0), 100), ["offset"] = Q(r, "offset", 0), ["total"] = Total }),
             options: new RemoteFetch.Options("items", MaxRows: 150));
@@ -282,7 +282,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task PageCeiling()
+    public async Task FetchStopsAtPageLimit()
     {
         var (rows, report, _) = await Run(r => Json(new JsonObject { ["items"] = Slice(Q(r, "offset", 0), 100), ["offset"] = Q(r, "offset", 0), ["total"] = Total }),
             options: new RemoteFetch.Options("items", MaxPages: 2));
@@ -292,7 +292,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task OversizedPage()
+    public async Task OversizedPageThrows()
     {
         var huge = new string('x', RemoteFetch.MaxBytesPerPage + 10);
 
@@ -302,13 +302,13 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task NonJson()
+    public async Task NonJsonResponseThrows()
     {
         await Assert.ThrowsAsync<RemoteFetch.FetchException>(() => Run(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>login</html>") }));
     }
 
     [Fact]
-    public async Task Timeout()
+    public async Task PageTimeoutThrows()
     {
         using var http = new HttpClient(new Slow());
         var report = new RemoteFetch.Report();
@@ -322,7 +322,7 @@ public class RemoteFetchTests : IDisposable
     }
 
     [Fact]
-    public async Task EveryPageCarriesTheCredential()
+    public async Task EveryPageRequestHasCredential()
     {
         var id = Ids.NewShortId(12);
         _db.Secrets.Add(new Secret { Id = id, Name = "tok2", ValueProtected = Secrets.Protect("k-1"), CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
@@ -347,13 +347,13 @@ public class RemoteFetchTests : IDisposable
     [InlineData("<https://a/p?page=1>; rel=\"prev\", <https://a/p?page=3>; rel=next", "https://a/p?page=3")]
     [InlineData("<https://a/p?page=3>; rel=\"last\"", null)]
     [InlineData("", null)]
-    public void LinkHeaderParsing(string header, string? next)
+    public void LinkHeaderParserReturnsNextUrl(string header, string? next)
     {
         Assert.Equal(next, RemoteFetch.LinkNext(header));
     }
 
     [Fact]
-    public void NumericNextIsNotAUrl()
+    public void NumericNextValueIsNotFollowed()
     {
         var next = RemoteFetch.Detect(new JsonObject { ["items"] = Slice(0, 1), ["next"] = "2" }, new Uri(Origin + "/api/items"), null, 1, "auto", "rest", 100);
 
