@@ -1,8 +1,5 @@
 let actionsAll = [];
-let actionFragments = false;
-let actionEditingId = null;
-let actionSteps = []; // [{ type: 'runExpression', expr }] | [{ type: 'updateRecord', setJson: { Field: expr, ... } }]
-let actionTableFieldsList = [];
+let actionSession = null; // { id, editor, doc, name, saved, step, tab, traces, samples, connections, busy }
 
 async function loadActions() {
     const actions = await ui.send('/api/_admin/actions', { failure: 'Could not load actions.' });
@@ -15,506 +12,429 @@ async function loadActions() {
 const TRIGGER_LABELS = {
     onCreate: 'On create',
     onUpdate: 'On update',
-    onDelete: 'On delete'
+    onDelete: 'On delete',
+    schedule: 'Schedule',
+    webhook: 'Webhook',
+    button: 'App button'
 };
 
 async function renderActionsList(page = 1, pageSize = 25) {
     const sort = sortState('actions', 'name');
     initSortableHeaders('actionsHead', 'actions', 'name', () => renderActionsList(1, pageSize));
     const query = new URLSearchParams({ sort: sort.key, order: sort.dir, page, pageSize });
-    const meta = actionFragments
-        ? await ui.fragment('actionsRows', `/api/_admin/fragments/actions?${query}`)
-        : renderBootstrapActions(sort, page, pageSize);
+    const meta = await ui.fragment('actionsRows', `/api/_admin/fragments/actions?${query}`);
     if (!meta) return;
     document.getElementById('actionsEmpty').classList.toggle('hidden', meta.total > 0);
-    makePager(document.getElementById('actionsPager'), {
-        page: meta.page,
-        total: meta.total,
-        perPage: meta.pageSize,
+    ui.pager(document.getElementById('actionsPager'), {
+        ...meta,
         onPage: (p) => renderActionsList(p, pageSize),
-        onPerPage: (n) => renderActionsList(1, n)
+        onPageSize: (n) => renderActionsList(1, n)
     });
 }
 
-// Static assets can refresh before a running server has the fragment route.
-function renderBootstrapActions(sort, page, pageSize) {
-    const tables = new Map(currentTables.map((t) => [t.id, t.name]));
-    const actions = actionsAll.map((a) => ({
-        id: a.id,
-        name: a.name || 'Untitled action',
-        table: tables.get(a.tableId) || '-',
-        trigger: TRIGGER_LABELS[a.triggerKind] || a.triggerKind,
-        status: a.isEnabled ? 'Enabled' : 'Disabled'
-    }));
-    actions.sort((a, b) => String(a[sort.key]).localeCompare(String(b[sort.key])));
-    if (sort.dir === 'desc') actions.reverse();
-    const rows = document.getElementById('actionsRows');
-    rows.replaceChildren();
-    for (const action of actions.slice((page - 1) * pageSize, page * pageSize)) {
-        const row = rows.insertRow();
-        row.className = 'row-link';
-        row.dataset.click = 'navigate';
-        row.dataset.args = JSON.stringify([`/actions/${action.id}`]);
-        row.insertCell().append(ui.el('strong', null, { textContent: action.name }));
-        row.insertCell().textContent = action.table;
-        row.insertCell().textContent = action.trigger;
-        row.insertCell().append(ui.el('span', 'badge', { textContent: action.status }));
-        const buttons = ui.el('div', 'field-row-actions');
-        buttons.append(ui.button('Open', null, { variant: 'btn-ghost', size: 'btn-sm' }));
-        row.insertCell().append(buttons);
-    }
-    return { page, pageSize, total: actions.length };
-}
-
-function deleteAction(id) {
-    const a = actionsAll.find((x) => x.id === id);
-    openModal({
-        title: 'Delete action',
-        message: `Are you sure you want to delete the action "${a ? a.name : id}"? Its run history goes with it.`,
-        confirmLabel: 'Delete',
-        danger: true,
-        onConfirm: async () => {
-            const res = await fetch(`/api/_admin/actions/${id}`, {
-                method: 'DELETE'
+async function newAction() {
+    if (!currentTables.length) await loadTables();
+    const tables = currentTables.filter((t) => !t.isProxy);
+    if (!tables.length) return ui.toast('Create a table first.', 'error');
+    const name = ui.field('Name', { placeholder: 'e.g. Approve small orders' });
+    const trigger = ui.field('Starts when', { type: 'select', value: 'onCreate', options: FLOW_TRIGGERS });
+    const table = ui.field('Table', {
+        type: 'select',
+        value: tables[0].id,
+        options: tables.map((t) => [t.id, t.name])
+    });
+    const body = ui.el('div');
+    body.append(name, trigger, table);
+    const create = ui.button('Create', () =>
+        ui.busy(create, async () => {
+            const action = await ui.send('/api/_admin/actions/flows', {
+                method: 'POST',
+                body: {
+                    name: name.ctrl.value,
+                    tableId: table.ctrl.value,
+                    definition: { version: 2, trigger: flowTrigger(trigger.ctrl.value), steps: [] }
+                },
+                failure: 'Could not create the action.'
             });
-            if (
-                !(await ui.handle(res, {
-                    success: 'Action deleted.',
-                    failure: 'The action could not be deleted.'
-                }))
-            )
-                return;
-            if (actionEditingId === id) return navigate('/actions');
-            await loadActions();
-        }
-    });
-}
-
-function deleteCurrentAction() {
-    if (actionEditingId) deleteAction(actionEditingId);
-}
-
-/* editor shell */
-
-function newAction() {
-    actionEditingId = null;
-    document.getElementById('actionDeleteBtn').classList.add('hidden');
-    document.getElementById('actionRunsPanel').classList.add('hidden');
-    document.getElementById('actionEditorTitle').innerText = 'New action';
-    document.getElementById('actionName').value = '';
-    document.getElementById('actionTrigger').value = 'onCreate';
-    document.getElementById('actionEnabled').checked = true;
-    document.getElementById('saveActionBtn').innerText = 'Save action';
-    document.getElementById('actionTable').disabled = false;
-    fillActionTableSelect();
-    onActionTableChange();
-    actionSteps = [];
-    renderActionSteps();
-    document.getElementById('actionEditor').classList.remove('hidden');
-    document.getElementById('actionEditor').scrollIntoView({
-        behavior: 'smooth'
-    });
-}
-
-async function editAction(id) {
-    const a = await fetch(`/api/_admin/actions/${id}`)
-        .then((r) => r.json())
-        .catch(() => null);
-    if (!a || !a.id)
-        return navigate('/actions', {
-            replace: true
-        });
-
-    actionEditingId = a.id;
-    document.getElementById('actionDeleteBtn').classList.remove('hidden');
-    refreshSidebar('actions');
-    document.getElementById('actionEditorTitle').innerText = 'Edit action';
-    document.getElementById('actionName').value = a.name || '';
-    document.getElementById('actionTrigger').value = a.triggerKind;
-    document.getElementById('actionEnabled').checked = !!a.isEnabled;
-    document.getElementById('saveActionBtn').innerText = 'Save changes';
-    fillActionTableSelect(a.tableId);
-    document.getElementById('actionTable').disabled = true; // fixed after creation, same reason as a form's table
-    onActionTableChange();
-    actionSteps = parseStepsJson(a.stepsJson);
-    renderActionSteps();
-    document.getElementById('actionRunsPanel').classList.remove('hidden');
-    await loadActionRuns(id);
-    document.getElementById('actionEditor').classList.remove('hidden');
-    document.getElementById('actionEditor').scrollIntoView({
-        behavior: 'smooth'
-    });
+            if (!action) return;
+            ui.closeSheet();
+            actionsAll = [];
+            await navigate(`/actions/${action.id}`);
+        })
+    );
+    ui.sheet('New action', body, create);
 }
 
 function closeActionEditor() {
-    actionEditingId = null;
-    refreshSidebar('actions');
-    document.getElementById('actionEditor').classList.add('hidden');
+    actionSession = null;
 }
 
-function cancelActionEditor() {
-    navigate('/actions');
+function actionDocument() {
+    return JSON.stringify([actionSession.name, actionSession.doc]);
 }
 
-function fillActionTableSelect(selected) {
-    const sel = document.getElementById('actionTable');
-    sel.innerHTML = currentTables
-        .map((t) => `<option value="${t.id}" ${t.id === selected ? 'selected' : ''}>${escapeHtml(t.name)}</option>`)
-        .join('');
+function actionChanged() {
+    return !!actionSession?.doc && actionDocument() !== actionSession.saved;
 }
 
-function onActionTableChange() {
-    const tableId = document.getElementById('actionTable').value;
-    const table = currentTables.find((t) => t.id === tableId);
-    actionTableFieldsList = table ? table.fields || [] : [];
-    renderActionSteps(); // field pickers inside updateRecord steps depend on the table
+window.addEventListener('beforeunload', (event) => {
+    if (!actionChanged()) return;
+    event.preventDefault();
+    event.returnValue = true;
+});
+
+function openActionDocument(session, editor) {
+    session.editor = editor;
+    session.name = editor.name;
+    session.doc = structuredClone(editor.definition);
+    session.saved = actionDocument();
+    session.traces = null;
 }
+
+async function editAction(id) {
+    const session = (actionSession = { id, step: 'trigger', tab: 'steps', samples: {}, responses: {} });
+    const [editor, connections, accounts] = await Promise.all([
+        ui.send(`/api/_admin/actions/${encodeURIComponent(id)}/draft`, { failure: 'Could not open this action.' }),
+        ui.send('/api/_admin/connections', { failure: 'Could not load connections.' }),
+        ui.send('/api/_admin/accounts', { failure: 'Could not load accounts.' })
+    ]);
+    if (session !== actionSession) return;
+    if (!editor || !connections || !accounts) {
+        closeActionEditor();
+        return navigate('/actions', { replace: true });
+    }
+    session.connections = connections;
+    session.accounts = accounts.filter((a) => !a.isAnonymous && !a.isDisabled);
+    openActionDocument(session, editor);
+    renderAction();
+}
+
+async function changeAction(path, method, success, body) {
+    const session = actionSession;
+    if (!session || session.busy) return null;
+    session.busy = true;
+    renderActionState();
+    try {
+        const data = await ui.send(`/api/_admin/actions/${session.id}${path}`, {
+            method,
+            body,
+            success,
+            failure: 'Could not change the action.'
+        });
+        if (!data || session !== actionSession) return null;
+        if (data.definition) {
+            openActionDocument(session, data);
+            const listed = actionsAll.find((a) => a.id === session.id);
+            if (listed) listed.name = data.name;
+            refreshSidebar('actions');
+            renderBreadcrumb(parseRoute());
+        }
+        return data;
+    } finally {
+        session.busy = false;
+        if (session === actionSession && session.doc) renderAction();
+    }
+}
+
+function saveAction() {
+    return storeAction('Action saved.');
+}
+
+function storeAction(success) {
+    const { name, doc, editor } = actionSession;
+    return changeAction('/draft', 'PUT', success, { name, definition: doc, updatedAt: editor.updatedAt });
+}
+
+async function discardAction() {
+    const session = actionSession;
+    const discard = await ui.confirm({
+        title: 'Discard changes?',
+        message: 'This returns to the last saved draft.',
+        confirmLabel: 'Discard',
+        danger: true
+    });
+    if (!discard || session !== actionSession) return;
+    openActionDocument(session, session.editor);
+    renderAction();
+}
+
+async function publishAction() {
+    const session = actionSession;
+    if (actionChanged() && !(await storeAction(null))) return;
+    if (session !== actionSession) return;
+    const issue = session.editor.issues[0];
+    if (issue) {
+        Object.assign(session, { step: issue.stepId, tab: 'steps' });
+        renderAction();
+        return ui.toast(issue.message, 'error');
+    }
+    const publish = await ui.confirm({
+        title: 'Publish action?',
+        message: session.editor.version
+            ? 'New runs use this version. Runs that already started keep theirs.'
+            : 'The action turns on and runs whenever its trigger occurs.',
+        confirmLabel: 'Publish'
+    });
+    if (publish && session === actionSession) await changeAction('/publish', 'POST', 'Action published.');
+}
+
+function actionMore(event) {
+    const { editor } = actionSession;
+    ui.menu(event, [
+        [editor.isEnabled ? 'Turn off' : 'Turn on', editor.isPublished && (() => switchAction(!editor.isEnabled))],
+        ['History', editor.version && actionHistory],
+        ['Delete', deleteAction]
+    ]);
+}
+
+async function switchAction(isEnabled) {
+    const session = actionSession;
+    if (actionChanged() && !(await storeAction(null))) return;
+    const saved = await changeAction('', 'PATCH', isEnabled ? 'Action turned on.' : 'Action turned off.', {
+        isEnabled
+    });
+    if (!saved || session !== actionSession) return;
+    await reloadAction(session);
+}
+
+async function reloadAction(session) {
+    const editor = await ui.send(`/api/_admin/actions/${session.id}/draft`, { failure: 'Could not open this action.' });
+    if (!editor || session !== actionSession) return;
+    openActionDocument(session, editor);
+    renderAction();
+}
+
+async function deleteAction() {
+    const session = actionSession;
+    const remove = await ui.confirm({
+        title: 'Delete action?',
+        message: 'This deletes the action and its history. Queued runs will not execute.',
+        confirmLabel: 'Delete',
+        danger: true
+    });
+    if (!remove || session !== actionSession || !(await changeAction('', 'DELETE', 'Action deleted.'))) return;
+    closeActionEditor();
+    actionsAll = [];
+    await navigate('/actions');
+}
+
+async function actionHistory() {
+    const session = actionSession;
+    const versions = await ui.send(`/api/_admin/actions/${session.id}/versions`, {
+        failure: 'Could not load history.'
+    });
+    if (!versions || session !== actionSession) return;
+    const body = ui.el('div');
+    for (const row of versions) {
+        formProperty(
+            body,
+            `Version ${row.version}${row.version === session.editor.version ? ' · Latest' : ''}`,
+            [ui.when(row.createdAt), row.publisher].filter(Boolean).join(' · ')
+        );
+        body.lastElementChild.append(
+            ui.button(
+                'Use as draft',
+                () => {
+                    session.doc = structuredClone(row.definition);
+                    Object.assign(session, { step: 'trigger', tab: 'steps', traces: null });
+                    ui.closeSheet();
+                    renderAction();
+                },
+                { variant: 'btn-outline' }
+            )
+        );
+    }
+    ui.sheet('History', body, ui.el('div', 'row'));
+}
+
+/* rendering */
+
+function renderActionState() {
+    const { editor, busy } = actionSession;
+    const changed = actionChanged();
+    const issues = editor.issues.length;
+    document.getElementById('actionState').textContent = [
+        !editor.isPublished
+            ? 'Not published'
+            : `${editor.isEnabled ? 'On' : 'Off'}${editor.version ? `, v${editor.version}` : ''}`,
+        changed ? 'Unsaved changes' : editor.isPublished && editor.hasDraft ? 'Unpublished changes' : '',
+        !changed && issues ? `${issues} issue${issues === 1 ? '' : 's'} to fix` : '',
+        editor.isEnabled && editor.nextRunAt ? `Next run ${ui.when(editor.nextRunAt)}` : ''
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    document.getElementById('actionDiscardBtn').disabled = busy || !changed;
+    document.getElementById('actionSaveBtn').disabled = busy || !changed;
+    document.getElementById('actionPublishBtn').disabled = busy || (!changed && !!editor.version && !editor.hasDraft);
+}
+
+function renderAction() {
+    renderActionState();
+    const { tab } = actionSession;
+    for (const name of ['steps', 'runs']) {
+        const button = document.getElementById(`actionTab-${name}`);
+        button.classList.toggle('active', tab === name);
+        button.setAttribute('aria-pressed', String(tab === name));
+    }
+    document.getElementById('actionWorkspace').classList.toggle('hidden', tab !== 'steps');
+    document.getElementById('actionRunsPanel').classList.toggle('hidden', tab !== 'runs');
+    if (tab === 'steps') renderFlow();
+    else loadActionRuns(actionSession.id);
+}
+
+function showActionTab(tab) {
+    actionSession.tab = tab;
+    renderAction();
+}
+
+/* runs */
+
+const RUN_STATUS = {
+    done: ['Done', 'status-ok'],
+    pending: ['Pending', 'status-off'],
+    closed: ['Closed', 'status-off'],
+    failed: ['Failed', 'status-bad'],
+    uncertain: ['Uncertain', 'status-bad']
+};
 
 async function loadActionRuns(id) {
     const runs = await ui.send(`/api/_admin/actions/${id}/runs`, { failure: 'Could not load recent runs.' });
-    if (!runs) return;
+    if (!runs || id !== actionSession?.id) return;
     const rows = document.getElementById('actionRunsRows');
     rows.innerHTML = runs
         .map((r) => {
-            const badgeClass =
-                r.status === 'done' ? 'badge-ok' : ['failed', 'uncertain'].includes(r.status) ? 'badge-danger' : '';
+            const [label, color] = RUN_STATUS[r.status] || [r.status, 'status-off'];
+            const detail =
+                r.status === 'pending' ? `Continues ${ui.when(r.nextAttemptAt)}. ${r.lastError}` : r.lastError;
             return `<tr>
-                <td>${escapeHtml(r.recordId)}</td>
+                <td class="muted">${escapeHtml(ui.when(r.createdAt))}</td>
+                <td class="mono-id">${escapeHtml(r.recordId || '-')}</td>
                 <td>${escapeHtml(TRIGGER_LABELS[r.triggerKind] || r.triggerKind)}</td>
-                <td><span class="badge ${badgeClass}">${escapeHtml(r.status)}</span></td>
-                <td>${r.attempts}</td>
-                <td>${r.status === 'pending' ? new Date(r.nextAttemptAt).toLocaleString() : '-'}</td>
-                <td>${escapeHtml(r.lastError || '')}</td>
+                <td><span class="${color}">${escapeHtml(label)}</span></td>
+                <td>${escapeHtml(runPosition(r))}</td>
+                <td class="r">${r.attempts}</td>
+                <td class="run-detail">${escapeHtml(detail || '-')}</td>
+                <td class="actions"></td>
             </tr>`;
         })
         .join('');
+    runs.forEach((run, i) =>
+        rows.rows[i].cells[7].append(ui.button('Inspect', () => inspectRun(run), { variant: 'btn-outline btn-sm' }))
+    );
     document.getElementById('actionRunsEmpty').classList.toggle('hidden', runs.length > 0);
 }
 
-/* steps */
+function runPosition(run) {
+    if (!run.version) return `${run.step} of ${run.steps}`;
+    return run.status === 'done' || !run.nextStep ? '-' : flowStepName(run.nextStep);
+}
 
-function parseStepsJson(stepsJson) {
-    try {
-        const parsed = JSON.parse(stepsJson || '[]');
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-        return [];
+async function inspectRun(run) {
+    const session = actionSession;
+    const trace = run.version
+        ? await ui.send(`/api/_admin/actions/${session.id}/runs/${run.id}/steps`, {
+              failure: 'Could not load the steps.'
+          })
+        : { rows: [] };
+    const reviews = run.version
+        ? await ui.send(`/api/_admin/actions/${session.id}/runs/${run.id}/reviews`, {
+              failure: 'Could not load the reviews.'
+          })
+        : [];
+    if (!trace || !reviews || session !== actionSession) return;
+    const body = ui.el('div');
+    const [label] = RUN_STATUS[run.status] || [run.status];
+    const details = {
+        Status: run.version ? `${label}, version ${run.version}` : `${label}, step ${run.step} of ${run.steps}`,
+        'Next step': run.version && run.status !== 'done' && runPosition(run),
+        Continues: run.status === 'pending' && ui.when(run.nextAttemptAt),
+        Detail: run.lastError,
+        Record: run.recordId,
+        Submission: run.receiptId,
+        Form: run.formId && `${run.formId}, release ${run.publishedRevision}`,
+        'Started by': run.actorId,
+        Queued: ui.when(run.createdAt),
+        Updated: ui.when(run.updatedAt),
+        Decision: run.decision && `${run.decision} by ${run.decidedBy}, ${ui.when(run.decidedAt)}`
+    };
+    for (const [name, value] of Object.entries(details)) if (value) formProperty(body, name, value);
+
+    if (reviews.length) body.append(ui.el('h3', '', { textContent: 'Decisions' }));
+    for (const review of reviews) {
+        const time = review.decidedAt ? ui.when(review.decidedAt) : `due ${ui.when(review.dueAt)}`;
+        formProperty(
+            body,
+            review.reviewer || 'Deleted account',
+            [`${flowOutcome(review.status)}, ${time}`, review.reason].filter(Boolean).join('. ')
+        );
+        if (review.status === 'pending')
+            body.lastElementChild.append(
+                ui.button('Reassign', () => reassignReview(review), { variant: 'btn-outline' })
+            );
     }
+    if (trace.rows.length) body.append(ui.el('h3', '', { textContent: 'Steps' }));
+    const steps = flowStepList(trace.steps || []);
+    for (const row of trace.rows) body.append(traceDetails(row, steps));
+
+    const actions = ui.el('div', 'row');
+    if (run.status === 'uncertain') {
+        const received = ui.field('The receiver confirmed that nothing arrived', { type: 'checkbox' });
+        const retry = ui.button('Retry', () => decideRun(run, 'retry'), { variant: 'btn-outline' });
+        retry.disabled = true;
+        received.addEventListener('change', (e) => (retry.disabled = !e.target.checked));
+        body.append(received);
+        actions.append(
+            ui.button('Close run', () => decideRun(run, 'close'), { variant: 'btn-outline' }),
+            retry,
+            ui.button('Mark delivered', () => decideRun(run, 'delivered'))
+        );
+    } else if (run.status === 'failed')
+        actions.append(
+            ui.button('Close run', () => decideRun(run, 'close'), { variant: 'btn-outline' }),
+            ui.button('Retry', () => decideRun(run, 'retry'))
+        );
+    ui.sheet('Action run', body, actions, { trackChanges: false });
 }
 
-function stepsToJson() {
-    return JSON.stringify(actionSteps);
+async function decideRun(run, decision) {
+    const success = {
+        retry: 'The run continues within a minute.',
+        delivered: 'Delivery recorded.',
+        close: 'Run closed.'
+    }[decision];
+    const result = await ui.send(`/api/_admin/actions/${actionSession.id}/runs/${run.id}/${decision}`, {
+        method: 'POST',
+        success,
+        failure: 'Could not update this run.'
+    });
+    if (!result) return;
+    ui.closeSheet();
+    await loadActionRuns(actionSession.id);
 }
 
-function addActionStep(type) {
-    actionSteps.push(
-        type === 'updateRecord'
-            ? { type: 'updateRecord', setJson: {} }
-            : type === 'httpRequest'
-              ? { type: 'httpRequest', url: '', method: 'POST', headers: {}, bodyTemplate: {} }
-              : { type: 'runExpression', expr: '' }
-    );
-    renderActionSteps();
-}
-
-const STEP_LABELS = {
-    updateRecord: 'update record',
-    httpRequest: 'HTTP request',
-    runExpression: 'run expression'
-};
-
-function removeActionStep(i) {
-    actionSteps.splice(i, 1);
-    renderActionSteps();
-}
-
-function renderActionSteps() {
-    const container = document.getElementById('actionSteps');
-    container.innerHTML = '';
-    document.getElementById('actionStepsEmpty').classList.toggle('hidden', actionSteps.length > 0);
-
-    actionSteps.forEach((step, i) => {
-        const el = document.createElement('div');
-        el.className = 'brow';
-
-        const head = document.createElement('div');
-        head.className = 'brow-head';
-        const type = document.createElement('span');
-        type.className = 'brow-type';
-        type.innerText = STEP_LABELS[step.type] || step.type;
-        head.appendChild(type);
-        const actions = document.createElement('div');
-        actions.className = 'brow-actions';
-        const rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'btn btn-outline btn-sm';
-        rm.innerText = '✕';
-        rm.title = 'Remove step';
-        rm.onclick = () => removeActionStep(i);
-        actions.appendChild(rm);
-        head.appendChild(actions);
-        el.appendChild(head);
-
-        if (step.type === 'runExpression') {
-            const lab = document.createElement('label');
-            lab.className = 'brow-field-label';
-            lab.innerText = 'Expression';
-            const inp = document.createElement('input');
-            inp.className = 'input input-sm';
-            inp.value = step.expr || '';
-            inp.placeholder = 'data.Qty > 0';
-            inp.oninput = () => {
-                step.expr = inp.value;
-            };
-            lab.appendChild(inp);
-            el.appendChild(lab);
-            attachFieldExprAutocomplete(inp, () => actionTableFieldsList.map((f) => f.name));
-        } else if (step.type === 'updateRecord') {
-            const rows = document.createElement('div');
-            rows.className = 'brow-container-rows';
-            Object.keys(step.setJson).forEach((fieldName) => {
-                rows.appendChild(actionSetFieldRow(step, fieldName));
+function reassignReview(review) {
+    const session = actionSession;
+    const others = session.accounts.filter((a) => a.id !== review.assigneeId);
+    const reviewer = ui.field('Reviewer', {
+        type: 'select',
+        value: '',
+        options: [['', 'Choose an account'], ...others.map((a) => [a.id, a.username])],
+        help: 'The link of the current reviewer stops working.'
+    });
+    const body = ui.el('div');
+    body.append(reviewer);
+    const save = ui.button('Reassign', () =>
+        ui.busy(save, async () => {
+            const saved = await ui.send(`/api/_admin/reviews/${review.id}/assign`, {
+                method: 'POST',
+                body: { accountId: reviewer.ctrl.value },
+                success: 'Review reassigned.',
+                failure: 'Could not reassign the review.'
             });
-            el.appendChild(rows);
-
-            const addBtn = document.createElement('button');
-            addBtn.type = 'button';
-            addBtn.className = 'btn btn-outline btn-sm';
-            addBtn.innerText = '+ Set field';
-            addBtn.style.marginTop = '.5rem';
-            addBtn.onclick = () => {
-                const first = actionTableFieldsList.find((f) => !(f.name in step.setJson));
-                if (!first) {
-                    ui.toast('Every field on this table already has a value here.', 'error');
-                    return;
-                }
-                step.setJson[first.name] = '';
-                renderActionSteps();
-            };
-            el.appendChild(addBtn);
-        } else if (step.type === 'httpRequest') {
-            el.appendChild(actionHttpRequestEditor(step));
-        }
-
-        container.appendChild(el);
-    });
-}
-
-function actionHttpRequestEditor(step) {
-    const wrap = document.createElement('div');
-    if (!step.headers) step.headers = {};
-    if (!step.bodyTemplate) step.bodyTemplate = {};
-
-    const urlLab = document.createElement('label');
-    urlLab.className = 'brow-field-label';
-    urlLab.innerText = 'URL';
-    const urlInp = document.createElement('input');
-    urlInp.className = 'input input-sm';
-    urlInp.value = step.url || '';
-    urlInp.placeholder = 'https://example.com/hook';
-    urlInp.oninput = () => {
-        step.url = urlInp.value;
-    };
-    urlLab.appendChild(urlInp);
-    wrap.appendChild(urlLab);
-
-    const methodLab = document.createElement('label');
-    methodLab.className = 'brow-field-label';
-    methodLab.innerText = 'Method';
-    const methodSel = document.createElement('select');
-    methodSel.className = 'input input-sm';
-    methodSel.innerHTML = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
-        .map((m) => `<option value="${m}" ${(step.method || 'POST') === m ? 'selected' : ''}>${m}</option>`)
-        .join('');
-    methodSel.onchange = () => {
-        step.method = methodSel.value;
-    };
-    methodLab.appendChild(methodSel);
-    wrap.appendChild(methodLab);
-
-    const retry = ui.switchRow('Receiver supports retries with Idempotency-Key', {
-        checked: step.supportsIdempotency === true,
-        disabled: !actionFragments
-    });
-    retry.ctrl.onchange = () => {
-        step.supportsIdempotency = retry.ctrl.checked;
-    };
-    wrap.appendChild(retry);
-
-    wrap.appendChild(actionKeyValueList('Headers', step.headers, '+ Add header', 'Header name', 'Value', false));
-    wrap.appendChild(actionKeyValueList('Body', step.bodyTemplate, '+ Add field', 'Field name', "'received'", true));
-    return wrap;
-}
-
-function actionKeyValueList(title, obj, addLabel, keyPlaceholder, valuePlaceholder, isExpression) {
-    const wrap = document.createElement('div');
-    const heading = document.createElement('label');
-    heading.className = 'brow-field-label';
-    heading.innerText = title;
-    wrap.appendChild(heading);
-
-    const rows = document.createElement('div');
-    rows.className = 'brow-container-rows';
-
-    function renderRows() {
-        rows.innerHTML = '';
-        Object.keys(obj).forEach((initialKey) => {
-            let currentKey = initialKey;
-            const row = document.createElement('div');
-            row.className = 'brow-fields';
-
-            const keyInp = document.createElement('input');
-            keyInp.className = 'input input-sm';
-            keyInp.value = currentKey;
-            keyInp.placeholder = keyPlaceholder;
-            keyInp.onchange = () => {
-                if (!keyInp.value || keyInp.value === currentKey) {
-                    keyInp.value = currentKey;
-                    return;
-                }
-                if (keyInp.value in obj) {
-                    keyInp.value = currentKey;
-                    ui.toast(`'${keyInp.value}' is already used here.`, 'error');
-                    return;
-                }
-                const value = obj[currentKey];
-                delete obj[currentKey];
-                obj[keyInp.value] = value;
-                currentKey = keyInp.value;
-            };
-            row.appendChild(keyInp);
-
-            const valInp = document.createElement('input');
-            valInp.className = 'input input-sm';
-            valInp.value = obj[currentKey] || '';
-            valInp.placeholder = valuePlaceholder;
-            valInp.oninput = () => {
-                obj[currentKey] = valInp.value;
-            };
-            row.appendChild(valInp);
-            if (isExpression) attachFieldExprAutocomplete(valInp, () => actionTableFieldsList.map((f) => f.name));
-
-            const rm = document.createElement('button');
-            rm.type = 'button';
-            rm.className = 'btn btn-outline btn-sm';
-            rm.innerText = '✕';
-            rm.title = 'Remove';
-            rm.onclick = () => {
-                delete obj[currentKey];
-                renderRows();
-            };
-            row.appendChild(rm);
-
-            rows.appendChild(row);
-        });
-    }
-    renderRows();
-    wrap.appendChild(rows);
-
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.className = 'btn btn-outline btn-sm';
-    addBtn.innerText = addLabel;
-    addBtn.style.marginTop = '.5rem';
-    addBtn.onclick = () => {
-        let key = keyPlaceholder;
-        let n = 1;
-        while (key in obj) key = `${keyPlaceholder}${++n}`;
-        obj[key] = '';
-        renderRows();
-    };
-    wrap.appendChild(addBtn);
-    return wrap;
-}
-
-function actionSetFieldRow(step, fieldName) {
-    const row = document.createElement('div');
-    row.className = 'brow-fields';
-
-    const fieldLab = document.createElement('label');
-    fieldLab.className = 'brow-field-label';
-    fieldLab.innerText = 'Field';
-    const fieldSel = document.createElement('select');
-    fieldSel.className = 'input input-sm';
-    fieldSel.innerHTML = actionTableFieldsList
-        .map(
-            (f) =>
-                `<option value="${f.name}" ${f.name === fieldName ? 'selected' : ''}>${escapeHtml(f.label || f.name)}</option>`
-        )
-        .join('');
-    fieldSel.onchange = () => {
-        const expr = step.setJson[fieldName];
-        delete step.setJson[fieldName];
-        step.setJson[fieldSel.value] = expr;
-        renderActionSteps();
-    };
-    fieldLab.appendChild(fieldSel);
-    row.appendChild(fieldLab);
-
-    const exprLab = document.createElement('label');
-    exprLab.className = 'brow-field-label';
-    exprLab.innerText = 'Expression';
-    const exprInp = document.createElement('input');
-    exprInp.className = 'input input-sm';
-    exprInp.value = step.setJson[fieldName] || '';
-    exprInp.placeholder = "'received'";
-    exprInp.oninput = () => {
-        step.setJson[fieldName] = exprInp.value;
-    };
-    exprLab.appendChild(exprInp);
-    row.appendChild(exprLab);
-    attachFieldExprAutocomplete(exprInp, () => actionTableFieldsList.map((f) => f.name));
-
-    const rm = document.createElement('button');
-    rm.type = 'button';
-    rm.className = 'btn btn-outline btn-sm';
-    rm.innerText = '✕';
-    rm.title = 'Remove';
-    rm.onclick = () => {
-        delete step.setJson[fieldName];
-        renderActionSteps();
-    };
-    row.appendChild(rm);
-
-    return row;
-}
-
-async function saveAction(btn) {
-    const name = document.getElementById('actionName').value.trim();
-    if (!name) {
-        ui.toast('Action name is required.', 'error');
-        return;
-    }
-    if (!actionSteps.length) {
-        ui.toast('An action needs at least one step.', 'error');
-        return;
-    }
-    const body = {
-        tableId: document.getElementById('actionTable').value,
-        name,
-        triggerKind: document.getElementById('actionTrigger').value,
-        isEnabled: document.getElementById('actionEnabled').checked,
-        stepsJson: stepsToJson()
-    };
-
-    await ui.busy(btn, async () => {
-        const isNew = !actionEditingId;
-        const res = await fetch(isNew ? '/api/_admin/actions' : `/api/_admin/actions/${actionEditingId}`, {
-            method: isNew ? 'POST' : 'PATCH',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(body)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            ui.toast(data.errors || ['The action could not be saved.'], 'error');
-            return;
-        }
-        ui.toast(isNew ? 'Action created.' : 'Action saved.', 'success');
-        await loadActions();
-        navigate(`/actions/${data.id}`, {
-            replace: true
-        });
-    });
+            if (!saved) return;
+            ui.closeSheet();
+            if (session === actionSession) renderAction();
+        })
+    );
+    ui.sheet('Reassign review', body, save);
 }

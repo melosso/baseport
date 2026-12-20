@@ -22,6 +22,8 @@ internal static class FormAccess
 
     internal static string? ReturnPath(IQueryCollection query)
     {
+        if (query.ContainsKey("app")) return PortalAccess.ReturnPath(query);
+        if (query.ContainsKey("review")) return ReviewEndpoints.Inbox + (IsId(query["review"].ToString()) ? "/" + query["review"] : "");
         var form = query["form"].ToString();
         var record = query["record"].ToString();
         if (!IsId(form) || record.Length > 0 && !IsId(record)) return null;
@@ -108,7 +110,9 @@ internal static class FormAccess
 internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<string> EditableStatuses)
 {
     internal static bool NeedsSubmission(FormConfig form, IEnumerable<FieldDefinition> visible) =>
-        For(form) != null && visible.Any(f => FieldValidation.NormalizeType(f.DataType) == "file");
+        For(form) != null && visible.Any(f => FieldValidation.NormalizeType(f.DataType) == "file") ||
+        OrderPricing.For(form) != null ||
+        FormContract.Read(form.ContractJson)?.Bindings.Any(b => b.Storage != null) == true;
 
     internal static string PublicConfig(FormConfig form)
     {
@@ -116,6 +120,7 @@ internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<
         if (!config.Remove("ownerField")) return form.ConfigJson;
         config.Remove("statusField");
         config.Remove("editableStatuses");
+        config.Remove("pricing");
         return config.ToJsonString();
     }
 

@@ -89,6 +89,12 @@ public static class FieldValidation
         catch (JsonException) { return []; }
     }
 
+    public static IReadOnlyDictionary<string, string[]>? ParseTransitions(string json)
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, string[]>>(json); }
+        catch (JsonException) { return null; }
+    }
+
     public static string? RefTableId(string optionsJson)
     {
         try
@@ -352,6 +358,15 @@ public static class FieldValidation
         else if (!string.IsNullOrWhiteSpace(f.ValidationMessage))
             errs.Add("A validation message needs a validation rule.");
 
+        if (f.Transitions.Length > 0)
+        {
+            var options = ParseOptions(f.OptionsJson);
+            if (t != "select" || depth > 0) errs.Add("Only a select field of the table can limit its changes.");
+            else if (ParseTransitions(f.Transitions) is not { Count: > 0 } changes) errs.Add("Check the allowed changes.");
+            else if (changes.SelectMany(c => (c.Value ?? [""]).Prepend(c.Key)).FirstOrDefault(v => !options.Contains(v)) is { } unknown)
+                errs.Add($"Allowed changes name '{unknown}', which is not an option.");
+        }
+
         if (!string.IsNullOrWhiteSpace(f.Currency))
         {
             f.Currency = f.Currency.Trim().ToUpperInvariant();
@@ -509,8 +524,8 @@ public static class FieldValidation
         if (string.IsNullOrWhiteSpace(action.Name)) errs.Add("Action name is required.");
         else if (action.Name.Length > 128) errs.Add("Action name is too long (max 128 characters).");
 
-        if (!ActionTriggers.All.Contains(action.TriggerKind))
-            errs.Add($"Unknown trigger '{action.TriggerKind}'. Must be one of {string.Join(", ", ActionTriggers.All)}.");
+        if (!ActionTriggers.Records.Contains(action.TriggerKind))
+            errs.Add($"Unknown trigger '{action.TriggerKind}'. Must be one of {string.Join(", ", ActionTriggers.Records)}.");
 
         var fieldNames = fields.Select(f => f.Name).ToList();
         var settableNames = fields.Where(f => !FieldTypes.Of(f).Computed).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
@@ -753,7 +768,7 @@ public static class FieldValidation
         return errs;
     }
 
-    private static readonly string[] ProxyMethods = { "GET", "POST", "PUT", "PATCH", "DELETE" };
+    internal static readonly string[] ProxyMethods = { "GET", "POST", "PUT", "PATCH", "DELETE" };
 
     private static readonly Regex ApiNamePattern = new(@"^[a-z][a-z0-9-]{1,62}$", RegexOptions.Compiled);
 
@@ -820,11 +835,14 @@ public static class FieldValidation
                     if (plan.Bindings.ContainsKey(field.Name) && !plan.Renders(field))
                         errs.Add($"'{DisplayName(field)}' cannot be displayed on this form.");
                     if (!actions.Contains(FormActions.Submit) || !FormContract.NeedsInput(field) ||
-                        config.TryGetProperty("ownerField", out var owner) && owner.ValueKind == JsonValueKind.String && owner.GetString() == field.Name) continue;
+                        Supplied("ownerField", field) || Supplied(RelatedForm.ParentField, field)) continue;
                     if (!plan.Bindings.TryGetValue(field.Name, out var condition) || condition != null || field.IsReadOnly)
                         errs.Add($"Keep '{DisplayName(field)}' visible or set a table default. The table requires a value.");
                 }
             }
+
+            bool Supplied(string key, FieldDefinition field) =>
+                config.TryGetProperty(key, out var name) && name.ValueKind == JsonValueKind.String && name.GetString() == field.Name;
 
             if (config.TryGetProperty("onSuccessRedirect", out var osr) && osr.ValueKind == JsonValueKind.String)
             {

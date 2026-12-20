@@ -103,10 +103,10 @@ public class JobsTests : IDisposable
     public void RegistryIsFixed()
     {
         Assert.Equal(
-            new[] { "backup", "heartbeat", "logs-cleanup", "session-cleanup", "query-optimizer", "search-index", "anonymous-cleanup", "file-deletions" },
+            new[] { "backup", "heartbeat", "logs-cleanup", "session-cleanup", "query-optimizer", "search-index", "anonymous-cleanup", "private-files", "file-deletions" },
             Jobs.All.Select(j => j.Key));
 
-        Assert.Equal(8, Jobs.All.Count(j => Jobs.Find(j.Key) == j));
+        Assert.Equal(9, Jobs.All.Count(j => Jobs.Find(j.Key) == j));
         Assert.Null(Jobs.Find("nope"));
     }
 
@@ -206,12 +206,12 @@ public class JobsTests : IDisposable
         await SchemaBootstrap.ApplyAsync(_db);
 
         var jobs = await _db.JobConfigs.ToListAsync(TestContext.Current.CancellationToken);
-        Assert.Equal(8, jobs.Count);
+        Assert.Equal(9, jobs.Count);
         Assert.All(jobs, j => Assert.NotNull(j.NextRunAt));
         Assert.True(jobs.Single(j => j.Key == "backup").Enabled);
         Assert.False(jobs.Single(j => j.Key == "file-deletions").Enabled);
 
         await SchemaBootstrap.ApplyAsync(_db);
-        Assert.Equal(8, await _db.JobConfigs.CountAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(9, await _db.JobConfigs.CountAsync(TestContext.Current.CancellationToken));
     }
 }

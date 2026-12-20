@@ -17,8 +17,9 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
         Guid.TryParseExact(value, "D", out var id) && id.Version == 4 && id.Variant is >= 8 and <= 11;
 
     internal static async Task<(SubmissionRequest? Request, IResult? Error)> ReadAsync(
-        HttpContext ctx, AccessCaller caller, string formId, CancellationToken ct, string? recordId = null)
+        HttpContext ctx, FormEndpoints.PublishedForm published, CancellationToken ct, string? recordId = null)
     {
+        var (caller, formId) = (published.Caller, published.Scope);
         (SubmissionRequest?, IResult) Bad(string message) => (null, ApiProblems.Write(ctx, ApiProblem.BadRequest, message));
         var key = ctx.Request.Headers["Idempotency-Key"].ToString();
         var session = ctx.Request.Headers["X-Form-Session"].ToString();
@@ -56,10 +57,11 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
                 {
                     if (files.Any(f => f.Field == file.Name)) return Bad("Send only one file per input.");
                     if (FileStore.CheckFile(file) is { } problem) return Bad(problem.Message);
+                    if (FormFiles.SafeName(file.FileName) is not { } name) return Bad("Rename the file and try again.");
                     var bytes = new byte[file.Length];
                     await using var stream = file.OpenReadStream();
                     await stream.ReadExactlyAsync(bytes, ct);
-                    files.Add(new(file.Name, Path.GetFileName(file.FileName), bytes));
+                    files.Add(new(file.Name, name, bytes));
                 }
             }
             else
@@ -85,10 +87,23 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
             if (count > RecordTransactions.MaxOperations) return Bad($"Submit at most {RecordTransactions.MaxOperations - 1} child rows.");
         }
 
+        foreach (var file in files)
+            switch (await FileScanner.ScanAsync(file.Content, ct))
+            {
+                case FileScanner.Verdict.Infected:
+                    return (null, ApiProblems.Write(ctx, ApiProblem.Unprocessable, "The file was refused by the malware scanner.",
+                        ["The file was refused by the malware scanner."], [file.Field]));
+                case FileScanner.Verdict.Unavailable:
+                    return (null, ApiProblems.Write(ctx, ApiProblem.ServiceUnavailable, "Files cannot be checked right now. Try again later."));
+            }
+
+        JsonNode? document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root));
+        if (published.Placement is { } placement) document = new JsonArray(placement.ReleaseId, document);
+        if (published.Placement?.Selected is { } selected) document = new JsonArray(selected, document);
         // The retry key stays out of storage so a digest cannot be used to guess a password input offline.
         var digest = Convert.ToHexString(HMACSHA256.HashData(Guid.Parse(key).ToByteArray(), JsonSerializer.SerializeToUtf8Bytes(new
         {
-            document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root)),
+            document = ctx.Request.Headers[OrderPricing.Header].ToString() is { Length: > 0 } quote ? new JsonArray(quote, document) : document,
             files = files.Select(f => new { f.Field, f.Name, hash = Hash(f.Content) })
         })));
         return (new(revision, parent, children, files, keyHash, digest), null);

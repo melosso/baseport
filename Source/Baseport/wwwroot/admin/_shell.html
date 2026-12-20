@@ -16,8 +16,11 @@
         <title>Baseport</title>
         <link rel="apple-touch-icon" href="/favicon.png" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin />
+        <link rel="stylesheet" href="/icons.css" />
         <link rel="stylesheet" href="/ui.css" />
         <link rel="stylesheet" href="/vendor/codemirror-bundle.css" />
+        <link rel="stylesheet" href="/portal.css" />
         <link rel="stylesheet" href="/app.css" />
     </head>
     <body>
@@ -26,25 +29,14 @@
                 <button type="button" class="topbar-btn" id="drawerSwitch" data-click="switchNavDrawer"></button>
                 <strong id="drawerTitle"></strong>
                 <button type="button" class="topbar-btn" data-click="closeNavDrawer" aria-label="Close navigation">
-                    <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        aria-hidden="true"
-                    >
-                        <path d="M6 6l12 12M6 18 18 6" />
-                    </svg>
+                    <i class="ph ph-x" aria-hidden="true"></i>
                 </button>
             </div>
         </dialog>
         <div class="shell" id="appShell" hidden>
             <aside class="sidebar" id="sidebar">
                 <div class="sidebar-brand">
-                    <img src="/favicon.svg" width="28" height="28" alt="" />
+                    <img src="/favicon.svg" width="20" height="20" alt="" />
                     <span class="brand-name">Baseport</span>
                 </div>
 
@@ -66,19 +58,7 @@
                             <span class="account-name" id="sidebarAccountName"></span>
                             <span class="account-version">v<!--__VERSION__--></span>
                         </span>
-                        <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="1.75"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            aria-hidden="true"
-                        >
-                            <path d="m8 9 4-4 4 4m-8 6 4 4 4-4" />
-                        </svg>
+                        <i class="ph ph-caret-up-down" aria-hidden="true"></i>
                     </button>
                     <div class="account-menu hidden" id="accountMenu" role="menu" aria-label="Account">
                         <div class="account-menu-head">
@@ -97,20 +77,7 @@
                                 data-args='["$event"]'
                             >
                                 Appearance
-                                <svg
-                                    class="account-menu-chevron"
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    aria-hidden="true"
-                                >
-                                    <path d="m9 18 6-6-6-6" />
-                                </svg>
+                                <i class="ph ph-caret-right account-menu-chevron" aria-hidden="true"></i>
                             </button>
                             <div class="account-submenu hidden" id="appearanceMenu" role="menu" aria-label="Appearance">
                                 <button
@@ -159,19 +126,7 @@
                         aria-expanded="true"
                         aria-label="Collapse sidebar"
                     >
-                        <svg
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            viewBox="0 0 24 24"
-                            width="20"
-                            height="20"
-                        >
-                            <rect x="3" y="4" width="18" height="16" rx="2" />
-                            <path d="M9 4v16" />
-                        </svg>
+                        <i class="ph ph-sidebar-simple" aria-hidden="true"></i>
                     </button>
                     <nav class="breadcrumb" id="breadcrumb" aria-label="Breadcrumb"></nav>
                     <div class="topbar-actions">
@@ -182,19 +137,7 @@
                             title="API reference"
                             aria-label="API reference"
                         >
-                            <svg
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                viewBox="0 0 24 24"
-                                width="20"
-                                height="20"
-                            >
-                                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-                                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-                            </svg>
+                            <i class="ph ph-book-open" aria-hidden="true"></i>
                         </button>
                         <button
                             type="button"
@@ -203,20 +146,7 @@
                             title="Toggle theme"
                             aria-label="Toggle theme"
                         >
-                            <svg
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                viewBox="0 0 24 24"
-                                width="20"
-                                height="20"
-                            >
-                                <path
-                                    d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M3 12h1m8-9v1m8 8h1m-9 8v1M5.6 5.6l.7.7m12.1-.7-.7.7m0 11.4.7.7m-12.1-.7-.7.7"
-                                />
-                            </svg>
+                            <i class="ph ph-sun" aria-hidden="true"></i>
                         </button>
                     </div>
                 </header>

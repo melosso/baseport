@@ -44,6 +44,7 @@ public class AuthTests
     [InlineData("/api/healthz", true)]
     [InlineData("/api/readyz", true)]
     [InlineData("/api/healthz/x", false)]
+    [InlineData("/api/hooks/abc", true)]
     [InlineData("/api/something-new", false)]
     public void PublicPrefixesMatchRoutes(string path, bool anonymous) =>
         Assert.Equal(anonymous, AdminAuthMiddleware.IsPublicPath(path));
@@ -303,7 +304,7 @@ public class AuthTests
     [Fact]
     public void ButtonEscapesBothContexts()
     {
-        var html = Html.Button("Delete", "deleteRecord", "it's\"bad");
+        var html = Html.IconButton("trash", "Delete", "deleteRecord", "it's\"bad");
 
         var start = html.IndexOf("data-args=\"", StringComparison.Ordinal) + "data-args=\"".Length;
         var attribute = html[start..html.IndexOf('"', start)];

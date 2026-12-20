@@ -109,6 +109,7 @@ public static class BackupStore
         var snapshot = Path.Combine(dir, name + ".db" + FileStore.PartialSuffix);
         var archive = Path.Combine(dir, name + FileStore.PartialSuffix);
         var export = Path.Combine(dir, name + ".s3" + FileStore.PartialSuffix);
+        await FileStore.ReclaimGate.WaitAsync(ct);
         try
         {
             await using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Pooling = false }.ToString()))
@@ -141,6 +142,7 @@ public static class BackupStore
         }
         finally
         {
+            FileStore.ReclaimGate.Release();
             foreach (var leftover in new[] { snapshot, archive, export })
                 File.Delete(leftover);
         }

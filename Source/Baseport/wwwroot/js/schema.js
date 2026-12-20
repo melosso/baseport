@@ -1,9 +1,7 @@
 /* schema canvas: interactive pan / zoom / drag */
 
-const pencilIcon =
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
-const trashIcon =
-    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
+const pencilIcon = ui.icon('pencil-simple');
+const trashIcon = ui.icon('trash');
 
 let savedQueries = [];
 let settingsCurrentPage = 'host';
@@ -15,7 +13,6 @@ let schemaPan = {
     y: 48
 };
 let schemaDrag = null;
-let schemaContext = null;
 
 function applySchemaTransform() {
     const stage = document.getElementById('schemaStage');
@@ -297,29 +294,6 @@ function onSchemaDragEnd() {
     document.removeEventListener('pointerup', onSchemaDragEnd);
 }
 
-function closeSchemaContext() {
-    if (schemaContext) {
-        schemaContext.remove();
-        schemaContext = null;
-    }
-}
-
-function openSchemaContext(clientX, clientY) {
-    const canvas = document.getElementById('schemaCanvas');
-    if (!canvas) return;
-    closeSchemaContext();
-    const menu = document.createElement('div');
-    menu.className = 'schema-context';
-    menu.innerHTML =
-        "<button type='button' class='btn btn-ghost btn-sm' data-click='resetSchemaLayout'>Reset layout</button>" +
-        "<button type='button' class='btn btn-ghost btn-sm' data-click='exportSchemaWebp'>Export as WebP</button>";
-    canvas.appendChild(menu);
-    const rect = canvas.getBoundingClientRect();
-    menu.style.left = Math.min(clientX - rect.left, rect.width - menu.offsetWidth - 8) + 'px';
-    menu.style.top = Math.min(clientY - rect.top, rect.height - menu.offsetHeight - 8) + 'px';
-    schemaContext = menu;
-}
-
 function resetSchemaLayout() {
     for (const pid in schemaNodes) {
         if (schemaLayout[pid]) {
@@ -483,14 +457,15 @@ function paintSchemaElement(ctx, el, left, top, z) {
     });
     canvas.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
-        openSchemaContext(ev.clientX, ev.clientY);
+        ui.menu(ev, [
+            ['Reset layout', resetSchemaLayout],
+            ['Export as WebP', exportSchemaWebp]
+        ]);
     });
-    document.addEventListener('click', closeSchemaContext);
     canvas.addEventListener(
         'wheel',
         (ev) => {
             ev.preventDefault();
-            closeSchemaContext();
             const rect = canvas.getBoundingClientRect();
             const mx = ev.clientX - rect.left,
                 my = ev.clientY - rect.top;

@@ -196,6 +196,7 @@ public static class TableEndpoints
             if (patch["isUnique"] is JsonValue uv && uv.TryGetValue<bool>(out var unique)) field.IsUnique = unique;
             if (patch["isIdentifier"] is JsonValue iv && iv.TryGetValue<bool>(out var ident)) field.IsIdentifier = ident;
             if (patch["readRule"] is JsonValue rrv && rrv.TryGetValue<string>(out var readRule)) field.ReadRule = readRule.Trim();
+            if (patch["transitions"] is JsonValue trv && trv.TryGetValue<string>(out var transitions)) field.Transitions = transitions.Trim();
             if (patch["writeRule"] is JsonValue wrv && wrv.TryGetValue<string>(out var writeRule)) field.WriteRule = writeRule.Trim();
 
             if (patch.ContainsKey("min")) field.Min = (patch["min"] as JsonValue)?.TryGetValue<double>(out var lo) == true ? lo : null;

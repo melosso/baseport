@@ -68,7 +68,8 @@ public static class ApiDtos
         f.IsIdentifier,
         f.IsReadOnly,
         f.ReadRule,
-        f.WriteRule
+        f.WriteRule,
+        f.Transitions
     };
 
     public static JsonObject WithoutSecrets(JsonObject data, IEnumerable<FieldDefinition> fields)
@@ -107,7 +108,7 @@ public static class ApiDtos
         a.UpdatedAt
     };
 
-    public static object ActionRunDto(PendingActionRun r) => new
+    internal static object ActionRunDto(PendingActionRun r, int steps, (ActionFlow Flow, int Version)? pinned = null) => new
     {
         r.Id,
         r.RecordId,
@@ -117,6 +118,16 @@ public static class ApiDtos
         r.Attempts,
         r.NextAttemptAt,
         r.LastError,
+        Step = Math.Min(r.NextStep + 1, steps),
+        Steps = steps,
+        pinned?.Version,
+        NextStep = pinned?.Flow.StepAt(r.NextStep) is { } next ? new { next.Name, next.Type } : null,
+        r.FormId,
+        r.PublishedRevision,
+        r.ReceiptId,
+        r.Decision,
+        r.DecidedBy,
+        r.DecidedAt,
         r.CreatedAt,
         r.UpdatedAt
     };
@@ -131,7 +142,8 @@ public static class ApiDtos
         f.Description,
         f.LayoutJson,
         f.ConfigJson,
-        f.IsPublished,
+        IsPublished = f.IsReleased,
+        f.Distribution,
         HasDraft = f.DraftJson is not null,
         f.CreatedAt,
         f.UpdatedAt,
@@ -139,11 +151,31 @@ public static class ApiDtos
         TableName = table?.Name
     };
 
+    // A bucket id is the operator's business. Visitors get the accepted types and the size limit.
+    private static string PublicLayout(string layoutJson)
+    {
+        if (layoutJson.Contains("\"release\"", StringComparison.Ordinal) && JsonNode.Parse(layoutJson) is JsonObject pinned && pinned["rows"] is JsonArray rows)
+        {
+            foreach (var row in rows.OfType<JsonObject>())
+                foreach (var key in new[] { "form", "release" }) row.Remove(key);
+            layoutJson = pinned.ToJsonString();
+        }
+        if (!layoutJson.Contains("\"bucket\"", StringComparison.Ordinal) ||
+            JsonNode.Parse(layoutJson) is not JsonObject layout || layout["fieldSettings"] is not JsonObject settings) return layoutJson;
+        foreach (var (_, field) in settings) (field as JsonObject)?.Remove("bucket");
+        return layout.ToJsonString();
+    }
+
+    internal static object RelatedFormSchema(RelatedForm related, IEnumerable<FieldDefinition> visible) => PublicFormSchema(
+        new FormConfig { Title = related.Form.Title, Description = related.Form.Description, LayoutJson = related.Form.LayoutJson, PublishedRevision = "" },
+        related.Table, visible, [], "", "", related.Plan.ConditionInputs());
+
     public static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields, IEnumerable<object>? childTables = null, string currency = "EUR", string timeZone = "UTC") =>
         PublicFormSchema(form, table, visibleFields, childTables, currency, timeZone, FormPlan.Read(form.LayoutJson)?.ConditionInputs());
 
     internal static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields,
-        IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs)
+        IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs,
+        IReadOnlyDictionary<string, FilePolicy>? files = null, bool placed = false)
     => new
     {
 
@@ -159,10 +191,11 @@ public static class ApiDtos
             form.IsReadOnly,
             form.Title,
             form.Description,
-            form.LayoutJson,
+            LayoutJson = PublicLayout(form.LayoutJson),
             ConfigJson = RecordPolicy.PublicConfig(form),
             ConditionInputs = conditionInputs,
-            RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields)
+            RequiresSubmission = placed || RecordPolicy.NeedsSubmission(form, visibleFields),
+            RequiresQuote = OrderPricing.For(form) != null
         },
         Table = new
         {
@@ -184,7 +217,9 @@ public static class ApiDtos
                 f.Max,
                 f.Scale,
                 f.IsRequired,
-                f.IsReadOnly
+                f.IsReadOnly,
+                Accept = files?.GetValueOrDefault(f.Id)?.Extensions,
+                files?.GetValueOrDefault(f.Id)?.MaxBytes
             }),
             MaxChildOperations = RecordTransactions.MaxOperations - 1,
             ChildTables = childTables ?? Enumerable.Empty<object>()

@@ -1,7 +1,6 @@
 function selectTable(table) {
     currentTablePublicId = table.id;
     currentTableProxyUrl = table.proxyUrl || '';
-    paintTableName(table);
     editingFieldId = null;
     fieldDraft = (table.fields || []).map(cloneField);
     fieldOriginal = {};
@@ -63,18 +62,6 @@ function normalizeApiName(input) {
         input.setSelectionRange(at, at);
     }
     markTableDirty();
-}
-
-function paintTableName(table) {
-    const name = table.name || '';
-    document.getElementById('recordsTableName').innerText = name;
-    document.getElementById('detailTableName').innerText = name;
-    document.getElementById('settingsTableName').innerText = name;
-    const info = document.getElementById('page-sub');
-    info.textContent = table.isProxy
-        ? `${table.proxyMethod || 'POST'} ${table.proxyUrl || ''}`
-        : table.description || '';
-    info.hidden = !info.textContent;
 }
 
 function tableSettingsPayload() {
@@ -254,9 +241,10 @@ function fieldConfig(f) {
             }
             if (o && o.tableId) {
                 const tb = currentTables.find((x) => x.id === o.tableId);
-                return `<span class="field-ref">${escapeHtml(tb ? tb.name : o.tableId)}</span>`;
+                return `<span class="object">${ui.icon('arrow-right')}${escapeHtml(tb ? tb.name : o.tableId)}</span>`;
             }
-            if (o && o.sourceField) return `<span class="field-ref">from ${escapeHtml(o.sourceField)}</span>`;
+            if (o && o.sourceField)
+                return `<span class="object">${ui.icon('arrow-right')}from ${escapeHtml(o.sourceField)}</span>`;
         } catch (e) {}
     }
     if (f.pattern) return `<code class="field-expr">${escapeHtml(f.pattern)}</code>`;
@@ -348,67 +336,41 @@ function initFieldTypeCombobox() {
     row.id = 'fieldTypeRow';
 }
 
-const TYPE_ICON_FAMILY = {
-    text: 'text',
-    longtext: 'text',
-    richtext: 'text',
-    slug: 'text',
+const TYPE_ICONS = {
+    text: 'text-t',
+    longtext: 'text-align-left',
+    richtext: 'text-align-left',
+    slug: 'link',
     number: 'hash',
-    currency: 'hash',
-    boolean: 'toggle',
-    date: 'calendar',
-    datetime: 'calendar',
+    currency: 'currency-eur',
+    boolean: 'check-square',
+    date: 'calendar-blank',
+    datetime: 'calendar-blank',
     time: 'clock',
-    select: 'list',
-    multiselect: 'list',
+    select: 'list-bullets',
+    multiselect: 'list-bullets',
     file: 'paperclip',
-    reference: 'arrow',
-    calculated: 'fx',
-    derived: 'fx',
-    systemid: 'key',
+    reference: 'link',
+    calculated: 'function',
+    derived: 'function',
+    systemid: 'fingerprint',
     email: 'at',
-    url: 'link',
-    json: 'braces',
-    array: 'brackets',
-    password: 'lock'
+    url: 'globe',
+    json: 'brackets-curly',
+    array: 'brackets-square',
+    password: 'key'
 };
 
-const TYPE_ICON_PATHS = {
-    text: '<path d="M4 6h16M4 12h10M4 18h13"/>',
-    hash: '<path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/>',
-    toggle: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>',
-    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
-    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
-    paperclip: '<path d="M21 12.5 12.5 21a5 5 0 0 1-7-7L14 5.5a3.5 3.5 0 0 1 5 5L10.5 19a2 2 0 0 1-3-3L15 8.5"/>',
-    arrow: '<path d="M5 12h13M13 6l6 6-6 6"/>',
-    fx: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 12h7"/>',
-    key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
-    at: '<circle cx="12" cy="12" r="4"/><path d="M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-4 7.5"/>',
-    link: '<path d="M9 15 15 9M11 6l1-1a4 4 0 0 1 6 6l-1 1M13 18l-1 1a4 4 0 0 1-6-6l1-1"/>',
-    braces: '<path d="M8 4C6 4 5 5 5 7v3c0 1-.5 2-2 2 1.5 0 2 1 2 2v3c0 2 1 3 3 3M16 4c2 0 3 1 3 3v3c0 1 .5 2 2 2-1.5 0-2 1-2 2v3c0 2-1 3-3 3"/>',
-    brackets: '<path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2"/>',
-    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
-};
+const typeIconName = (dataType) => TYPE_ICONS[dataType] || 'text-t';
 
-function typeIcon(dataType) {
-    const family = TYPE_ICON_FAMILY[dataType] || 'text';
-    return `<svg class="type-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TYPE_ICON_PATHS[family]}</svg>`;
-}
+const typeCell = (dataType, label) =>
+    `<span class="object">${ui.icon(typeIconName(dataType))}${escapeHtml(label)}</span>`;
 
-const HIDDEN_ICON =
-    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>';
-
-function fieldBadges(f) {
-    const isFn = f.dataType === 'calculated' || f.dataType === 'derived';
-    const label = escapeHtml(TYPE_LABELS.get(f.dataType) || f.dataType);
-    let cell = `<span class="type-cell${isFn ? ' calc' : ''}">${typeIcon(f.dataType)}<span class="type-label">${label}${f.isRequired ? ' *' : ''}</span>`;
-    if (f.isIdentifier) cell += `<span class="type-flag-icon" title="Identifier">${typeIcon('systemid')}</span>`;
-    if (f.isHidden) cell += `<span class="type-flag-icon" title="Hidden">${HIDDEN_ICON}</span>`;
-    cell += '</span>';
-    const words = [f.isUnique ? 'unique' : ''].filter(Boolean);
-    if (words.length) cell += `<div class="type-flags">${words.join(' · ')}</div>`;
-    return cell;
+function fieldRules(f) {
+    return [f.isRequired && 'Required', f.isUnique && 'Unique', f.isIdentifier && 'Identifier', f.isHidden && 'Hidden']
+        .filter(Boolean)
+        .map((rule) => `<span class="badge${rule === 'Identifier' ? ' badge-purple' : ''}">${rule}</span>`)
+        .join(' ');
 }
 
 const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
@@ -423,8 +385,8 @@ function fieldLimits(f) {
 }
 
 const SYSTEM_COLUMNS = [
-    ['Created', 'System column, set once when the record is written.', 'Date.now()'],
-    ['Modified', 'System column, restamped on every change.', 'Date.now()']
+    ['Created', 'Set once when the record is written.'],
+    ['Modified', 'Restamped on every change.']
 ];
 
 function renderFields(fields) {
@@ -439,18 +401,14 @@ function renderFields(fields) {
         tr.dataset.index = i;
         tr.tabIndex = 0;
         const key = fieldKey(f);
-        const extras = [fieldLimits(f), f.defaultValue ? `default: ${f.defaultValue}` : ''].filter(Boolean).join(' · ');
-        tr.innerHTML = `<td class="drag-cell" title="Drag to reorder, or Alt+Arrow" aria-hidden="true">⋮⋮</td>
-                    <td>
-                        <strong>${escapeHtml(f.name)}</strong>
-                        ${f.label && f.label !== f.name ? `<div class="muted">${escapeHtml(f.label)}</div>` : ''}
-                    </td>
-                    <td>${fieldBadges(f)}</td>
-                    <td class="field-config">
-                        ${fieldConfig(f)}
-                        ${extras ? `<div class="muted">${escapeHtml(extras)}</div>` : ''}
-                    </td>
-                    <td><div class="field-row-actions">
+        const extras = [fieldLimits(f), f.defaultValue ? `default ${f.defaultValue}` : ''].filter(Boolean).join(', ');
+        tr.innerHTML = `<td class="drag-cell" title="Drag to reorder, or Alt+Arrow" aria-hidden="true">${ui.icon('dots-six-vertical')}</td>
+                    <td><strong>${escapeHtml(f.name)}</strong></td>
+                    <td class="muted">${f.label && f.label !== f.name ? escapeHtml(f.label) : ''}</td>
+                    <td>${typeCell(f.dataType, TYPE_LABELS.get(f.dataType) || f.dataType)}</td>
+                    <td>${fieldRules(f)}</td>
+                    <td class="field-config">${fieldConfig(f)}${extras ? ` <span class="muted">${escapeHtml(extras)}</span>` : ''}</td>
+                    <td class="actions"><div class="field-row-actions">
                         <button class="icon-btn" title="Edit" aria-label="Edit ${escapeHtml(f.name)}" data-click="openFieldEditor" data-args="${escapeHtml(JSON.stringify([key]))}">${pencilIcon}</button>
                         <button class="icon-btn danger" title="Delete" aria-label="Delete ${escapeHtml(f.name)}" data-click="deleteField" data-args="${escapeHtml(JSON.stringify([key]))}">${trashIcon}</button>
                     </div></td>`;
@@ -458,13 +416,15 @@ function renderFields(fields) {
         tbody.appendChild(tr);
     });
     if (fields.length > 0) {
-        SYSTEM_COLUMNS.forEach(([name, note, expression]) => {
+        SYSTEM_COLUMNS.forEach(([name, note]) => {
             const sys = document.createElement('tr');
             sys.className = 'field-row system-field';
             sys.innerHTML = `<td class="drag-cell" aria-hidden="true"></td>
-        <td><strong>${name}</strong><div class="muted">${note}</div></td>
-        <td><span class="type-cell">${typeIcon('datetime')}<span class="type-label">Timestamp</span></span></td>
-        <td><code>${expression}</code></td>
+        <td><strong>${name}</strong></td>
+        <td></td>
+        <td>${typeCell('time', 'Timestamp')}</td>
+        <td></td>
+        <td class="muted">${note}</td>
         <td></td>`;
             tbody.appendChild(sys);
         });
@@ -673,7 +633,7 @@ function subSchemaEditor(f, isList) {
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.className = 'btn btn-outline btn-sm';
-    addBtn.innerText = isList ? '+ Add column' : '+ Add member';
+    addBtn.innerText = isList ? 'Add column' : 'Add member';
     addBtn.onclick = () => {
         cols.push({ name: '', label: '', dataType: 'text', isRequired: false });
         render();
@@ -1040,6 +1000,16 @@ function openFieldEditor(fieldId) {
                 )
             );
             document.getElementById('feConfig').addEventListener('input', syncFeDefault);
+            if (t === 'select')
+                row.append(
+                    ui.field('Allowed changes', {
+                        id: 'feTransitions',
+                        type: 'textarea',
+                        value: formatTransitions(f.transitions),
+                        placeholder: 'Pending > Confirmed, Cancelled',
+                        help: 'One value per line. Unlisted values are final. Leave empty to allow every change.'
+                    })
+                );
         } else if (t === 'reference') {
             const sel = document.createElement('select');
             sel.className = 'input';
@@ -1288,6 +1258,15 @@ async function saveFieldChanges() {
         }
     }
 
+    let transitions = '';
+    if (newType === 'select') {
+        transitions = parseTransitions(document.getElementById('feTransitions').value);
+        if (transitions === null) {
+            ui.toast('Write each allowed change as: Pending > Confirmed, Cancelled', 'error');
+            return;
+        }
+    }
+
     const newValidationExpr = document.getElementById('feValidationExpr').value.trim();
     const newValidationMessage = document.getElementById('feValidationMessage').value.trim();
     const newReadRule = document.getElementById('feReadRule').value.trim();
@@ -1372,6 +1351,7 @@ async function saveFieldChanges() {
     draft.validationMessage = newValidationMessage;
     draft.readRule = newReadRule;
     draft.writeRule = newWriteRule;
+    draft.transitions = transitions;
     if (cfg && (newType === 'calculated' || newType === 'derived')) draft.expression = cfg.value.trim();
     else if (cfg && (newType === 'select' || newType === 'multiselect'))
         draft.optionsJson = JSON.stringify(splitOptions(cfg.value));
@@ -1418,7 +1398,8 @@ function fieldPayload(f) {
         isUnique: f.isUnique,
         isIdentifier: f.isIdentifier,
         readRule: f.readRule,
-        writeRule: f.writeRule
+        writeRule: f.writeRule,
+        transitions: f.transitions
     };
 }
 

@@ -13,11 +13,12 @@ internal sealed record FormDocument(
     JsonElement Layout,
     JsonElement Config,
     FormContract? Contract = null,
-    bool NeedsReview = false)
+    bool NeedsReview = false,
+    string? Distribution = null)
 {
-    internal static FormDocument Generate(TableDefinition table, string kind, string title)
+    internal static FormDocument Generate(TableDefinition table, string kind, string title, string? owner = null)
     {
-        var fields = table.Fields.Where(FormPlan.Readable)
+        var fields = table.Fields.Where(f => FormPlan.Readable(f) && f.Name != owner)
             .OrderBy(f => f.Position).ThenBy(f => f.Id);
         if (kind == FormKinds.List)
             return new(1, title, "", [], true, JsonSerializer.SerializeToElement(new { rows = Array.Empty<object>() }),
@@ -40,7 +41,7 @@ internal sealed record FormDocument(
     internal static FormDocument Published(FormConfig form) =>
         new FormDocument(1, form.Title, form.Description, form.Kind == FormKinds.List ? [] : FormActions.Parse(form.Actions),
             form.IsReadOnly, JsonSerializer.Deserialize<JsonElement>(form.LayoutJson), JsonSerializer.Deserialize<JsonElement>(form.ConfigJson),
-            FormContract.Read(form.ContractJson), NeedsReview: form.ContractJson == "null");
+            FormContract.Read(form.ContractJson), NeedsReview: form.ContractJson == "null", Distribution: form.Distribution);
 
     internal FormDocument WithChildIds() => Layout.ValueKind is JsonValueKind.Array or JsonValueKind.Object
         ? this with { Layout = WithChildIds(Layout) } : this;
@@ -65,7 +66,7 @@ internal sealed record FormDocument(
     }
 
     internal bool IsWellFormed(string kind) =>
-        Version == 1 && Title is not null && Description is not null && Actions is not null &&
+        Version == 1 && (Distribution == null || FormDistribution.IsKnown(Distribution)) && Title is not null && Description is not null && Actions is not null &&
         (kind == FormKinds.List ? Actions.Count == 0 : Actions.Count is >= 1 and <= 4 && Actions.All(FormActions.All.Contains) && Actions.Distinct().Count() == Actions.Count) &&
         Config.ValueKind == JsonValueKind.Object && Layout.ValueKind is JsonValueKind.Object or JsonValueKind.Array &&
         Title.Length <= 1024 && Description.Length <= 4096 && Bounded(Layout, Config) &&
@@ -90,7 +91,7 @@ internal sealed record FormDocument(
 
     internal FormConfig Candidate(FormConfig form)
     {
-        var candidate = new FormConfig { Id = form.Id, TableId = form.TableId, Kind = form.Kind, IsPublished = false };
+        var candidate = new FormConfig { Id = form.Id, TableId = form.TableId, Kind = form.Kind, IsPublished = false, Distribution = form.Distribution };
         ApplyTo(candidate);
         return candidate;
     }
@@ -104,5 +105,6 @@ internal sealed record FormDocument(
         form.IsReadOnly = IsReadOnly;
         form.LayoutJson = Layout.GetRawText();
         form.ConfigJson = Config.GetRawText();
+        form.Distribution = Distribution ?? form.Distribution;
     }
 }

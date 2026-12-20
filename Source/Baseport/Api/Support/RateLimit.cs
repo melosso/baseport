@@ -10,16 +10,18 @@ public static class RateLimit
     public const string Lookup = "form-lookup";
     public const string List = "form-list";
     public const string Schema = "form-schema";
+    public const string Portal = "portal";
     public const string Auth = "auth";
     public const string Oidc = "auth-oidc";
     public const string ClientError = "client-error";
     public const string Upload = "upload";
     public const string Docs = "docs";
     public const string Health = "health";
+    public const string Hook = "hook";
 
     private static readonly (string Name, int PerMinute)[] Policies =
     {
-        (Submit, 20), (Lookup, 10), (List, 60), (Schema, 60), (Auth, 10), (Oidc, 20), (ClientError, 10), (Upload, 30), (Docs, 60), (Health, 120)
+        (Submit, 20), (Lookup, 10), (List, 60), (Schema, 60), (Portal, 600), (Auth, 10), (Oidc, 20), (ClientError, 10), (Upload, 30), (Docs, 60), (Health, 120), (Hook, 120)
     };
 
     public static string ClientKey(HttpContext ctx) =>
@@ -37,7 +39,22 @@ public static class RateLimit
     }
 
     public static string PartitionKey(HttpContext ctx, string policy) =>
-        $"{policy}:{ctx.Request.RouteValues["fpid"] ?? ""}:{ClientKey(ctx)}";
+        $"{policy}:{(policy == Portal ? "" : ctx.Request.RouteValues["fpid"] ?? "")}:{ClientKey(ctx)}";
+
+    // Colleagues share an office address, so signed-in portal calls also have a budget per account.
+    private static readonly PartitionedRateLimiter<(string User, bool Read)> PortalCallers =
+        PartitionedRateLimiter.Create<(string User, bool Read), (string, bool)>(call =>
+            RateLimitPartition.GetFixedWindowLimiter((call.User, call.Read), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = call.Read ? 240 : 30,
+                Window = TimeSpan.FromMinutes(1)
+            }));
+
+    internal static bool AllowPortal(HttpContext ctx, string user)
+    {
+        using var lease = PortalCallers.AttemptAcquire((user, HttpMethods.IsGet(ctx.Request.Method)));
+        return lease.IsAcquired;
+    }
 
     // Take a slot only after the request body is read, or a slow upload holds it for every caller.
     internal static ValueTask<RateLimitLease> RecordSlotAsync(HttpContext ctx) =>

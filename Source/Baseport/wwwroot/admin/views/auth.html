@@ -1,42 +1,23 @@
-<div id="authView" class="view">
-    <div class="page-header">
-        <div>
-            <h1>Users</h1>
-            <p class="page-sub">User accounts and authentication settings.</p>
-        </div>
-        <div class="page-actions">
-            <button class="btn btn-outline" data-click="loadAccounts">Refresh</button>
-            <button class="btn" data-click="openAccountForm">New user</button>
-        </div>
-    </div>
-    <div class="accounts-toolbar">
+<div id="authView" class="view grid-view">
+    <div class="toolbar">
         <div class="search-box">
-            <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-            >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-            </svg>
-            <input
-                type="text"
-                class="input input-sm"
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i
+            ><input
+                type="search"
+                class="input"
                 id="accountsFilter"
+                aria-label="Search"
                 placeholder="Search…"
                 data-input="renderAccounts"
             />
         </div>
-        <div class="table-pager" id="accountsPager"></div>
+        <span class="spacer"></span
+        ><button class="btn btn-ghost" data-click="loadAccounts">
+            <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>Refresh</button
+        ><button class="btn" data-click="openAccountForm">New user</button>
     </div>
     <div class="table-wrap">
-        <table class="table accounts-table">
+        <table class="table">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -53,4 +34,5 @@
         </table>
     </div>
     <p id="accountsEmpty" class="muted empty-hint">No accounts.</p>
+    <div class="table-footer" id="accountsPager"></div>
 </div>

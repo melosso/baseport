@@ -39,6 +39,9 @@ public static class Jobs
         new("anonymous-cleanup", "Anonymous cleanup", "0 15 4 * * *", true,
             "Delete abandoned anonymous accounts once no live session can reach them any more.",
             AnonymousCleanupAsync),
+        new("private-files", "Private file cleanup", "0 30 * * * *", true,
+            "Delete private form files left by replaced attachments, deleted records and interrupted uploads.",
+            async (db, _, ct) => $"Removed {await FileStore.ReclaimPrivateAsync(db, FileStore.Grace, ct)} private file(s)."),
         new("file-deletions", "File deletions", "0 0 6 * * *", false,
             "Delete uploads no record's JsonData references any more.",
             FileDeletionsAsync),
@@ -63,7 +66,7 @@ public static class Jobs
         catch (CronFormatException) { return null; }
     }
 
-    private static CronExpression Parse(string cron)
+    internal static CronExpression Parse(string cron)
     {
         var fields = cron.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return fields.Length >= 6
@@ -111,7 +114,9 @@ public static class Jobs
         if (settings.LogRetentionSec <= 0) return "Log retention is disabled; nothing to prune.";
         var cutoff = DateTime.UtcNow.AddSeconds(-settings.LogRetentionSec);
         var removed = await db.AuditLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
-        return $"Removed {removed} audit entry(ies).";
+        // Deliveries are recognized as repeats for as long as their run is kept.
+        var runs = await db.PendingActionRuns.Where(r => (r.Status == ActionRunStatus.Done || r.Status == ActionRunStatus.Closed) && r.UpdatedAt < cutoff).ExecuteDeleteAsync(ct);
+        return $"Removed {removed} audit entry(ies) and {runs} finished action run(s).";
     }
 
     private static async Task<string> FileDeletionsAsync(AppDbContext db, Serilog.ILogger log, CancellationToken ct)

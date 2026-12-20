@@ -10,10 +10,11 @@ internal sealed record FormDiagnostic(string Code, string ComponentId, string Pa
 internal sealed record FormContract(
     string Audience, bool IsReadOnly, FormMethods Operations,
     IReadOnlyList<FormContract.Binding> Bindings, IReadOnlyList<FormContract.Destination> Destinations,
-    IReadOnlyList<FormContract.Workflow> Workflows, string Permissions)
+    IReadOnlyList<FormContract.Workflow> Workflows, string Permissions,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Related = null)
 {
     internal sealed record Binding(string TableId, string FieldId, string PublicName, string DataType, string ComponentId,
-        string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion)
+        string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion, string? Storage = null)
     {
         internal static Binding From(FieldDefinition field, string component, string path)
         {
@@ -38,7 +39,8 @@ internal sealed record FormContract(
     {
         var ids = destinations.Where(d => d.WriteMethod == "local").Select(d => d.TableId).ToArray();
         if (ids.Length == 0) return [];
-        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && (updates || a.TriggerKind == ActionTriggers.OnCreate))
+        // Versioned automations are reviewed and published on their own, so a live form does not block their next version.
+        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && !a.StepsJson.StartsWith("{") && (updates || a.TriggerKind == ActionTriggers.OnCreate))
             .OrderBy(a => a.Id).Select(a => new { a.Id, a.TableId, a.StepsJson, a.TriggerKind }).ToListAsync(ct);
         return actions.Select(a => new Workflow(a.TableId, a.Id, ActionRunner.Hash(a.StepsJson), a.TriggerKind)).ToArray();
     }
@@ -48,12 +50,17 @@ internal sealed record FormContract(
 
     internal IEnumerable<string> Changes(FormContract? previous)
     {
-        if (previous == null || !Bindings.SequenceEqual(previous.Bindings)) yield return "fields";
+        if (previous == null || !Bindings.Select(b => b with { Storage = null }).SequenceEqual(previous.Bindings.Select(b => b with { Storage = null }))) yield return "fields";
+        if (!(Related ?? []).SequenceEqual(previous?.Related ?? [])) yield return "related forms";
+        if (!Stored(this).SequenceEqual(Stored(previous))) yield return "file storage";
         if (previous == null || Audience != previous.Audience || IsReadOnly != previous.IsReadOnly || Permissions != previous.Permissions)
             yield return "permissions";
         if (previous == null || !Destinations.SequenceEqual(previous.Destinations)) yield return "destinations";
         if (previous == null || Operations != previous.Operations || !Workflows.SequenceEqual(previous.Workflows)) yield return "actions";
     }
+
+    private static IEnumerable<(string, string?)> Stored(FormContract? contract) =>
+        contract?.Bindings.Where(b => b.Storage != null).Select(b => (b.FieldId, b.Storage)).Distinct().Order() ?? Enumerable.Empty<(string, string?)>();
 
     internal async Task<bool> IsCurrentAsync(AppDbContext db, TableDefinition root, CancellationToken ct)
     {
@@ -68,14 +75,23 @@ internal sealed record FormContract(
             foreach (var binding in Bindings.Where(b => b.TableId == table.Id))
             {
                 var field = table.Fields.Find(f => f.Id == binding.FieldId);
-                if (field == null || binding != Binding.From(field, binding.ComponentId, binding.Path)) return false;
+                if (field == null || binding with { Storage = null } != Binding.From(field, binding.ComponentId, binding.Path)) return false;
                 if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
                 if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
             }
             if ((Operations.Submit || table.Id != root.Id) && destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
-                !Bindings.Any(b => b.FieldId == f.Id && (b.Path == "config.ownerField" || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
+                !Bindings.Any(b => b.FieldId == f.Id && (b.Path is "config.ownerField" or "config." + RelatedForm.ParentField || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
         }
+        foreach (var storage in Bindings.Where(b => b.Storage is not (null or FormFiles.Database)).Select(b => b.Storage!).Distinct())
+            if (await FormFiles.PolicyAsync(db, storage, ct) == null) return false;
         return Workflows.SequenceEqual(await WorkflowsAsync(db, Destinations, Operations.Update, ct));
+    }
+
+    internal string? LabelOf(FieldDefinition field)
+    {
+        var path = Bindings.FirstOrDefault(b => b.FieldId == field.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
+        var target = FieldValidation.RefTableId(field.OptionsJson);
+        return path == null ? null : Bindings.FirstOrDefault(b => b.TableId == target && b.Path == path + ".label")?.FieldId;
     }
 
     internal static bool NeedsInput(FieldDefinition field) => field.IsRequired && !field.IsHidden &&
@@ -93,6 +109,6 @@ internal sealed record FormContract(
                 (await FormEndpoints.ValidateDefinitionAsync(db, form, root, ct)).Count != 0)
                 return $"Published form '{form.Title}' depends on this configuration. Change or unpublish the form first.";
         }
-        return null;
+        return await PortalAccess.ConflictAsync(db, tableId, ct) ?? await ActionEngine.ConflictAsync(db, tableId, ct);
     }
 }

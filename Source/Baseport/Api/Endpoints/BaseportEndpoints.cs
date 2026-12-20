@@ -17,7 +17,11 @@ public static class BaseportEndpoints
         app.MapTableEndpoints();
         app.MapFormEndpoints();
         app.MapFormDraftEndpoints();
+        app.MapPortalEndpoints();
+        app.MapPortalAdminEndpoints();
+        app.MapReviewEndpoints();
         app.MapActionEndpoints();
+        app.MapAutomationEndpoints();
         app.MapAdminEndpoints();
         app.MapPublicApiEndpoints();
         app.MapTransactionEndpoints();

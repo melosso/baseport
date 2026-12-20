@@ -27,26 +27,45 @@ function joinOptions(list) {
     return (list || []).map((s) => String(s).replace(/([\\,])/g, '\\$1')).join(', ');
 }
 
-function sortState(listKey, defaultKey) {
+// Stored as {"Pending":["Confirmed"]}, edited as one "Pending > Confirmed" per line.
+function parseTransitions(text) {
+    const changes = {};
+    for (const line of (text || '').split('\n').filter((l) => l.trim())) {
+        const at = line.indexOf('>');
+        const from = line.slice(0, at).trim();
+        const to = splitOptions(line.slice(at + 1));
+        if (at < 1 || !from || !to.length || Object.hasOwn(changes, from)) return null;
+        changes[from] = to;
+    }
+    return Object.keys(changes).length ? JSON.stringify(changes) : '';
+}
+
+function formatTransitions(json) {
+    return Object.entries(JSON.parse(json || '{}'))
+        .map(([from, to]) => `${from} > ${joinOptions(to)}`)
+        .join('\n');
+}
+
+function sortState(listKey, defaultKey, defaultDir = 'asc') {
     try {
         return (
             JSON.parse(localStorage.getItem('bp.sort.' + listKey)) || {
                 key: defaultKey,
-                dir: 'asc'
+                dir: defaultDir
             }
         );
     } catch (e) {
         return {
             key: defaultKey,
-            dir: 'asc'
+            dir: defaultDir
         };
     }
 }
 
-function initSortableHeaders(headRowId, listKey, defaultKey, onChange) {
+function initSortableHeaders(headRowId, listKey, defaultKey, onChange, defaultDir) {
     const headRow = document.getElementById(headRowId);
     if (!headRow) return;
-    const state = sortState(listKey, defaultKey);
+    const state = sortState(listKey, defaultKey, defaultDir);
     headRow.querySelectorAll('th[data-sort]').forEach((th) => {
         th.classList.add('sortable');
         if (!th.dataset.baseLabel) th.dataset.baseLabel = th.textContent;
@@ -55,7 +74,9 @@ function initSortableHeaders(headRowId, listKey, defaultKey, onChange) {
         if (active) th.setAttribute('aria-sort', state.dir === 'desc' ? 'descending' : 'ascending');
         else th.removeAttribute('aria-sort');
         if (!th.querySelector('button')) {
-            th.replaceChildren(ui.button(th.dataset.baseLabel, null, { variant: 'btn-ghost', size: 'btn-sm' }));
+            const button = ui.el('button', null, { type: 'button', textContent: th.dataset.baseLabel });
+            if (th.dataset.icon) button.insertAdjacentHTML('afterbegin', ui.icon(th.dataset.icon));
+            th.replaceChildren(button);
         }
         th.onclick = () => {
             const key = th.dataset.sort;
@@ -96,7 +117,8 @@ function cloneField(f) {
         isUnique: !!f.isUnique,
         isIdentifier: !!f.isIdentifier,
         readRule: f.readRule || '',
-        writeRule: f.writeRule || ''
+        writeRule: f.writeRule || '',
+        transitions: f.transitions || ''
     };
 }
 
@@ -129,6 +151,10 @@ function setView(v) {
 function applyView(v) {
     document.getElementById('builderView').classList.toggle('hidden', v !== 'builder');
     document.getElementById('recordsView').classList.toggle('hidden', v !== 'records');
+    document.getElementById('tableDetail').classList.toggle('grid-view', v === 'records');
+    document
+        .querySelectorAll('#tableDetail [data-view-only]')
+        .forEach((el) => el.classList.toggle('hidden', el.dataset.viewOnly !== v));
     document.querySelectorAll('#viewToggle .seg-btn').forEach((b) => {
         const active = b.dataset.view === v;
         b.classList.toggle('active', active);
@@ -163,6 +189,13 @@ const ROUTES = [
         /^\/forms(?:\/([\w-]+))?$/,
         (m) => ({
             section: 'forms',
+            id: m[1]
+        })
+    ],
+    [
+        /^\/apps(?:\/([\w-]+))?$/,
+        (m) => ({
+            section: 'apps',
             id: m[1]
         })
     ],
@@ -208,6 +241,8 @@ function parseRoute() {
 
 function hasUnsavedChanges() {
     if (tableDirty || fieldsDirty) return true;
+    if (typeof appChanged === 'function' && appChanged()) return true;
+    if (typeof actionChanged === 'function' && actionChanged()) return true;
     return typeof hasUnsavedFormChanges === 'function' && hasUnsavedFormChanges();
 }
 
@@ -266,6 +301,13 @@ const SECTION_ROUTES = {
         }
         await editForm(id);
     },
+    apps: async (id) => {
+        document.getElementById('appsOverview').classList.toggle('hidden', !!id);
+        document.getElementById('appEditor').classList.toggle('hidden', !id);
+        if (!id) return loadApps();
+        if (!appsAll.length) await loadApps();
+        await editApp(id);
+    },
     actions: async (id) => {
         if (!currentTables.length) await loadTables(); // the table picker needs the catalogue loaded
         if (!actionsAll.length) await loadActions();
@@ -275,10 +317,6 @@ const SECTION_ROUTES = {
         document.getElementById('actionEditor').classList.toggle('hidden', overview);
         if (overview) {
             closeActionEditor();
-            return;
-        }
-        if (id === 'new') {
-            newAction();
             return;
         }
         await editAction(id);
@@ -301,10 +339,6 @@ const SECTION_ROUTES = {
     logs: () => loadLogs()
 };
 
-function selectText(el) {
-    el.select();
-}
-
 function reloadTables() {
     return loadTables().then(() => render());
 }
@@ -313,11 +347,13 @@ async function render() {
     closeNavDrawer();
     const route = parseRoute();
     if (currentSection === 'forms') closeFormEditor();
+    closeAppEditor();
+    closeActionEditor();
     currentSection = route.section;
 
     const isTables = route.section === 'tables';
     document.getElementById('tablesArea').classList.toggle('hidden', !isTables);
-    ['forms', 'actions', 'sql', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
+    ['forms', 'apps', 'actions', 'sql', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
         document.getElementById(v + 'View').classList.toggle('active', v === route.section)
     );
 
@@ -356,7 +392,7 @@ function updateSummary(tables) {
     const records = tables.reduce((n, table) => n + (table.recordCount || 0), 0);
     const count = (n, label) => `${n.toLocaleString()} ${label}${n === 1 ? '' : 's'}`;
     document.getElementById('tablesSummary').textContent =
-        `${count(tables.length, 'table')} · ${count(records, 'record')}`;
+        `${count(tables.length, 'table')}, ${count(records, 'record')}`;
 }
 
 async function newTable() {

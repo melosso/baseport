@@ -32,10 +32,12 @@ public static class ProxyLog
         var safe = parts.Select(p =>
         {
             var name = p.Split('=')[0];
-            return Secretish.Any(s => name.Contains(s, StringComparison.OrdinalIgnoreCase)) ? $"{name}=***" : p;
+            return IsSecret(name) ? $"{name}=***" : p;
         });
         return $"{uri.GetLeftPart(UriPartial.Path)}?{string.Join("&", safe)}";
     }
+
+    internal static bool IsSecret(string name) => Secretish.Any(s => name.Contains(s, StringComparison.OrdinalIgnoreCase));
 
     private static readonly string[] Secretish = { "token", "key", "secret", "password", "auth", "sig" };
 }

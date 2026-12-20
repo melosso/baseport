@@ -59,12 +59,15 @@ public static class BackupRestore
         {
             if (BackupArchive.ReadManifest(zip) is not { } manifest) return (null, "The archive has no readable manifest.");
 
-            var listed = new Dictionary<string, long>(StringComparer.Ordinal);
+            var listed = new Dictionary<string, BackupEntry>(StringComparer.Ordinal);
             foreach (var file in manifest.Files)
-                if (EntryProblem(file.Path) is not null || !listed.TryAdd(file.Path, file.Bytes)) return (null, $"The manifest lists an unsafe or repeated entry: {file.Path}.");
+            {
+                if (EntryProblem(file.Path) is not null || !listed.TryAdd(file.Path, file)) return (null, $"The manifest lists an unsafe or repeated entry: {file.Path}.");
+                if (UploadLayout.EntryProblem(manifest.UploadLayout, file.Path) is { } layout) return (null, layout);
+            }
             if (!listed.ContainsKey(BackupArchive.DatabaseEntry)) return (null, "The archive holds no database.");
 
-            var total = listed.Values.Sum();
+            var total = listed.Values.Sum(f => f.Bytes);
             if (BackupStore.FreeBytes(staging) is { } free && free < total)
                 return (null, $"Not enough free disk space to restore: {BackupStore.Human(total)} is needed.");
 
@@ -73,7 +76,7 @@ public static class BackupRestore
             {
                 ct.ThrowIfCancellationRequested();
                 if (entry.FullName == BackupArchive.ManifestEntry || entry.FullName.EndsWith('/')) continue;
-                if (!listed.TryGetValue(entry.FullName, out var bytes) || !seen.Add(entry.FullName))
+                if (!listed.TryGetValue(entry.FullName, out var file) || !seen.Add(entry.FullName))
                     return (null, $"The archive holds an entry its manifest does not list: {entry.FullName}.");
 
                 var target = Path.GetFullPath(Path.Combine(staging, entry.FullName));
@@ -82,9 +85,13 @@ public static class BackupRestore
 
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await using var input = await entry.OpenAsync(ct);
-                await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
-                if (await CopyCappedAsync(input, output, bytes, ct) != bytes)
+                await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite);
+                if (await CopyCappedAsync(input, output, file.Bytes, ct) != file.Bytes)
                     return (null, $"The archive entry {entry.FullName} does not match the size its manifest gives.");
+                if (file.Sha256 is null) continue;
+                output.Position = 0;
+                if (!file.Sha256.Equals(Convert.ToHexString(await SHA256.HashDataAsync(output, ct)), StringComparison.OrdinalIgnoreCase))
+                    return (null, $"The archive entry {entry.FullName} does not match its checksum.");
             }
             if (seen.Count != listed.Count) return (null, "The archive is missing files its manifest lists.");
 
@@ -94,6 +101,7 @@ public static class BackupRestore
             if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(sha), System.Text.Encoding.ASCII.GetBytes(manifest.DbSha256)))
                 return (null, "The database in the archive does not match its checksum.");
 
+            UploadLayout.Adopt(Path.Combine(staging, "uploads"), manifest.UploadLayout);
             return (new RestorePlan(archive, staging, DatabaseOnly: false, listed.ContainsKey(BackupArchive.SigningKeyEntry), total), null);
         }
     }

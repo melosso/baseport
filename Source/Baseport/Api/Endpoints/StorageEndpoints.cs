@@ -65,7 +65,15 @@ public static class StorageEndpoints
         app.MapPost("/api/_admin/buckets", async (AppDbContext db, JsonObject body) =>
         {
             var now = DateTime.UtcNow;
-            var bucket = new Bucket { Id = Ids.NewShortId(12), CreatedAt = now, UpdatedAt = now };
+            if (body["visibility"]?.ToString() is not ("public" or "private"))
+                return Results.BadRequest(new { errors = new[] { "Choose whether the bucket is public or private." } });
+            var bucket = new Bucket
+            {
+                Id = Ids.NewShortId(12),
+                IsPrivate = body["visibility"]!.ToString() == "private",
+                CreatedAt = now,
+                UpdatedAt = now
+            };
             Apply(bucket, body);
             if (await ProblemsAsync(db, bucket) is { Count: > 0 } errors) return Results.BadRequest(new { errors });
 
@@ -78,6 +86,8 @@ public static class StorageEndpoints
         {
             var bucket = await db.Buckets.FirstOrDefaultAsync(b => b.Id == id);
             if (bucket is null) return Results.NotFound();
+            if (body["visibility"] is { } visibility && visibility.ToString() != Visibility(bucket))
+                return Results.BadRequest(new { errors = new[] { "Visibility cannot change. Create another bucket and select it in the form." } });
 
             Apply(bucket, body);
             if (await ProblemsAsync(db, bucket) is { Count: > 0 } errors) return Results.BadRequest(new { errors });
@@ -87,13 +97,17 @@ public static class StorageEndpoints
             return Results.Ok(BucketDto(bucket));
         });
 
-        app.MapDelete("/api/_admin/buckets/{id}", async (AppDbContext db, string id) =>
+        app.MapDelete("/api/_admin/buckets/{id}", async (AppDbContext db, string id, CancellationToken ct) =>
         {
-            var bucket = await db.Buckets.FirstOrDefaultAsync(b => b.Id == id);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var bucket = await db.Buckets.FirstOrDefaultAsync(b => b.Id == id, ct);
             if (bucket is null) return Results.NotFound();
+            if (bucket.IsPrivate && await FormFiles.IsBucketUsedAsync(db, id, ct))
+                return Results.Conflict(new { errors = new[] { "A form or a stored file uses this bucket." } });
 
             db.Buckets.Remove(bucket);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             return Results.Ok(new { deleted = bucket.Id });
         });
     }
@@ -108,7 +122,7 @@ public static class StorageEndpoints
             return new(null, Error(ctx, ApiProblem.Unauthorized, "Missing or invalid bearer token."));
 
         var bucket = FileStore.IsBucket(name)
-            ? await db.Buckets.AsNoTracking().FirstOrDefaultAsync(b => b.Name == name && b.ApiEnabled, ctx.RequestAborted)
+            ? await db.Buckets.AsNoTracking().FirstOrDefaultAsync(b => b.Name == name && b.ApiEnabled && !b.IsPrivate, ctx.RequestAborted)
             : null;
         if (bucket is null) return new(null, Error(ctx, ApiProblem.NotFound, "No such bucket."));
 
@@ -166,16 +180,22 @@ public static class StorageEndpoints
         if (bucket.Description.Length > 2000) errors.Add("The description is too long (max 2000 characters).");
         if (BucketMethods.ContentTypes(bucket).FirstOrDefault(t => !ContentTypePattern.IsMatch(t)) is { } bad)
             errors.Add($"'{bad}' is not a content type.");
+        if (bucket.IsPrivate && bucket.ApiEnabled)
+            errors.Add("A private bucket has no storage API.");
         if (bucket.ApiEnabled && BucketMethods.Parse(bucket.ApiMethods).Count == 0)
             errors.Add("An enabled bucket needs at least one method.");
         return errors;
     }
+
+    private static string Visibility(Bucket b) => b.IsPrivate ? "private" : "public";
 
     private static object BucketDto(Bucket b) => new
     {
         b.Id,
         b.Name,
         b.Description,
+        Visibility = Visibility(b),
+        Accept = b.IsPrivate ? FormFiles.Policy(b).Extensions : null,
         b.ApiEnabled,
         ApiMethods = BucketMethods.Parse(b.ApiMethods),
         b.AllowJwt,

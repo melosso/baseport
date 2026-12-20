@@ -102,6 +102,7 @@ public static class QueryEngine
         Cursor? cursor = null,
         string? systemSort = null,
         bool literal = false,
+        string? recordId = null,
         CancellationToken ct = default)
     {
         page = Math.Max(1, page);
@@ -113,10 +114,16 @@ public static class QueryEngine
         if (accessFields is not null && RecordAccess.ListClause(table, accessFields, "r", access, args) is { } clause)
             where += $" AND ({clause})";
 
+        if (recordId != null)
+        {
+            where += $" AND r.\"Id\" = {{{args.Count}}}";
+            args.Add(recordId);
+        }
+
         foreach (var f in filters ?? Array.Empty<Filter>())
         {
             var slot = args.Count;
-            args.Add(f.Value);
+            args.Add(f.Operator == "contains" ? f.Value : Typed(f));
             where += f.Operator switch
             {
                 "ne" => $" AND {Column(f.Field)} <> {{{slot}}}",
@@ -226,6 +233,14 @@ public static class QueryEngine
             result[f.Name] = source.TryGetPropertyValue(f.Name, out var v) ? v?.DeepClone() : null;
         return result;
     }
+
+    // SQLite never finds a stored number or boolean equal to text.
+    private static object Typed(Filter filter) => RecordEngine.CoerceText(filter.Field.DataType, filter.Value) switch
+    {
+        JsonValue v when v.TryGetValue<double>(out var number) => number,
+        JsonValue v when v.TryGetValue<bool>(out var flag) => flag ? 1 : 0,
+        _ => filter.Value
+    };
 
     private static string Column(FieldDefinition field) =>
         RecordIndexes.ColumnFor(field) is { } column

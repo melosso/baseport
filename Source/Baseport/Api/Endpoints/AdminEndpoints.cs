@@ -423,6 +423,7 @@ public static class AdminEndpoints
                 s.ApiTitle,
                 s.ApiDescription,
                 s.AllowedOrigins,
+                s.FormApprovalRequired,
                 s.OpenApiEnabled,
                 s.PublicAuthEnabled,
                 s.PublicRegistrationEnabled,
@@ -457,7 +458,7 @@ public static class AdminEndpoints
             });
         });
 
-        app.MapPut("/api/_admin/settings", async (AppDbContext db, JsonObject body) =>
+        app.MapPut("/api/_admin/settings", async (AppDbContext db, HttpContext ctx, JsonObject body) =>
         {
             var s = await db.SettingsAsync();
             if (s == null) { s = new AppSettings(); db.AppSettings.Add(s); }
@@ -500,10 +501,10 @@ public static class AdminEndpoints
                 return Results.BadRequest(new { errors = new[] { "S3 export needs a bucket, an access key and a secret key before it can be turned on." } });
             if (body["allowedOrigins"] is JsonValue ov && ov.TryGetValue<string>(out var origins))
             {
-
-                var parsed = AllowedOrigins.Parse(origins);
-                s.AllowedOrigins = AllowedOrigins.Serialize(parsed);
-                EmbedOrigins.Set(s.AllowedOrigins);
+                // Dropping a mistyped origin could empty the list, which allows every site.
+                if (AllowedOrigins.Invalid(origins) is { } invalid)
+                    return Results.BadRequest(new { errors = new[] { $"'{invalid}' is not a site. Enter a scheme and domain, such as https://shop.example.com." } });
+                s.AllowedOrigins = AllowedOrigins.Serialize(AllowedOrigins.Parse(origins));
             }
 
             if (body["currency"] is JsonValue cv && cv.TryGetValue<string>(out var currency))
@@ -539,6 +540,14 @@ public static class AdminEndpoints
             }
             if (body["openApiEnabled"] is JsonValue oav && oav.TryGetValue<bool>(out var openApiEnabled))
                 s.OpenApiEnabled = openApiEnabled;
+
+            if (body["formApprovalRequired"] is JsonValue far && far.TryGetValue<bool>(out var approval) && approval != s.FormApprovalRequired)
+            {
+                if (approval && await db.UserAccounts.CountAsync(u => u.Role == AccountRoles.Admin && !u.IsDisabled) < 2)
+                    return Results.BadRequest(new { errors = new[] { "Release approval needs at least two enabled admins." } });
+                s.FormApprovalRequired = approval;
+                AuditLogMiddleware.Note(ctx, $"Release approval turned {(approval ? "on" : "off")}");
+            }
 
             if (body["publicAuthEnabled"] is JsonValue pav && pav.TryGetValue<bool>(out var publicAuthEnabled))
                 s.PublicAuthEnabled = publicAuthEnabled;
@@ -581,6 +590,7 @@ public static class AdminEndpoints
             await db.SaveChangesAsync();
             UserTokens.Configure(s);
             ProxyTarget.Configure(s);
+            EmbedOrigins.Set(s.AllowedOrigins);
             FileStore.Configure(s);
             return Results.Ok(new
             {
@@ -595,6 +605,7 @@ public static class AdminEndpoints
                 s.ApiTitle,
                 s.ApiDescription,
                 s.AllowedOrigins,
+                s.FormApprovalRequired,
                 s.OpenApiEnabled,
                 s.PublicAuthEnabled,
                 s.PublicRegistrationEnabled,
@@ -734,7 +745,7 @@ public static class AdminEndpoints
             var query = await db.SavedQueries.FirstOrDefaultAsync(q => q.Id == pid);
             if (query == null) return Results.NotFound();
             if (query.Schedule.Length == 0)
-                return Results.BadRequest(new { errors = new[] { "This query has no schedule. Give it a cron expression first." } });
+                return Results.BadRequest(new { errors = new[] { "Failed to run schedule. Is it configured properly?" } });
 
             await ScheduledQueries.RunAsync(db, query, http, DateTime.UtcNow, CancellationToken.None);
             await db.SaveChangesAsync();

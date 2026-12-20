@@ -1,0 +1,371 @@
+@font-face {
+    font-family: Inter;
+    src: url('/fonts/inter-latin.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+body.portal {
+    margin: 0;
+    min-height: 100vh;
+}
+
+.portal,
+.portal * {
+    box-sizing: border-box;
+}
+
+.portal {
+    --gap: 24px;
+    --font: Inter, system-ui, sans-serif;
+    background: #fafafa;
+    color: #1a1a1a;
+    color-scheme: light;
+    font: 15px/1.55 var(--font);
+}
+
+.portal[data-font='serif'] {
+    --font: Georgia, 'Times New Roman', serif;
+}
+
+.portal[data-spacing='compact'] {
+    --gap: 14px;
+    font-size: 14px;
+}
+
+.portal-header {
+    display: flex;
+    align-items: center;
+    gap: 8px 20px;
+    padding: 0 max(20px, calc((100% - 1080px) / 2));
+    min-height: 56px;
+    background: #fff;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.portal-header nav {
+    display: flex;
+    flex: 1;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.portal-header a {
+    flex: none;
+    padding: 10px 12px;
+    border-radius: 6px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.portal-header a:hover {
+    background: #f3f4f6;
+}
+
+.portal-header .portal-title {
+    padding-left: 0;
+    font-weight: 600;
+}
+
+.portal-header .portal-title:hover {
+    background: none;
+}
+
+.portal-header [aria-current] {
+    background: #ececec;
+    font-weight: 500;
+}
+
+.portal-account {
+    color: #5b6270;
+}
+
+.portal a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.portal main {
+    container-type: inline-size;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: var(--gap) 20px calc(var(--gap) * 2);
+}
+
+.portal main a:not(.portal-button) {
+    color: inherit;
+}
+
+.portal h1 {
+    margin: 0 0 var(--gap);
+    font-size: 1.6em;
+    line-height: 1.25;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.portal h2 {
+    margin: 0;
+    font-size: 1.15em;
+    font-weight: 600;
+}
+
+.portal-back {
+    display: inline-block;
+    padding: 10px 0;
+    color: #5b6270;
+}
+
+.portal-columns,
+.portal-columns > div {
+    display: grid;
+    gap: var(--gap);
+    min-width: 0;
+    align-content: start;
+}
+
+@container (min-width: 760px) {
+    .portal-columns[data-columns='2'] {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.portal-columns section {
+    padding: var(--gap);
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    min-width: 0;
+}
+
+.portal-columns > div > p {
+    margin: 0;
+}
+
+.portal-text {
+    max-width: 70ch;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.portal-button,
+.portal .baseport-embed .portal-button {
+    margin: 0;
+    display: inline-block;
+    padding: 10px 18px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font: 500 1em/1.55 var(--font);
+    text-decoration: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.portal-apps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.portal-apps a {
+    display: block;
+    padding: 14px 4px;
+    border-bottom: 1px solid #e5e7eb;
+    color: inherit;
+    font-weight: 500;
+}
+
+.portal .baseport-embed.baseport-embed {
+    --baseport-font: var(--font);
+    --baseport-accent: var(--accent);
+    --baseport-accent-fg: var(--accent-fg);
+    --baseport-gap: calc(var(--gap) / 2);
+    font-size: inherit;
+    max-width: none;
+}
+
+@media (max-width: 640px) {
+    .portal-header {
+        flex-wrap: wrap;
+        padding: 6px 16px;
+    }
+
+    .portal-header nav {
+        order: 3;
+        flex-basis: 100%;
+    }
+
+    .portal-title {
+        flex: 1 !important;
+    }
+
+    .portal main {
+        padding-inline: 16px;
+    }
+
+    .portal-columns section {
+        padding: 16px;
+    }
+}
+
+.portal-reviews,
+.portal-review {
+    max-width: 760px;
+    margin-bottom: var(--gap);
+    padding: var(--gap);
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+}
+
+.portal-reviews ul {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.portal-reviews li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 20px;
+    padding: 12px 0;
+    border-top: 1px solid #e5e7eb;
+}
+
+.portal-reviews li > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.portal-reviews li > div > :first-child {
+    display: block;
+    font-weight: 500;
+}
+
+.portal-reviews li > div > span,
+.portal-status,
+.portal-review dt,
+.portal-review #reason-help {
+    color: #5b6270;
+    font-size: 0.925em;
+}
+
+.portal-reviews li > p {
+    flex-basis: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.portal-status[data-status='approved'] {
+    color: #17633b;
+}
+
+.portal-status[data-status='rejected'],
+.portal-status[data-status='expired'] {
+    color: #a3261d;
+}
+
+.portal-review-state {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 20px;
+    margin-top: 0;
+}
+
+.portal-review dl {
+    margin: 0;
+}
+
+.portal-review dl > div {
+    display: grid;
+    grid-template-columns: minmax(8em, 1fr) 2fr;
+    gap: 4px 16px;
+    padding: 10px 0;
+    border-top: 1px solid #e5e7eb;
+}
+
+.portal-review dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.portal-scroll {
+    margin-top: 12px;
+    overflow-x: auto;
+}
+
+.portal-scroll table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.portal-scroll :is(th, td) {
+    padding: 10px 12px 10px 0;
+    border-top: 1px solid #e5e7eb;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.portal-scroll th {
+    color: #5b6270;
+    font-weight: 500;
+}
+
+.portal-review form {
+    margin-top: var(--gap);
+    padding-top: 12px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.portal-review label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 500;
+}
+
+.portal-review textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #c4c8d0;
+    border-radius: 6px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+}
+
+.portal-review textarea[aria-invalid] {
+    border-color: #a3261d;
+}
+
+.portal-review :is(textarea, button, .portal-scroll):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.portal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.portal-actions button:not(.portal-button) {
+    min-height: 44px;
+    padding: 10px 18px;
+    border: 1px solid #c4c8d0;
+    border-radius: 6px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.portal-actions button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

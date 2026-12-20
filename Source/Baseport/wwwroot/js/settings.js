@@ -3,39 +3,23 @@
 
 let logsPage = 1;
 let logsPerPage = 25;
-let logsSort = 'createdAt';
-let logsOrder = 'desc';
-
-function sortLogs(field) {
-    if (logsSort === field) logsOrder = logsOrder === 'desc' ? 'asc' : 'desc';
-    else {
-        logsSort = field;
-        logsOrder = 'desc';
-    }
-    document.querySelectorAll('.logs-table th.th-sort').forEach((th) => {
-        th.classList.toggle('sort-asc', th.dataset.sort === logsSort && logsOrder === 'asc');
-        th.classList.toggle('sort-desc', th.dataset.sort === logsSort && logsOrder === 'desc');
-    });
-    loadLogs(1);
-}
-
 async function loadLogs(page) {
     logsPage = page || logsPage;
+    initSortableHeaders('logsHead', 'logs', 'createdAt', () => loadLogs(1), 'desc');
+    const sort = sortState('logs', 'createdAt', 'desc');
     const filter = (document.getElementById('logsFilter').value || '').trim();
     const meta = await ui.fragment(
         'logsList',
-        `/api/_admin/fragments/logs?page=${logsPage}&perPage=${logsPerPage}&sort=${logsSort}&order=${logsOrder}` +
+        `/api/_admin/fragments/logs?page=${logsPage}&perPage=${logsPerPage}&sort=${sort.key}&order=${sort.dir}` +
             (filter ? `&filter=${encodeURIComponent(filter)}` : '')
     );
     if (!meta) return;
 
     document.getElementById('logsEmpty').classList.toggle('hidden', meta.total > 0);
-    makePager(document.getElementById('logsPager'), {
-        page: meta.page,
-        total: meta.total,
-        perPage: meta.pageSize,
-        onPage: (p) => loadLogs(p),
-        onPerPage: (n) => {
+    ui.pager(document.getElementById('logsPager'), {
+        ...meta,
+        onPage: loadLogs,
+        onPageSize: (n) => {
             logsPerPage = n;
             loadLogs(1);
         }
@@ -63,32 +47,21 @@ function reportLinkOutcome() {
     else ui.toast(SSO_PROBLEMS[code] || SSO_PROBLEMS.failed, 'error', 8000);
 }
 
+const SETTINGS_HINTS = {
+    host: 'Application and database overview.',
+    auth: 'User accounts, REST API tokens and per-table access.',
+    providers: 'Native database wire-protocol listeners.',
+    sites: 'Where published forms may be embedded.',
+    secrets: 'Credentials for outbound requests. Encrypted at rest, never shown again.',
+    connections: 'Remote APIs, Baseport instances and SQL databases to import from.',
+    jobs: 'Scheduled clones and background maintenance.',
+    backups: 'Archives of the database, uploads and keys.'
+};
+
 function applySettingsPage(page) {
     settingsCurrentPage = page;
     if (page === 'auth') reportLinkOutcome();
     document.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== page));
-    const titles = {
-        host: 'Host',
-        auth: 'Authentication',
-        providers: 'Providers',
-        sites: 'Sites',
-        secrets: 'Secrets',
-        connections: 'Connections',
-        jobs: 'Jobs',
-        backups: 'Backups'
-    };
-    const subs = {
-        host: 'Application and database overview.',
-        auth: 'User accounts, REST API tokens and per-table access.',
-        providers: 'Native database wire-protocol listeners.',
-        sites: 'Where published forms may be embedded.',
-        secrets: 'Credentials for outbound requests. Encrypted at rest, never shown again.',
-        connections: 'Remote APIs, Baseport instances and SQL databases to import from.',
-        jobs: 'Scheduled clones and background maintenance.',
-        backups: 'Archives of the database, uploads and keys.'
-    };
-    document.getElementById('settingsTitle').innerText = titles[page];
-    document.getElementById('settingsSub').innerText = subs[page];
 }
 
 async function loadSettings() {
@@ -102,9 +75,9 @@ async function loadSettings() {
         `${fmtSize(settingsData.uploadsUsedBytes || 0)} in use. Uploads past this limit are refused.`;
     ui.fillOptions(document.getElementById('settingsCurrency'), ui.currencyOptions(), settingsData.currency || 'EUR');
     ui.fillOptions(document.getElementById('settingsTimeZone'), ui.timeZoneOptions(), settingsData.timeZone || 'UTC');
+    document.getElementById('settingsFormApproval').checked = settingsData.formApprovalRequired === true;
     ui.timeZone(settingsData.timeZone || 'UTC');
-    document.getElementById('settingsAllowedOrigins').value = settingsData.allowedOrigins || '';
-    renderAllowedOrigins(settingsData.allowedOrigins || '');
+    renderSites();
     document.getElementById('settingsBackupRetention').value = settingsData.backupRetention ?? 5;
     document.getElementById('settingsS3ExportEnabled').checked = settingsData.s3ExportEnabled === true;
     document.getElementById('settingsS3Bucket').value = settingsData.s3Bucket || '';
@@ -178,7 +151,10 @@ function renderSettingsInfo() {
     ];
     const el = document.getElementById('settingsInfoRows');
     el.innerHTML = rows
-        .map(([k, v]) => `<span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(String(v))}</span>`)
+        .map(
+            ([k, v]) =>
+                `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${escapeHtml(String(v))}</td></tr>`
+        )
         .join('');
 }
 
@@ -191,7 +167,8 @@ async function submitSettings(btn) {
             currency: document.getElementById('settingsCurrency').value.trim().toUpperCase(),
             timeZone: document.getElementById('settingsTimeZone').value,
             backupRetention: Number(document.getElementById('settingsBackupRetention').value) || 5,
-            uploadsMaxMegabytes: Number(document.getElementById('settingsUploadsMax').value) || 10240
+            uploadsMaxMegabytes: Number(document.getElementById('settingsUploadsMax').value) || 10240,
+            formApprovalRequired: document.getElementById('settingsFormApproval').checked
         };
         const res = await fetch('/api/_admin/settings', {
             method: 'PUT',
@@ -488,6 +465,7 @@ async function loadJobs() {
                 );
         });
         const run = ui.button('Run now', () => runJobNow(job.key, job.name, run), {
+            variant: 'btn-outline',
             size: 'btn-sm'
         });
         actionTd.append(save, run);
@@ -502,7 +480,7 @@ async function saveJob(key, patch, btn) {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}`, {
             method: 'PUT',
             body: patch,
-            failure: 'The job could not be saved.'
+            failure: "The job couldn't be saved."
         });
         if (!res) return;
         ui.toast('Job updated.', 'success');
@@ -520,10 +498,10 @@ async function runJobNow(key, name, btn) {
     await ui.busy(btn, async () => {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}/run`, {
             method: 'POST',
-            failure: 'The job could not be run.'
+            failure: "The job couldn't be started."
         });
         if (!res) return;
-        ui.toast('Job ran.', 'success');
+        ui.toast('Job finished.', 'success');
         loadJobs();
     });
 }
@@ -714,37 +692,80 @@ function deleteCurrentTable() {
     });
 }
 
-function renderAllowedOrigins(stored) {
-    const list = document.getElementById('allowedOriginList');
-    const empty = document.getElementById('allowedOriginsEmpty');
-    if (!list) return;
-    const origins = (stored || '')
-        .split('\n')
-        .map((o) => o.trim())
-        .filter(Boolean);
-    list.replaceChildren(
-        ...origins.map((origin) => {
-            const li = document.createElement('li');
-            li.textContent = origin;
-            return li;
-        })
-    );
-    empty.classList.toggle('hidden', origins.length > 0);
+function siteList() {
+    return (settingsData.allowedOrigins || '').split('\n').filter(Boolean);
 }
 
-async function saveAllowedOrigins(btn) {
-    await ui.busy(btn, async () => {
-        const saved = await ui.send('/api/_admin/settings', {
-            method: 'PUT',
-            body: {
-                allowedOrigins: document.getElementById('settingsAllowedOrigins').value
-            },
-            ok: 'Allowed sites saved.'
-        });
-        if (!saved) return;
-        document.getElementById('settingsAllowedOrigins').value = saved.allowedOrigins || '';
-        renderAllowedOrigins(saved.allowedOrigins || '');
+function renderSites() {
+    const sites = siteList();
+    document.getElementById('siteEmpty').classList.toggle('hidden', sites.length > 0);
+    document.getElementById('siteBody').replaceChildren(
+        ...sites.map((origin) => {
+            const tr = ui.el('tr', 'row-link');
+            tr.onclick = () => openSiteSheet(origin);
+            const actions = ui.el('td', 'cell-actions end');
+            actions.append(ui.button('Edit', () => openSiteSheet(origin), { size: 'btn-sm', variant: 'btn-outline' }));
+            tr.append(ui.el('td', 'mono', { textContent: origin }), actions);
+            return tr;
+        })
+    );
+}
+
+async function saveSites(sites, success) {
+    const saved = await ui.send('/api/_admin/settings', {
+        method: 'PUT',
+        body: { allowedOrigins: sites.join('\n') },
+        success,
+        failure: 'Could not save the sites.'
     });
+    if (!saved) return;
+    settingsData.allowedOrigins = saved.allowedOrigins;
+    ui.closeSheet();
+    renderSites();
+}
+
+function openSiteSheet(origin) {
+    const others = siteList().filter((o) => o !== origin);
+    const field = ui.field('Origin', {
+        id: 'siteOrigin',
+        value: origin || '',
+        placeholder: 'https://shop.example.com',
+        mono: true,
+        help: 'Scheme and domain, without a path.'
+    });
+    const body = ui.el('div');
+    body.append(field);
+
+    const actions = ui.el('div', 'form-actions');
+    if (origin)
+        actions.append(
+            ui.button(
+                'Delete',
+                async () => {
+                    const ok = await ui.confirm({
+                        title: 'Delete site',
+                        message: others.length
+                            ? `Remove ${origin}? Forms embedded there stop loading.`
+                            : `Remove ${origin}? It is the last site, so any site may embed a form afterwards.`,
+                        confirmLabel: 'Delete',
+                        danger: true
+                    });
+                    if (ok) await saveSites(others, 'Site deleted.');
+                },
+                { variant: 'btn-danger' }
+            ),
+            ui.el('div', 'form-actions-spacer')
+        );
+    const save = ui.button(origin ? 'Save' : 'Add site', () =>
+        ui.busy(save, async () => {
+            const value = field.ctrl.value.trim();
+            if (!value) return ui.toast('Enter an origin.', 'error');
+            const sites = origin ? siteList().map((o) => (o === origin ? value : o)) : [...others, value];
+            await saveSites(sites, origin ? 'Site saved.' : 'Site added.');
+        })
+    );
+    actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }), save);
+    ui.sheet(origin || 'Add site', body, actions);
 }
 
 /* single sign-on: OpenID Connect providers */
@@ -1035,14 +1056,19 @@ async function loadBuckets() {
         name.textContent = b.name;
         tr.append(name);
 
+        const visibility = document.createElement('td');
+        visibility.textContent = b.visibility === 'private' ? 'Private' : 'Public';
+        tr.append(visibility);
+
+        const isPrivate = b.visibility === 'private';
         const methods = document.createElement('td');
-        methods.className = 'muted mono';
-        methods.textContent = b.apiMethods.join(', ');
+        methods.className = isPrivate ? 'muted' : 'muted mono';
+        methods.textContent = isPrivate ? 'Forms only' : b.apiMethods.join(', ');
         tr.append(methods);
 
         const endUsers = document.createElement('td');
         endUsers.className = 'muted';
-        endUsers.textContent = b.allowJwt ? 'Allowed' : 'Refused';
+        endUsers.textContent = b.allowJwt && !isPrivate ? 'Allowed' : 'Refused';
         tr.append(endUsers);
 
         const enabledTd = document.createElement('td');
@@ -1050,7 +1076,7 @@ async function loadBuckets() {
         toggle
             .querySelector('input')
             .addEventListener('change', (ev) => saveBucket(b.id, { apiEnabled: ev.target.checked }));
-        enabledTd.append(toggle);
+        if (!isPrivate) enabledTd.append(toggle);
         tr.append(enabledTd);
 
         const actions = document.createElement('td');
@@ -1092,6 +1118,14 @@ function openBucketSheet(id) {
     name.ctrl.addEventListener('input', () => {
         name.ctrl.value = name.ctrl.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     });
+    const visibility = ui.field('Visibility', {
+        id: 'bucketVisibility',
+        type: 'select',
+        value: b ? b.visibility : '',
+        options: [...(b ? [] : [['', 'Choose']]), ['public', 'Public'], ['private', 'Private']],
+        help: b ? 'Set when the bucket was created.' : ''
+    });
+    visibility.ctrl.disabled = !!b;
     const description = ui.field('Description', {
         id: 'bucketDescription',
         type: 'textarea',
@@ -1125,14 +1159,32 @@ function openBucketSheet(id) {
         'A method turned off is removed from the documentation and refused by the API.'
     );
 
-    body.append(name, description, maxMegabytes, contentTypes, enabled, allowJwt, methods);
+    const note = ui.el('p', 'muted');
+    body.append(name, visibility, note, description, maxMegabytes, contentTypes, enabled, allowJwt, methods);
+    const showVisibility = () => {
+        const value = visibility.ctrl.value;
+        note.textContent =
+            value === 'private'
+                ? 'Only forms store files here. Each download needs permission.'
+                : value === 'public'
+                  ? 'Anyone with a file link can download it.'
+                  : 'Public files open from a link. Private files are stored by forms and need permission.';
+        name.querySelector('.field-help').textContent =
+            'Lowercase letters, digits and hyphens.' + (value === 'private' ? '' : ' Part of the URL.');
+        [description.querySelector('.field-help'), enabled, allowJwt, methods].forEach((row) =>
+            row.classList.toggle('hidden', value !== 'public')
+        );
+    };
+    visibility.ctrl.addEventListener('change', showVisibility);
+    showVisibility();
 
     const payload = () => ({
         name: name.ctrl.value.trim(),
         description: description.ctrl.value.trim(),
         maxMegabytes: Number(maxMegabytes.ctrl.value),
         contentTypes: contentTypes.ctrl.value.trim(),
-        apiEnabled: enabled.ctrl.checked,
+        visibility: visibility.ctrl.value,
+        apiEnabled: visibility.ctrl.value === 'public' && enabled.ctrl.checked,
         allowJwt: allowJwt.ctrl.checked,
         apiMethods: methods.selected()
     });
@@ -1145,7 +1197,10 @@ function openBucketSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete bucket',
-                        message: `Remove ${b.name}? Stored files stay on disk and remain reachable at their URLs.`,
+                        message:
+                            b.visibility === 'private'
+                                ? `Remove ${b.name}? A bucket that a form or a stored file uses cannot be deleted.`
+                                : `Remove ${b.name}? Stored files stay on disk and remain reachable at their URLs.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });

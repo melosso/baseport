@@ -56,6 +56,8 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         var issues = new List<FormDiagnostic>();
         var bindings = new List<FormContract.Binding>();
         var ids = new HashSet<string>();
+        var related = new List<string>();
+        var labels = new Dictionary<(string, string), string>();
         var prior = document.Contract;
         var methods = FormMethods.For(document.Candidate(form));
         var tables = new Dictionary<string, TableDefinition> { [root.Id] = root };
@@ -78,7 +80,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             }
             var binding = FormContract.Binding.From(fields[0], component, path);
             if (prior?.Bindings.FirstOrDefault(b => b.TableId == table.Id && b.PublicName == name) is { } old &&
-                old with { ComponentId = component, Path = path } != binding)
+                old with { ComponentId = component, Path = path, Storage = null } != binding)
                 issues.Add(new("field.changed", component, path, $"'{name}' changed. Review the field and save with rebind=true."));
             bindings.Add(binding);
         }
@@ -161,6 +163,31 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             Visit(row, path);
             if (row["t"]?.ToString() != "child_table") continue;
             var id = row["id"]?.ToString() ?? "";
+            RelatedForm? subform = null;
+            if (row["form"] is { } source)
+            {
+                subform = row["release"] is { } pin ? await RelatedForm.LoadAsync(db, source.ToString(), pin.ToString(), ct) : null;
+                if (subform == null || FieldValidation.RefTableId(subform.Parent.OptionsJson) != root.Id || subform.Table.Id == root.Id)
+                {
+                    issues.Add(new("subform.unavailable", id, path + ".release", "This related form version was withdrawn or no longer fits. Choose another version."));
+                    continue;
+                }
+                if (config["audience"]?.ToString() != "authenticated")
+                    issues.Add(new("subform.audience", id, "config.audience", "A form that contains a related form requires sign-in."));
+                related.Add(subform.Form.Id + ":" + row["release"]);
+                // The pinned release decides what the rows contain. The layout mirrors it for bindings and pricing.
+                row["table"] = subform.Table.Id;
+                row["refField"] = subform.Parent.Name;
+                row["columns"] = JsonSerializer.SerializeToNode(subform.Plan.Bindings.Keys);
+                foreach (var name in subform.Plan.Bindings.Keys)
+                    if (((JsonNode.Parse(subform.Form.LayoutJson) as JsonObject)?["fieldSettings"] as JsonObject)?[name]?["referenceLabel"]?.ToString() is { Length: > 0 } chosen)
+                        labels[(subform.Table.Id, name)] = chosen;
+            }
+            foreach (var key in new[] { "min", "max" })
+                if (row.ContainsKey(key) && (row[key] is not JsonValue limit || !limit.TryGetValue<int>(out var rowCount) || rowCount < (key == "min" ? 0 : 1) || rowCount > FormPlan.Child.MaxRows))
+                    issues.Add(new("child.limit", id, path + "." + key, $"Enter a row limit from {(key == "min" ? 0 : 1)} to {FormPlan.Child.MaxRows}."));
+            if (row["min"] is JsonValue low && row["max"] is JsonValue high && low.TryGetValue<int>(out var fewest) && high.TryGetValue<int>(out var most) && fewest > most)
+                issues.Add(new("child.limit", id, path + ".min", "The minimum number of rows cannot exceed the maximum."));
             var tableId = row["table"]?.ToString() ?? "";
             var child = await db.Tables.AsNoTracking().Include(t => t.Fields).SingleOrDefaultAsync(t => t.Id == tableId, ct);
             if (child == null || child.IsProxy)
@@ -187,7 +214,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
                         issues.Add(new("child.required", id, path + ".columns", $"Include required field '{field.Name}' or provide a default."));
             if (legacy && !hadId) row.Remove("id");
         }
-        foreach (var key in new[] { "ownerField", "statusField" })
+        foreach (var key in new[] { "ownerField", "statusField", RelatedForm.ParentField })
             if (config[key] is JsonValue field && field.TryGetValue<string>(out var name))
                 Bind(root, name, form.Id, "config." + key);
         if (methods.Lookup)
@@ -224,9 +251,9 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             }
             tables[target.Id] = target;
             destinations.TryAdd(target.Id, FormContract.Destination.From(target, false, true));
-            if (binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
-            var property = ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName] as JsonObject;
-            var selected = property?["referenceLabel"]?.ToString();
+            if (legacy && binding.TableId != root.Id || !(methods.Submit || methods.Update) || !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
+            var property = binding.TableId != root.Id ? null : ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName] as JsonObject;
+            var selected = property?["referenceLabel"]?.ToString() ?? labels.GetValueOrDefault((binding.TableId, binding.PublicName));
             var oldPath = prior?.Bindings.FirstOrDefault(b => b.FieldId == binding.FieldId && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
             var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path == oldPath + ".label");
             var label = target.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
@@ -235,6 +262,34 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             if (label == null) issues.Add(new("reference.label", binding.ComponentId, binding.Path, "Choose a reference with a readable label."));
             else Bind(target, label.Name, binding.ComponentId, binding.Path + ".label");
         }
+
+        if (config["pricing"] is JsonObject pricing)
+        {
+            var lines = tables.Values.FirstOrDefault(t => bindings.Any(b => b.TableId == t.Id && t.Id != root.Id && b.ComponentId == pricing["component"]?.ToString()));
+            var target = lines?.Fields.Find(f => f.Name == pricing["product"]?.ToString())?.OptionsJson is { } options ? FieldValidation.RefTableId(options) : null;
+            foreach (var (owner, keys) in new (TableDefinition?, string[])[]
+            {
+                (root, ["subtotal", "discount", "tax", "total"]),
+                (lines, ["product", "quantity", "linePrice", "lineTotal"]),
+                (target == null ? null : tables.GetValueOrDefault(target), ["price", "available", "multiple"])
+            })
+                foreach (var key in keys)
+                    if (owner != null && pricing[key]?.ToString() is { Length: > 0 } name)
+                        Bind(owner, name, form.Id, "config.pricing." + key);
+        }
+
+        if (!legacy && !root.IsProxy && (methods.Submit || methods.Update))
+            for (var i = 0; i < bindings.Count; i++)
+            {
+                var binding = bindings[i];
+                if (binding.DataType != "file" || binding.TableId != root.Id || binding.Hidden || binding.ReadOnly ||
+                    !binding.Path.StartsWith("layout.", StringComparison.Ordinal)) continue;
+                var storage = ((layout as JsonObject)?["fieldSettings"] as JsonObject)?[binding.PublicName]?["bucket"]?.ToString() ?? FormFiles.Database;
+                if (await FormFiles.PolicyAsync(db, storage, ct) is not { Extensions.Count: > 0 })
+                    issues.Add(new("storage.unavailable", binding.ComponentId, "layout.fieldSettings." + binding.PublicName,
+                        $"{binding.PublicName}: Choose a private bucket that accepts files, or store them in the database."));
+                bindings[i] = binding with { Storage = storage };
+            }
 
         foreach (var table in tables.Values.Where(t => t.ScopeField.Length != 0))
             Bind(table, table.ScopeField, form.Id, "contract.destinations." + table.Id + ".scope");
@@ -255,7 +310,8 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
         var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, methods.Update, ct);
         var contract = new FormContract(config["audience"]?.ToString() ?? "public", document.IsReadOnly, methods, bindings,
-            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString()));
+            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString() + config["pricing"]?.ToJsonString()),
+            related.Count == 0 ? null : related);
         if (prior != null)
         {
             foreach (var d in contract.Destinations)

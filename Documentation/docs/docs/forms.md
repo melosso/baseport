@@ -17,9 +17,9 @@ The form renders at the tag's position.
 
 ## Drafts and publication
 
-Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Autosave updates only the draft. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
+Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Edits stay in the open page until you choose **Save draft** or press Ctrl+S. **Discard** restores the last saved draft. Saving never changes the live form. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
 
-Choose **Review** to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
+Choose **Review**, or **Save and review** with unsaved edits, to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
 
 If saving fails, keep the tab open and choose **Retry save**. If another editor saved first, use **Compare drafts** and copy any changes you need before choosing **Reload saved draft**. Reloading discards local edits.
 
@@ -54,7 +54,7 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 ### Arrange fields
 
-Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. **Move** places it before, after or beside another field. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
+Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
 
 ### Conditions
 
@@ -103,6 +103,20 @@ The schema exposes `form.conditionInputs`, which maps each visibility expression
 
 On create the server discards answers to inactive questions. On edit it preserves stored values and rejects attempts to write an inactive question. When a required question becomes visible again, provide a fresh answer. A previously hidden answer cannot satisfy the new requirement.
 
+### Release approval
+
+Turn on **Release approval** under **Settings > Host** to have a second admin approve every form version. At least two admins must be enabled.
+
+1. Save the draft, select **Review** and then **Request approval**.
+2. Another admin opens the form, selects **Review** and approves or rejects the draft. The requester and the last editor of the draft cannot approve it.
+3. Publish the approved draft.
+
+An approval applies to one exact draft. Any edit, changed binding, changed workflow or changed destination cancels it. It also stops counting when the reviewer is disabled or no longer an admin. The API routes enforce the same policy, including the older create and update routes. **Withdraw** never needs approval.
+
+Every admin can change the policy. The audit log records each change.
+
+For API clients, `POST /{id}/approvals` requests a review. `POST /{id}/approvals/{approvalId}/approve`, `/reject` and `/withdraw` decide it, with an optional `reason`. All four require `If-Match`. `GET /{id}/approvals` lists the last 50 decisions. A publication without approval returns 409 with `"approvalRequired": true`.
+
 ### Release history
 
 Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed local submissions with receipts for that revision. Each new flat submission counts once. An identical retry of a complete submission reuses its receipt. Older flat submissions and remote calls have no local receipt. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.
@@ -133,6 +147,8 @@ Choose **Public** or **Sign-in required** in the editor before publishing. For e
 
 The audience applies to the whole form, including the hosted page, schema, references and child requests. Use separate forms for public intake and private lookup. A protected form returns 404 to an unauthenticated caller. Once you set an audience, include it in subsequent edits. Explicitly select `public` to reopen a protected form.
 
+**Only in apps** removes the standalone link. Set `distribution` to `apps` on the draft document and publish it. The hosted page, the embed and `/api/forms/{formId}` then return 404, and the form is available only inside [apps](./apps.md) that use it. It requires sign-in. An update without `distribution` keeps the current setting. To reopen the link, select another audience and publish again.
+
 Table and field rules still apply. The server filters rows before lookup and paging, hides restricted values, checks submitted references and enforces customer scope on writes. A scoped table requires an authenticated form. If a form stops working after an upgrade, check the audience, access rules and proxy method before republishing.
 
 ## Action methods
@@ -151,6 +167,22 @@ A **Child table** block lists rows of another table whose reference field points
 | Lookup | The found record's existing rows are listed below it, ordered by the block's first column, read-only |
 
 Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}`. Send the lookup response's `childToken` in the `X-Form-Parent` header. The embed sends it automatically. The proof expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
+
+Set **Fewest rows** and **Most rows** to limit how many rows one submission or edited record may have. `1` and `1` require exactly one row.
+
+### Reuse a form for the rows
+
+Several forms can share one row form, such as an affected asset on both a ticket and an equipment request.
+
+1. Create a form on the child table. Leave out the reference field.
+2. Under **Settings**, set **Audience** to **Only in apps** and **Submitted** to the parent table, then publish.
+3. In the other form, add a **Child table** block and select the form under **Row form**.
+
+The visitor adds and edits each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. Nothing is stored until the containing form is submitted. The containing form and its rows are saved together or not at all.
+
+The containing form stays on the selected version. When a newer version exists, the block offers **Use version N**. Withdrawing the row form closes every form that contains it. Publishing it again does not reopen them: select the new version and publish.
+
+A row form supports only the submit action. It cannot have steps, buttons, files, a redirect, an owner, pricing or rows of its own. The containing form requires sign-in.
 
 ## View and edit your own records
 
@@ -194,6 +226,33 @@ Open `/f/{formId}?record={recordId}` or follow **Open record** after a submissio
 
 Omitted fields and lines keep their values. Use at most 127 line operations and keep at most 127 accessible lines across the order. The server checks the stored status, membership, references, field and row rules again in the transaction. A failed operation rolls back the entire edit. Ineligible owners can still read permitted fields. Other accounts receive 404. Visitor PUT and DELETE remain closed.
 
+## Price an order
+
+A form with an owner field and a child table of order lines can calculate prices. Open **Settings** in the form editor and choose the lines under **Order pricing**. Select the product reference, the quantity and the product price. Then set the order discount and tax rate.
+
+The server calculates every amount with decimal arithmetic:
+
+1. Each line total is the unit price times the quantity.
+2. The subtotal is the sum of the line totals.
+3. The discount is a percentage of the subtotal.
+4. The tax is a percentage of the subtotal minus the discount.
+
+Each amount is rounded half away from zero to the smallest unit of the currency before the next step.
+
+- Quantities are whole numbers from 1 to the maximum per line.
+- A product is refused when the customer cannot read it, when it has no price, or when its availability field is off.
+- **Save amounts to fields** copies the amounts to fields of the order and its lines. Visitors cannot edit these fields. Other writers, such as the API, can, so add a write rule if they must not.
+
+The visitor reviews the total before placing the order. If a price, product or the policy changes in the meantime, nothing is saved and the visitor reviews the new total.
+
+Each accepted order or edit stores a revision with its products, prices and totals. Later catalog changes do not affect it. An edit recalculates every line at current prices and creates the next revision.
+
+For a custom client:
+
+1. Send the submission envelope and headers without files to `POST /api/forms/{formId}/quote`. For an edit, use `POST /api/forms/{formId}/form/{recordId}/quote` with the `If-Match` tag. The response contains `quote`, `expiresAt` and the amounts under `order`.
+2. Send the same envelope to the submission or edit route with the quote in `X-Order-Quote`. A 409 response with `"quoteRequired": true` means the total must be reviewed again.
+3. Read the accepted amounts from `order` in the response. A retry with the same key and quote returns the same receipt, even after a price change.
+
 ## Complete submissions
 
 For a local form, read `GET /api/forms/{formId}/schema` and use `form.publishedRevision` and each `table.childTables[].componentId`. Send one `POST /api/forms/{formId}/submissions`. Use the exact field names from the schema. Omit parent references. The server assigns them.
@@ -214,7 +273,9 @@ Send JSON or multipart with one text part named `document` containing the same J
 - A child validation failure returns 422 with `componentId`, zero-based `rowIndex`, `invalid` and `errors`. Correct the inputs and resubmit. Failed submissions leave no records, files or pending actions.
 - A changed request using a committed key returns 409. A stale published revision also returns 409. Reload the schema and review answers before starting a new submission.
 
-The database stores attachments privately until their record is deleted. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
+A published form with a file field uses this endpoint; `POST /form` answers 409 for it. Forms published before private storage existed keep their earlier behavior until the next publication.
+
+Attachments are private and are kept until their record is deleted. They are stored in the database or in a private bucket, see [Form files](/docs/files#form-files). The schema gives `accept` and `maxBytes` per file field. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
 
 The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form` unless the schema specifies `form.requiresSubmission` for private files. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
 
@@ -244,12 +305,7 @@ The embed exposes CSS variables such as `--baseport-accent` and `--baseport-bord
 
 ## Allowed sites
 
-**Settings > Sites** lists the origins allowed to embed forms, one per line:
-
-```
-https://shop.example.com
-https://portal.example.org
-```
+**Settings > Sites** lists the origins allowed to embed forms. Choose **Add site** and enter a scheme and domain, such as `https://shop.example.com`.
 
 An empty list allows every origin. The list drives the `embed` CORS policy and `frame-ancestors`, so browsers block embeds from other origins. It is a browser policy, not access control.
 

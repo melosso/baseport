@@ -1,14 +1,14 @@
 const ui = (() => {
     /* toasts */
 
+    const icon = (name) => `<i class="ph ph-${name}" aria-hidden="true"></i>`;
+
     const ICONS = {
-        success:
-            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
-        error: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-        info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16v-5M12 8h.01"/><circle cx="12" cy="12" r="9"/></svg>',
-        copy: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="12" height="12" x="8" y="8" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-        dismiss:
-            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+        success: icon('check-circle'),
+        error: icon('warning-circle'),
+        info: icon('info'),
+        copy: icon('copy'),
+        dismiss: icon('x')
     };
 
     function host() {
@@ -408,6 +408,57 @@ const ui = (() => {
         return node;
     }
 
+    // Items are [label, run]. An item without run is disabled.
+    function menu(event, items) {
+        document.querySelector('.context-menu')?.remove();
+        const opener = document.activeElement;
+        const list = el('div', 'context-menu', { role: 'menu' });
+        const close = (refocus) => {
+            if (!list.isConnected) return;
+            list.remove();
+            removeEventListener('pointerdown', outside, true);
+            removeEventListener('scroll', outside, true);
+            removeEventListener('wheel', outside, true);
+            removeEventListener('blur', outside);
+            if (refocus && opener?.isConnected) opener.focus();
+        };
+        const outside = (ev) => {
+            if (!(ev.target instanceof Node) || !list.contains(ev.target)) close();
+        };
+        for (const [label, run] of items) {
+            const item = button(label, () => {
+                close(true);
+                run();
+            });
+            item.className = '';
+            item.setAttribute('role', 'menuitem');
+            item.disabled = !run;
+            list.append(item);
+        }
+        list.addEventListener('keydown', (ev) => {
+            const choices = [...list.querySelectorAll('button:not(:disabled)')];
+            const at = choices.indexOf(document.activeElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: choices.length - 1 }[ev.key];
+            if (to !== undefined) choices[(to + choices.length) % choices.length].focus();
+            else if (ev.key === 'Escape' || ev.key === 'Tab') close(true);
+            else return;
+            ev.preventDefault();
+            ev.stopPropagation();
+        });
+        document.body.append(list);
+        // The keyboard menu key reports no pointer position.
+        const box = opener.getBoundingClientRect();
+        const x = event.clientX || box.left;
+        const y = event.clientY || box.bottom;
+        list.style.left = Math.max(8, Math.min(x, innerWidth - list.offsetWidth - 8)) + 'px';
+        list.style.top = Math.max(8, Math.min(y, innerHeight - list.offsetHeight - 8)) + 'px';
+        addEventListener('pointerdown', outside, true);
+        addEventListener('scroll', outside, true);
+        addEventListener('wheel', outside, true);
+        addEventListener('blur', outside);
+        list.querySelector('button:not(:disabled)')?.focus();
+    }
+
     function field(
         label,
         { id, type = 'text', value = '', placeholder = '', help = '', options, mono, rows = 3, name } = {}
@@ -486,7 +537,7 @@ const ui = (() => {
         });
         const chipRemove = el('button', 'combobox-chip-remove', {
             type: 'button',
-            textContent: '×'
+            innerHTML: icon('x')
         });
         chipRemove.setAttribute('aria-label', 'Remove');
         chip.append(chipLabel, chipRemove);
@@ -704,6 +755,40 @@ const ui = (() => {
         return b;
     }
 
+    function pager(container, { page, pageSize, total, hasMore, countExact = true, onPage, onPageSize }) {
+        container.replaceChildren();
+        if (!total) return;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const last = countExact ? page >= pages : !hasMore;
+        const step = (name, title, target, disabled) => {
+            const b = el('button', 'icon-btn pager-btn', { type: 'button', title, disabled, innerHTML: icon(name) });
+            b.setAttribute('aria-label', title);
+            b.onclick = () => onPage(target);
+            return b;
+        };
+        const plus = countExact ? '' : '+';
+        const size = el('select', 'input');
+        fillOptions(
+            size,
+            [10, 25, 50, 100].map((n) => [n, n]),
+            pageSize
+        );
+        size.setAttribute('aria-label', 'Rows per page');
+        size.onchange = () => onPageSize(Number(size.value));
+        const per = el('label', 'per-page', { textContent: 'Rows per page' });
+        per.append(size);
+        container.append(
+            step('caret-double-left', 'First page', 1, page <= 1),
+            step('caret-left', 'Previous page', page - 1, page <= 1),
+            el('span', null, { textContent: `${page.toLocaleString()} / ${pages.toLocaleString()}${plus}` }),
+            step('caret-right', 'Next page', page + 1, last),
+            step('caret-double-right', 'Last page', pages, last || !countExact),
+            el('span', 'spacer'),
+            el('span', null, { textContent: `${total.toLocaleString()}${plus} row${total === 1 ? '' : 's'}` }),
+            per
+        );
+    }
+
     async function busy(btn, fn) {
         if (!btn) return fn();
         const original = btn.innerHTML;
@@ -754,10 +839,11 @@ const ui = (() => {
             el('h3', null, {
                 textContent: title
             }),
-            button('×', attemptCloseSheet, {
-                variant: 'btn-ghost',
-                size: 'btn-sm',
-                title: 'Close'
+            el('button', 'icon-btn', {
+                type: 'button',
+                title: 'Close',
+                innerHTML: icon('x'),
+                onclick: attemptCloseSheet
             })
         );
         panel.setAttribute('role', 'dialog');
@@ -1002,8 +1088,11 @@ const ui = (() => {
         escape,
         el,
         field,
+        menu,
         combobox,
         button,
+        icon,
+        pager,
         busy,
         sheet,
         closeSheet,

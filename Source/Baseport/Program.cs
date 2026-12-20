@@ -85,13 +85,9 @@ catch (Exception ex)
 try
 {
     Log.Information("");
-    Log.Information("██████╗  █████╗ ███████╗███████╗██████╗  ██████╗ ██████╗ ████████╗");
-    Log.Information("██╔══██╗██╔══██╗██╔════╝██╔════╝██╔══██╗██╔═══██╗██╔══██╗╚══██╔══╝");
-    Log.Information("██████╔╝███████║███████╗█████╗  ██████╔╝██║   ██║██████╔╝   ██║   ");
-    Log.Information("██╔══██╗██╔══██║╚════██║██╔══╝  ██╔═══╝ ██║   ██║██╔══██╗   ██║   ");
-    Log.Information("██████╔╝██║  ██║███████║███████╗██║     ╚██████╔╝██║  ██║   ██║   ");
-    Log.Information("╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝╚═╝      ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ");
+    Log.Information("Baseport {Version} - No-code data platform built on .NET", CliHelp.Version);
     Log.Information("");
+    Log.Debug("Host {Host} ({OS}, .NET {DotNet})", Environment.MachineName, Environment.OSVersion.Platform, Environment.Version);
 
     var bundledWebRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -119,6 +115,8 @@ try
     Baseport.Providers.WireBind.RemoteAllowed = config.GetValue("AllowRemoteProviders", false);
     AdminAuth.AllowInsecureSignIn = config.GetValue("AllowInsecureSignIn", false);
     using var instanceLock = InstanceLock.ForConnection(connectionString);
+    FileScanner.Address = config["FileScanner"]?.Trim() ?? "";
+    if (FileScanner.Problem(FileScanner.Address) is { } scanner) throw new InvalidOperationException(scanner);
     FileStore.Initialize(connectionString);
 
     var dbSource = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;
@@ -230,8 +228,12 @@ try
         if (dbSource != ":memory:" && File.Exists(dbFile))
             _ = Task.Run(() => DatabaseIntegrity.WatchAsync(dbFile, app.Lifetime.StopApplication, app.Lifetime.ApplicationStopping));
 
+        Log.Information("Application is hosted on the following URLs:");
         foreach (var console in AdminSurface.ConsoleUrls(app.Urls, AdminSurface.Port))
-            Log.Information("Console {Url}", console);
+            Log.Information("   {Role,-8} {Url}", "Console:", console);
+
+        if (!app.Environment.IsProduction())
+            Log.Warning("Application Environment: {Environment}", app.Environment.EnvironmentName);
 
         if (AdminAuth.AllowInsecureSignIn)
             Log.Warning("Baseport:AllowInsecureSignIn is on. Sign-in works over plain HTTP and session cookies are not Secure; " +

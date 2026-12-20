@@ -76,6 +76,43 @@ public class MigrationTests
     }
 
     [Fact]
+    public async Task UpgradeKeepsStoredAttachmentsAndRecordsTheirSize()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var conn = new SqliteConnection("Filename=:memory:");
+        conn.Open();
+        await using var db = Open(conn);
+        await db.Database.MigrateAsync("20261216084708_FormEdits", ct);
+        await db.Database.ExecuteSqlRawAsync("""
+            PRAGMA foreign_keys = OFF;
+            INSERT INTO _records (Id, TableId, JsonData, CreatedAt, UpdatedAt) VALUES ('record000001', 'table', '{}', '2026-01-01', '2026-01-01');
+            INSERT INTO _form_attachments (Id, RecordId, FieldId, FormId, Name, Content) VALUES ('file00000001', 'record000001', 'field', 'form', 'a.txt', x'010203');
+            """.Replace("{}", "{{}}"), ct);
+
+        await SchemaBootstrap.ApplyAsync(db);
+
+        var file = await db.FormAttachments.SingleAsync(ct);
+        Assert.Equal([1, 2, 3], file.Content);
+        Assert.Equal(3, file.Size);
+        Assert.Null(file.BucketId);
+    }
+
+    [Fact]
+    public async Task NewerDatabaseIsRefused()
+    {
+        using var conn = new SqliteConnection("Filename=:memory:");
+        conn.Open();
+        await using var db = Open(conn);
+        await SchemaBootstrap.ApplyAsync(db);
+        await db.Database.ExecuteSqlRawAsync("INSERT INTO __EFMigrationsHistory VALUES ('29991231000000_FromTheFuture', '99.0.0')",
+            TestContext.Current.CancellationToken);
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => SchemaBootstrap.ApplyAsync(db));
+
+        Assert.NotNull(StartupFailure.Describe(refused));
+    }
+
+    [Fact]
     public async Task PreMigrationDatabaseIsRefused()
     {
         using var conn = new SqliteConnection("Filename=:memory:");

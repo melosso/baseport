@@ -1,3 +1,6 @@
+let recordPageSize = 25;
+const NUMERIC_TYPES = new Set(['number', 'currency']);
+
 /* records grid: server-paged, server-searched */
 
 function debouncedRecordSearch() {
@@ -17,7 +20,7 @@ async function loadRecords(page) {
         proxyNote.innerText = `Proxy table, submissions are forwarded to ${currentTableProxyUrl} and nothing is stored locally.`;
         wrap.classList.add('hidden');
         document.getElementById('recordsEmpty').classList.add('hidden');
-        document.getElementById('recordsPager').innerHTML = '';
+        document.getElementById('recordsPager').replaceChildren();
         return;
     }
     proxyNote.classList.add('hidden');
@@ -29,8 +32,13 @@ async function loadRecords(page) {
     const table = currentTables.find((t) => t.id === currentTablePublicId);
     const columns = (table ? table.fields : []).filter((f) => !f.isHidden);
     document.getElementById('recordsHead').innerHTML =
-        columns.map((f) => `<th data-sort="${f.name}">${escapeHtml(f.label || f.name)}</th>`).join('') +
-        `<th data-sort="__created">Created</th><th data-sort="updatedAt">Modified</th><th></th>`;
+        columns
+            .map(
+                (f) =>
+                    `<th${NUMERIC_TYPES.has(f.dataType) ? ' class="r"' : ''} data-sort="${escapeHtml(f.name)}" data-icon="${typeIconName(f.dataType)}">${escapeHtml(f.label || f.name)}</th>`
+            )
+            .join('') +
+        `<th data-sort="__created" data-icon="clock">Created</th><th data-sort="updatedAt" data-icon="clock">Modified</th><th><span class="sr-only">Actions</span></th>`;
     const sortKey = 'records.' + currentTablePublicId;
     initSortableHeaders('recordsHead', sortKey, '__created', () => {
         recordPage = 1;
@@ -43,7 +51,7 @@ async function loadRecords(page) {
 
     const meta = await ui.fragment(
         'recordsBody',
-        `/api/_admin/fragments/records/${currentTablePublicId}?page=${recordPage}&pageSize=25` +
+        `/api/_admin/fragments/records/${currentTablePublicId}?page=${recordPage}&pageSize=${recordPageSize}` +
             (q ? `&q=${encodeURIComponent(q)}` : '') +
             sortParams
     );
@@ -53,23 +61,14 @@ async function loadRecords(page) {
     document.getElementById('recordsEmpty').innerText = q
         ? 'No records match that search. Try a whole word, or the start of one.'
         : 'No records yet.';
-    renderRecordPager(meta);
-}
-
-function renderRecordPager(data) {
-    const el = document.getElementById('recordsPager');
-    const pages = data.totalPages || 1;
-    if (!data.total) {
-        el.innerHTML = '';
-        return;
-    }
-    const from = (data.page - 1) * data.pageSize + 1;
-    const to = data.countExact ? Math.min(data.page * data.pageSize, data.total) : data.page * data.pageSize;
-    const label = data.countExact ? `${data.total}` : `${data.total}+`;
-    const last = data.countExact ? data.page >= pages : !data.hasMore;
-    el.innerHTML = `<span class="muted">${from}-${Math.max(from, to)} of ${label}</span>
-                <button class="btn btn-outline btn-sm" ${data.page <= 1 ? 'disabled' : ''} data-click="loadRecords" data-args="[${data.page - 1}]">Previous</button>
-                <button class="btn btn-outline btn-sm" ${last ? 'disabled' : ''} data-click="loadRecords" data-args="[${data.page + 1}]">Next</button>`;
+    ui.pager(document.getElementById('recordsPager'), {
+        ...meta,
+        onPage: loadRecords,
+        onPageSize: (n) => {
+            recordPageSize = n;
+            loadRecords(1);
+        }
+    });
 }
 
 function deleteRecord(rid, label) {
@@ -153,8 +152,7 @@ function recordLabel(rec) {
     return (vals[0] || 'Record').slice(0, 40);
 }
 
-const IDENTIFIER_ICON =
-    '<svg class="field-id-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><title>Identifier field</title><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>';
+const IDENTIFIER_ICON = '<i class="ph ph-key field-id-icon" title="Identifier field"></i>';
 
 function openNewRecordModal() {
     const table = currentTables.find((t) => t.id === currentTablePublicId);
@@ -421,7 +419,7 @@ async function saveTableSettings(btn) {
         await loadTables();
         const table = currentTables.find((t) => t.id === currentTablePublicId) || {};
         applyProxySettings(table);
-        paintTableName(table);
+        renderBreadcrumb(parseRoute());
     });
     if (saved) updateSaveButtons();
 }

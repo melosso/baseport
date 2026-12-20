@@ -248,7 +248,7 @@ public static class UserAuthEndpoints
         if (!await EnabledAsync(db)) return Results.NotFound();
 
         var returnTo = FormAccess.ReturnPath(ctx.Request.Query);
-        if (ctx.Request.Query.ContainsKey("form"))
+        if (ctx.Request.Query.ContainsKey("form") || ctx.Request.Query.ContainsKey("app") || ctx.Request.Query.ContainsKey("review"))
         {
             if (returnTo == null) return Error(ctx, ApiProblem.BadRequest, "Invalid form link.");
             if (AdminAuth.NeedsHttps(ctx)) return Error(ctx, ApiProblem.Forbidden, AdminAuth.HttpsRequired);

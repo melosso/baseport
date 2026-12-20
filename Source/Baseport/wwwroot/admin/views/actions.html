@@ -1,15 +1,8 @@
 <div id="actionsView" class="view">
-    <div id="actionsOverview">
-        <div class="page-header">
-            <div>
-                <h1>Actions</h1>
-                <p class="page-sub">Run steps automatically when a record is created, updated or deleted.</p>
-            </div>
-            <div class="page-actions">
-                <button class="btn" data-click="navigate" data-args='["/actions/new"]'>New action</button>
-            </div>
+    <div id="actionsOverview" class="grid-view">
+        <div class="toolbar">
+            <span class="spacer"></span><button class="btn" data-click="newAction">New action</button>
         </div>
-
         <div class="table-wrap">
             <table class="table">
                 <thead>
@@ -18,75 +11,77 @@
                         <th data-sort="table">Table</th>
                         <th data-sort="trigger">Trigger</th>
                         <th data-sort="status">Status</th>
+                        <th data-sort="problems" class="r">Needs attention</th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody id="actionsRows"></tbody>
             </table>
         </div>
-        <div class="table-pager" id="actionsPager"></div>
         <p id="actionsEmpty" class="muted empty-hint hidden">No actions yet. Create one to get started.</p>
+        <div class="table-footer" id="actionsPager"></div>
     </div>
 
     <div class="hidden" id="actionEditor">
-        <div class="page-header">
-            <div>
-                <h1 id="actionEditorTitle">New action</h1>
-                <p class="page-sub">Steps run in order. Check recent runs for failures and unconfirmed deliveries.</p>
-            </div>
-            <div class="page-actions">
-                <button class="btn btn-outline btn-danger hidden" id="actionDeleteBtn" data-click="deleteCurrentAction">
-                    Delete
-                </button>
-                <button class="btn btn-outline" data-click="cancelActionEditor">Cancel</button>
-                <button class="btn" id="saveActionBtn" data-click="saveAction" data-args='["$el"]'>Save action</button>
-            </div>
-        </div>
-
-        <div class="grid-form two">
-            <input type="text" id="actionName" class="input" placeholder="Action name" />
-            <select id="actionTable" class="input" data-change="onActionTableChange"></select>
-        </div>
-        <div class="grid-form two">
-            <select id="actionTrigger" class="input">
-                <option value="onCreate">When a record is created</option>
-                <option value="onUpdate">When a record is updated</option>
-                <option value="onDelete">When a record is deleted</option>
-            </select>
-            <label class="switch-row"
-                ><span class="switch"
-                    ><input type="checkbox" id="actionEnabled" checked /><span class="track"></span
-                    ><span class="thumb"></span></span
-                ><span>Enabled</span></label
+        <div class="toolbar">
+            <span id="actionState" class="muted" role="status"></span>
+            <span class="spacer"></span>
+            <button
+                class="btn btn-ghost"
+                id="actionMoreBtn"
+                data-click="actionMore"
+                data-args='["$event"]'
+                aria-haspopup="menu"
             >
+                More<i class="ph ph-caret-down" aria-hidden="true"></i>
+            </button>
+            <button class="btn btn-outline" id="actionDiscardBtn" data-click="discardAction">Discard</button>
+            <button class="btn btn-outline" id="actionSaveBtn" data-click="saveAction">Save</button>
+            <button class="btn" id="actionPublishBtn" data-click="publishAction">Publish</button>
         </div>
-
-        <div class="builder-toolbar" style="margin-top:1rem">
-            <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["runExpression"]'>
-                + Run expression
-            </button>
-            <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["updateRecord"]'>
-                + Update record
-            </button>
-            <button class="btn btn-outline btn-sm" data-click="addActionStep" data-args='["httpRequest"]'>
-                + HTTP request
+        <div class="toolbar">
+            <div class="seg" role="group" aria-label="View">
+                <button
+                    type="button"
+                    class="seg-btn"
+                    id="actionTab-steps"
+                    data-click="showActionTab"
+                    data-args='["steps"]'
+                >
+                    Steps
+                </button>
+                <button
+                    type="button"
+                    class="seg-btn"
+                    id="actionTab-runs"
+                    data-click="showActionTab"
+                    data-args='["runs"]'
+                >
+                    Runs
+                </button>
+            </div>
+            <span class="spacer"></span>
+            <button class="btn btn-ghost" data-click="openFlowTest">
+                <i class="ph ph-check-circle" aria-hidden="true"></i>Test
             </button>
         </div>
-        <div id="actionSteps" class="builder-canvas"></div>
-        <p class="canvas-empty hidden" id="actionStepsEmpty">No steps yet. Add one above.</p>
-
-        <div id="actionRunsPanel" class="hidden" style="margin-top:2rem">
-            <h3>Recent runs</h3>
+        <div id="actionWorkspace">
+            <div id="actionSteps"></div>
+            <aside id="actionPanel" aria-label="Properties"></aside>
+        </div>
+        <div id="actionRunsPanel" class="hidden">
             <div class="table-wrap">
                 <table class="table">
                     <thead>
                         <tr>
+                            <th>Queued</th>
                             <th>Record</th>
                             <th>Trigger</th>
                             <th>Status</th>
-                            <th>Attempts</th>
-                            <th>Next attempt</th>
-                            <th>Last error</th>
+                            <th>Next step</th>
+                            <th class="r">Attempts</th>
+                            <th>Detail</th>
+                            <th></th>
                         </tr>
                     </thead>
                     <tbody id="actionRunsRows"></tbody>

@@ -94,6 +94,13 @@ public static class SchemaBootstrap
                 "This database predates migrations and cannot be upgraded in place. " +
                 "Delete the database file and restart to rebuild it.");
 
+        // An older binary would serve a newer storage format with rules it does not know.
+        var known = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
+        if ((await db.Database.GetAppliedMigrationsAsync()).FirstOrDefault(m => !known.Contains(m)) is { } newer)
+            throw new InvalidOperationException(
+                $"Baseport: this database was upgraded by a newer version (migration {newer}). " +
+                "Run that version, or restore a backup made before the upgrade.");
+
         await db.Database.MigrateAsync();
     }
 

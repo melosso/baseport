@@ -10,13 +10,14 @@ internal static class FormSubmission
 
     internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct, string? actorId = null)
     {
-        db.Records.Add(new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow });
+        var row = new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow };
+        db.Records.Add(row);
         // Use the versions rechecked inside this transaction, even during an action cache reload.
         var contract = FormContract.Read(form.ContractJson);
         using var guard = contract == null ? null : ActionTriggerGuard.Suppress();
         if (contract != null)
-            foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id && w.Trigger == ActionTriggers.OnCreate))
-                ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version, actorId);
+            await ActionEngine.EnqueueFormRunsAsync(db, contract, row, ActionTriggers.OnCreate, actorId, ct);
+        if (db.SubmissionReceipts.Local.SingleOrDefault() is { } receipt) ActionEngine.Correlate(db, receipt);
         await db.SaveChangesAsync(ct);
     }
 
@@ -47,8 +48,11 @@ internal static class FormSubmission
         return null;
     }
 
+    internal static IResult RowCount(HttpContext ctx, FormPlan.Child component, string message) =>
+        ApiProblems.Write(ctx, ApiProblem.Unprocessable, message, [message], extensions: new Dictionary<string, object?> { ["componentId"] = component.ComponentId });
+
     internal static async Task<Result> SaveAsync(AppDbContext db, HttpContext ctx, FormEndpoints.PublishedForm published,
-        SubmissionRequest request, CancellationToken ct)
+        SubmissionRequest request, List<FormAttachment> installed, CancellationToken ct)
     {
         var (form, table, fields, plan) = published;
         var caller = published.Caller;
@@ -67,7 +71,8 @@ internal static class FormSubmission
         var fileFields = inputs.Where(f => FieldValidation.NormalizeType(f.DataType) == "file").ToArray();
         if (fileFields.Any(f => parent[f.Name] is not null)) return Fail(ApiProblem.BadRequest, "Upload files as separate parts.");
         var parentId = previous?.RecordId ?? Ids.NewShortId(12);
-        var attachments = new List<FormAttachment>();
+        var contract = FormContract.Read(form.ContractJson);
+        var attachments = new List<(FormAttachment File, byte[] Content, FilePolicy? Policy)>();
         foreach (var upload in request.Files)
         {
             var field = fileFields.FirstOrDefault(f => f.Name == upload.Field);
@@ -78,9 +83,16 @@ internal static class FormSubmission
                 FormId = form.Id,
                 FieldId = field.Id,
                 OwnerId = caller.Id,
-                Name = upload.Name,
-                Content = upload.Content
+                Name = upload.Name
             };
+            FilePolicy? policy = null;
+            if (FormFiles.StorageOf(contract, field.Id) is { } storage)
+            {
+                policy = await FormFiles.PolicyAsync(db, storage, ct);
+                if (policy is null) return Fail(ApiProblem.ServiceUnavailable, "File storage is unavailable. Contact the form owner.");
+                if (FormFiles.Problem(policy, upload.Name, upload.Content) is { } invalid)
+                    return new(null, ApiProblems.Write(ctx, ApiProblem.Unprocessable, invalid, [invalid], [field.Name]));
+            }
             if (previous is not null)
             {
                 var id = await db.FormAttachments.Where(a => a.RecordId == parentId && a.FieldId == field.Id)
@@ -88,7 +100,7 @@ internal static class FormSubmission
                 if (id is not null) file.Id = id;
             }
             parent[field.Name] = file.Path;
-            attachments.Add(file);
+            attachments.Add((file, upload.Content, policy));
         }
 
         if (!plan.ApplyConditions(parent, inputs)) return new(null, Results.NotFound());
@@ -97,7 +109,15 @@ internal static class FormSubmission
             if (request.Children[block.ComponentId] is JsonArray { Count: > 0 } && !plan.ChildActive(block, parent))
                 return Fail(ApiProblem.BadRequest, "This child component is inactive.");
         published.Policy?.Stamp(parent, caller);
-        attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.FieldId).Name]?.ToString() != a.Path);
+        attachments.RemoveAll(a => parent[fields.First(f => f.Id == a.File.FieldId).Name]?.ToString() != a.File.Path);
+        OrderPricing.Amounts? amounts = null;
+        if (previous is null && published.Pricing is { } pricing)
+        {
+            (amounts, var invalid) = await pricing.PriceAsync(db, plan, caller, pricing.Requests(request.Children), ct);
+            if (amounts is null) return new(null, OrderPricing.Write(ctx, invalid!, pricing.Component));
+            if (OrderPricing.Refusal(ctx, form, caller, amounts) is { } review) return new(null, review);
+            foreach (var (name, value) in pricing.Stamp(amounts)) parent[name] = value?.DeepClone();
+        }
         var bytes = previous is null ? attachments.Sum(a => a.Content.LongLength) : 0;
         if (bytes > 0)
         {
@@ -110,7 +130,11 @@ internal static class FormSubmission
             return new(null, refusal);
         if (previous is null)
         {
-            db.FormAttachments.AddRange(attachments);
+            foreach (var (file, content, policy) in attachments)
+            {
+                await FormFiles.StoreAsync(file, content, policy, installed, ct);
+                db.FormAttachments.Add(file);
+            }
             await SaveRecordAsync(db, form, table, parentId, parent, ct, caller.Id);
         }
 
@@ -120,7 +144,10 @@ internal static class FormSubmission
         {
             var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(db, table, component, ct);
             if (child is null || block is null) return new(null, Results.NotFound());
-            if (request.Children[component.ComponentId] is not JsonArray rows || rows.Count == 0) continue;
+            var rows = request.Children[component.ComponentId] as JsonArray ?? [];
+            if (plan.ChildActive(component, parent) && component.CountProblem(rows.Count) is { } count)
+                return new(null, RowCount(ctx, component, count));
+            if (rows.Count == 0) continue;
             var columns = FormEndpoints.VisibleChildColumns(childFields, block)
                 .Where(f => FormPlan.Editable(f) && f.Name != child.ScopeField).ToList();
             for (var index = 0; index < rows.Count; index++)
@@ -130,7 +157,10 @@ internal static class FormSubmission
                 FormPlan.KeepInputs(values, columns);
                 if (columns.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && values[f.Name] is not null))
                     return Fail(ApiProblem.BadRequest, "Attach files to the parent form.");
+                if (block.Form?.Plan.ApplyConditions(values, columns) == false) return new(null, Results.NotFound());
                 values[block.RefField.Name] = parentId;
+                if (amounts != null && published.Pricing!.Component == component.ComponentId)
+                    foreach (var (name, value) in published.Pricing.Stamp(amounts.Lines[index])) values[name] = value?.DeepClone();
                 var replayId = previous is null ? null : rowIds[position++];
                 if (await PrepareSubmissionAsync(db, ctx, child, childFields, values, caller,
                     replayId, columns, component.ComponentId, index) is { } error) return new(null, error);
@@ -148,11 +178,15 @@ internal static class FormSubmission
             PublishedRevision = request.Revision,
             RecordId = parentId,
             ActorId = caller.Id,
+            AppReleaseId = published.Placement?.ReleaseId,
+            PlacementId = published.Placement?.Id,
             KeyHash = request.KeyHash,
             Digest = request.Digest,
             RowIdsJson = JsonSerializer.Serialize(rowIds)
         };
         db.SubmissionReceipts.Add(receipt);
+        ActionEngine.Correlate(db, receipt);
+        if (amounts != null) await OrderPricing.AcceptAsync(db, receipt, amounts, ct);
         await db.SaveChangesAsync(ct);
         return new(receipt, null, bytes);
     }

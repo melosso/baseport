@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Baseport;
 
-public sealed record BackupEntry(string Path, long Bytes);
+public sealed record BackupEntry(string Path, long Bytes, string? Sha256 = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BackupManifest(
@@ -15,7 +15,8 @@ public sealed record BackupManifest(
     string DbSha256,
     bool SigningKey,
     string Integrity,
-    IReadOnlyList<BackupEntry> Files);
+    IReadOnlyList<BackupEntry> Files,
+    int UploadLayout = 1);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(BackupManifest))]
@@ -57,12 +58,20 @@ public static class BackupArchive
                 ct.ThrowIfCancellationRequested();
                 await using var input = File.OpenRead(source);
                 await using var output = await zip.CreateEntry(entry, CompressionLevel.Fastest).OpenAsync(ct);
-                await input.CopyToAsync(output, ct);
-                entries.Add(new(entry, input.Length));
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer = new byte[81920];
+                long bytes = 0;
+                for (int read; (read = await input.ReadAsync(buffer, ct)) > 0; bytes += read)
+                {
+                    hash.AppendData(buffer, 0, read);
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                }
+                entries.Add(new(entry, bytes, Convert.ToHexStringLower(hash.GetHashAndReset())));
             }
 
             var manifest = new BackupManifest(CliHelp.Version, DateTime.UtcNow, new FileInfo(snapshot).Length, sha,
-                includeSigningKey && files.Any(f => f.Entry == SigningKeyEntry), "ok", entries);
+                includeSigningKey && files.Any(f => f.Entry == SigningKeyEntry), "ok", entries,
+                Baseport.UploadLayout.IsCurrent(data.Uploads) ? Baseport.UploadLayout.Version : 1);
             await using (var output = await zip.CreateEntry(ManifestEntry).OpenAsync(ct))
                 await JsonSerializer.SerializeAsync(output, manifest, BackupJson.Default.BackupManifest, ct);
             return manifest;

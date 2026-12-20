@@ -22,10 +22,13 @@ const ADMIN_SCRIPTS = [
     'js/schema.js',
     'js/sql.js',
     'js/accounts.js',
+    'js/flow.js',
     'js/actions.js',
     'js/settings.js',
     'forms.js',
+    'js/form-pricing.js',
     'js/form-releases.js',
+    'js/apps.js',
     'js/auth.js'
 ];
 const readAll = () => ADMIN_SCRIPTS.map(read).join('\n');
@@ -39,6 +42,7 @@ const HTML_PARTS = [
     'admin/views/auth.html',
     'admin/views/logs.html',
     'admin/views/settings.html',
+    'admin/views/apps.html',
     'admin/views/actions.html',
     'admin/_footer.html'
 ];
@@ -53,6 +57,8 @@ const read = (f) => {
         .replace(/ +>/g, '>')
         .replace(/> +/g, '>');
 };
+
+const icon = (name) => `<i class="ph ph-${name}" aria-hidden="true"></i>`;
 
 let passed = 0,
     failed = 0;
@@ -85,6 +91,8 @@ function loadFormsModule() {
         'formEditorTitle',
         'formTitle',
         'formDescription',
+        'formDescriptionRow',
+        'discardFormBtn',
         'formEditorHint',
         'formSettings',
         'formLive',
@@ -101,6 +109,7 @@ function loadFormsModule() {
         'formKinds',
         'formActions',
         'formAccess',
+        'formPricing',
         'formKindHint',
         'formKindBadge',
         'formProxyNote',
@@ -132,6 +141,7 @@ function loadFormsModule() {
     const dom = install(ids);
     global.window.Baseport = { previewForm: async () => {} };
     global.ui = {
+        icon,
         toast() {},
         button(label, handler) {
             const button = dom.element('button');
@@ -172,6 +182,8 @@ function loadFormsModule() {
     eval(
         src +
             '\n' +
+            read('js/form-pricing.js') +
+            '\n' +
             read('js/form-releases.js') +
             `
 ;module.paletteChoice = paletteChoice;
@@ -179,6 +191,7 @@ module.simpleCondition = simpleCondition;
 module.moveControls = moveControls;
 module.editForm = editForm;
 module.saveForm = saveForm;
+module.formChanged = formChanged;
 module.changed = hasUnsavedFormChanges;
 module.newForm = newForm;
 module.preview = previewCurrentForm;
@@ -265,14 +278,14 @@ test('TrustedTypesPolicyLoadsBeforeUi', () => {
 
 test('MarkupContainsNoEmbedCode', () => {
     const fragment = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
-    assert.ok(fragment.includes('data-embed-src='), 'the forms row no longer sends the embed script URL');
+    assert.ok(fragment.includes('"copyEmbed"'), 'the forms row no longer offers the embed code');
     assert.ok(
         !/embed\.js\?id=[^"]*\\"><\/script>/.test(fragment),
         'the forms row puts a script tag in markup the sanitizer strips'
     );
     assert.ok(
-        read('forms.js').includes('input.value = `<script src="${input.dataset.embedSrc}"></script>`'),
-        'the forms list no longer fills in the embed code'
+        read('forms.js').includes('ui.copyValue(`<script src="${src}"></script>`)'),
+        'the copy button no longer builds the embed code'
     );
 });
 
@@ -423,6 +436,10 @@ test('DraftSavesRunInOrderKeepFailedEditsAndStopOnConflict', async () => {
         );
         assert.equal(module.changed(), false);
         dom.byId.formTitle.value = 'Keep this';
+        module.formChanged();
+        assert.equal(dom.byId.saveFormBtn.classList.contains('hidden'), false);
+        assert.equal(dom.byId.discardFormBtn.classList.contains('hidden'), false);
+        assert.equal(calls.length, 2, 'an edit must not save by itself');
         global.fetch = async () => {
             throw new Error('offline');
         };
@@ -723,6 +740,8 @@ test('IdsReadByScriptsExist', () => {
         'fieldEditError',
         'formAudience',
         'formOwner',
+        'formParentField',
+        'formPricingLines',
         'formStatus',
         'formStatuses',
         'bootstrap',
@@ -1398,9 +1417,7 @@ test('SwitchMarkupIsShared', () => {
 
 test('AuthPageIsLabelled', () => {
     const sidebar = read('js/sidebar.js');
-    const settings = read('js/settings.js');
     assert.ok(/\[\s*'auth',\s*'Authentication'/.test(sidebar), 'the sidebar still says Auth');
-    assert.ok(settings.includes("auth: 'Authentication'"), 'the settings pane title still says Auth');
 });
 
 test('JobsPaneListsJobs', () => {
@@ -1449,7 +1466,7 @@ test('BackupsPaneHasSeparateSections', () => {
         'the settings card no longer leads'
     );
     assert.ok(pane.includes("data-click='triggerBackup'>Trigger backup"), 'the trigger control is gone');
-    assert.ok(/\.settings-form-footer\s*\{[^}]*gap:\s*0?\.5rem/.test(css), 'footer buttons can still touch');
+    assert.ok(/\.toolbar\s*\{[^}]*gap:\s*0?\.5rem/.test(css), 'footer buttons can still touch');
 });
 
 test('TablesOverviewShowsInventoryTotals', () => {
@@ -1457,22 +1474,24 @@ test('TablesOverviewShowsInventoryTotals', () => {
     const core = read('js/core.js');
     const summary = core.slice(core.indexOf('function updateSummary('), core.indexOf('async function newTable'));
     eval(summary + '\nupdateSummary([{recordCount: 1}, {recordCount: 3}]);');
-    assert.strictEqual(dom.byId.tablesSummary.textContent, '2 tables · 4 records');
+    assert.strictEqual(dom.byId.tablesSummary.textContent, '2 tables, 4 records');
     eval(summary + '\nupdateSummary([{recordCount: 1}]);');
-    assert.strictEqual(dom.byId.tablesSummary.textContent, '1 table · 1 record');
-    assert.ok(read('admin/views/tables.html').includes('<h1>Tables</h1>'));
+    assert.strictEqual(dom.byId.tablesSummary.textContent, '1 table, 1 record');
     const settings = read('js/settings.js');
     for (const key of ['dbSizeBytes', 'estimatedIndexBytes', 'usersEnabled']) assert.ok(settings.includes('s.' + key));
 });
 
 test('UsersPageHasHeaderActions', () => {
     const auth = read('admin/views/auth.html');
-    assert.ok(/<div class='page-actions'>/.test(auth), 'the users header has no actions');
-    assert.ok(/data-click='loadAccounts'>Refresh/.test(auth), 'the users header lost its refresh button');
+    assert.ok(/<div class='toolbar'>/.test(auth), 'the users header has no actions');
+    assert.ok(
+        /data-click='loadAccounts'>(<i[^>]*><\/i>)?Refresh/.test(auth),
+        'the users header lost its refresh button'
+    );
     assert.ok(/data-click='openAccountForm'>New user/.test(auth), 'the add-user control is no longer next to refresh');
     assert.ok(
-        /accounts-toolbar[\s\S]*?<div class='table-pager' id='accountsPager'>/.test(auth),
-        'the pager is no longer inside the toolbar'
+        /<\/table>[\s\S]*?<div class='table-footer' id='accountsPager'>/.test(auth),
+        'the pager is no longer the table footer'
     );
 });
 
@@ -1492,17 +1511,16 @@ test('CreateControlsAreInHeader', () => {
     const sidebar = read('js/sidebar.js');
     assert.ok(!/action: \(\) => ui\.button\('New'/.test(sidebar), 'a New button crept back into the sidebar');
     const sql = read('admin/views/sql.html');
-    assert.ok(/<div class='page-actions'>/.test(sql), 'the sql header includes no actions');
+    assert.ok(/<div class='toolbar'>/.test(sql), 'the sql header includes no actions');
     assert.ok(/data-click='newQuery'/.test(sql), 'the sql header lost its new-query button');
     assert.ok(/data-click='saveQuery'[\s\S]*>Save/.test(sql), 'the sql header lost its save button');
     assert.ok(/data-click='runSql'[\s\S]*>Execute/.test(sql), 'the sql header lost its execute button');
     assert.ok(!/class='sql-actions'/.test(sql), 'the sql actions still live in the card bar');
     assert.ok(/data-click='renameCurrentQuery'[\s\S]*>Rename/.test(sql), 'Rename is not in the sql header actions');
     assert.ok(
-        /title='Delete query'[^>]*data-click='deleteCurrentQuery'/.test(sql),
-        'Delete is not an icon-only action in the sql header'
+        /data-click='deleteCurrentQuery'>(<i[^>]*><\/i>)?Delete ?</.test(sql),
+        'Delete is not a labelled action in the sql header'
     );
-    assert.ok(!/deleteCurrentQuery\(\)'[\s\S]*>Delete\b/.test(sql), 'Delete still includes its text label');
     assert.ok(!/actions: \[/.test(sidebar), 'the subbar still includes per-item action buttons');
 });
 
@@ -1540,7 +1558,9 @@ test('TablesOverviewHasNewTableAction', () => {
 
 test('SqlActionsRequireSavedQuery', () => {
     const { install } = require('./dom-stub');
-    install(['sqlQueryName', 'sqlQueryActions', 'sqlInput', 'sqlStatus', 'sqlResult', 'sqlNoData']);
+    global.renderBreadcrumb = () => {};
+    global.parseRoute = () => ({});
+    install(['sqlQueryActions', 'sqlInput', 'sqlStatus', 'sqlResult', 'sqlNoData']);
     global.escapeHtml = (s) => String(s == null ? '' : s);
     const src = read('js/sql.js');
     eval(src + '\n;global.__sql = { applyQuery, clearQuery };');
@@ -1572,14 +1592,12 @@ test('FormEditorHasDeleteAction', () => {
         /getElementById\('formDeleteBtn'\)\.classList\.add\('hidden'\)/.test(formsJs),
         'Delete is not hidden for a new form'
     );
-    const tables = read('admin/views/tables.html');
-    assert.ok(!/btn-ghost/.test(tables), 'the endpoint Configure button still uses the ghost variant');
 });
 
 test('OverviewSortControlsMatchTables', () => {
     for (const [area, script, columns] of [
         ['forms', 'forms.js', ['title', 'kind', 'table', 'status']],
-        ['actions', 'js/actions.js', ['name', 'table', 'trigger', 'status']]
+        ['actions', 'js/actions.js', ['name', 'table', 'trigger', 'status', 'problems']]
     ]) {
         const view = read(`admin/views/${area}.html`);
         const header = view.split(`id='${area}Head'`)[1].split('</tr>')[0];
@@ -1600,30 +1618,23 @@ test('FormsRowHasOpenAction', () => {
         /class=\\"row-link\\"\{Html\.Click\("navigate", \$"\/forms\//.test(formsRow),
         'the forms row is not a row-link that navigates to the editor'
     );
-    assert.ok(
-        /btn-ghost btn-sm[^>]*>Open<\/button>/.test(formsRow),
-        'the forms row no longer includes the single Open button'
-    );
+    assert.ok(/\.Append\(Open\(/.test(formsRow), 'the forms row no longer includes the single Open action');
     assert.ok(!/Html\.Button/.test(formsRow), 'Preview, Edit and Delete still sit in the forms row actions');
     const tablesRow = fragments.slice(fragments.indexOf('fragments/tables'), fragments.indexOf('fragments/records'));
-    assert.ok(
-        /btn-ghost btn-sm[^>]*>Open<\/button>/.test(tablesRow),
-        'the tables row Open button is not the same pattern'
-    );
+    assert.ok(/\.Append\(Open\(/.test(tablesRow), 'the tables row Open action is not the same pattern');
     assert.ok(!/function\s+selectForm/.test(read('forms.js')), 'selectForm survived as a dead navigation alias');
 });
 
 test('HeaderActionsHaveExpectedOrder', () => {
     const tables = read('admin/views/tables.html');
     const sql = read('admin/views/sql.html');
-    const actions = (src) => src.slice(src.indexOf("class='page-actions'"));
+    const actions = (src) => src.slice(src.indexOf("class='toolbar'"));
     const after = (src, a, b) => src.indexOf(a) > src.indexOf(b);
-    assert.ok(after(actions(tables), 'Refresh', 'Proxy import'), 'tables: Proxy import must sit left of Refresh');
     assert.ok(after(actions(tables), 'New table', 'Refresh'), 'tables: Refresh must sit left of the primary New table');
     assert.ok(after(actions(sql), 'Save', 'New query'), 'sql: New query must sit left of Save');
     assert.ok(after(actions(sql), 'Execute', 'Save'), 'sql: Save must sit left of the primary Execute');
     const saved = actions(sql).slice(actions(sql).indexOf("id='sqlQueryActions'"));
-    assert.ok(after(saved, 'Rename', 'Delete query'), 'sql: the delete icon must sit left of Rename');
+    assert.ok(after(saved, 'Rename', 'Delete'), 'sql: Delete must sit left of Rename');
     assert.ok(after(saved, 'Save', 'Rename'), 'sql: Rename must sit left of Save');
 });
 
@@ -1631,6 +1642,7 @@ test('FormsSubbarListsFormsWithoutGroups', () => {
     const { install } = require('./dom-stub');
     install([]);
     global.ui = {
+        icon,
         el: (tag, c) => {
             const e = global.document.createElement(tag);
             if (c) e.className = c;
@@ -1681,6 +1693,7 @@ test('SubbarPillHasTooltip', () => {
     const { install } = require('./dom-stub');
     install([]);
     global.ui = {
+        icon,
         el: (tag, cls, attrs) => {
             const n = {
                 tagName: tag,
@@ -1713,6 +1726,7 @@ test('TablesSubbarMarksProxyTables', () => {
     const { install } = require('./dom-stub');
     install([]);
     global.ui = {
+        icon,
         el: (tag, c) => {
             const e = global.document.createElement(tag);
             if (c) e.className = c;
@@ -1753,7 +1767,7 @@ test('TopbarLinksReference', () => {
     );
     const docs = shell.match(/<button[^>]*data-click='openDocs'[\s\S]*?<\/button>/)[0];
     assert.match(docs, /aria-label='API reference'/);
-    assert.match(docs, /<svg\b/);
+    assert.match(docs, /class='ph ph-book-open'/);
     assert.strictEqual(docs.replace(/<[^>]+>/g, '').trim(), '', 'the API reference should be icon-only');
     assert.ok(
         /data-click='toggleAccountMenu' data-args='\["\$event"\]'/.test(shell),
@@ -2282,53 +2296,156 @@ test('StepValidationUsesActiveControlsAndArraySchema', () => {
     assert.deepEqual(check(['Chair', 2]), []);
 });
 
-test('LinkedSubmissionRetriesAfterLostResponse', async () => {
+for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release1' }])
+    test(portal ? 'PortalSubmissionSendsAppRevision' : 'LinkedSubmissionRetriesAfterLostResponse', async () => {
+        const src = read('embed.js');
+        const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
+        let resets = 0;
+        const calls = [];
+        const control = { disabled: false };
+        const formEl = {
+            querySelectorAll: (selector) =>
+                selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control],
+            setAttribute() {},
+            removeAttribute() {},
+            reset: () => resets++
+        };
+        const fetch = async (url, options) => {
+            calls.push({ url, ...options });
+            assert.ok(control.disabled);
+            if (calls.length === 1) throw new Error('lost response');
+            return { ok: true, json: async () => ({ success: true, receiptId: 'receipt' }) };
+        };
+        const submit = new Function(
+            'formEl',
+            'fetch',
+            'File',
+            'portal',
+            `const formId = 'orders', api = ${src.slice(src.indexOf('apiBase +\n'), src.indexOf(';', src.indexOf('apiBase +\n'))).replace('apiBase', "''")};
+        const navigation = null, preview = null, editing = null, formIsReadOnly = false, cfg = {}, table = {childTables:[{}]},
+        formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
+        pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
+        checkAnswers = () => true, extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
+        toast = () => {}, triggerReactiveUpdate = () => {}, window = new EventTarget();
+        let validationMessage;
+        ${handler}
+        return () => formEl.onsubmit({preventDefault(){}});`
+        )(formEl, fetch, class {}, portal);
+        await Promise.all([submit(), submit()]);
+        assert.equal(calls.length, 1);
+        assert.equal(resets, 0);
+        assert.equal(control.disabled, false);
+        await submit();
+        assert.equal(resets, 1);
+        assert.deepStrictEqual(calls[0], calls[1]);
+        assert.ok(calls[0].headers['Idempotency-Key']);
+        assert.ok(calls[0].headers['X-Form-Session']);
+        assert.equal(calls[0].headers['X-App-Revision'], portal?.revision);
+        assert.equal(
+            calls[0].url,
+            portal
+                ? '/api/portal/apps/app1/screens/screen1/placements/orders/submissions'
+                : '/api/forms/orders/submissions'
+        );
+        assert.deepStrictEqual(JSON.parse(calls[0].body), {
+            publishedRevision: 'revision',
+            parent: { Reference: 'X' },
+            children: { lines: [{ Sku: 'A' }] }
+        });
+        await submit();
+        assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
+    });
+
+test('PricedOrderIsReviewedBeforeSubmission', async () => {
     const src = read('embed.js');
     const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
-    let resets = 0;
     const calls = [];
-    const control = { disabled: false };
+    const values = { Reference: 'X' };
     const formEl = {
-        querySelectorAll: (selector) => (selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control]),
+        classList: { add() {}, remove() {} },
+        querySelectorAll: () => [],
         setAttribute() {},
         removeAttribute() {},
-        reset: () => resets++
+        append() {},
+        reset() {}
     };
+    const replies = [
+        { ok: true, body: { quote: 'q1', order: {} } },
+        { ok: false, body: { quoteRequired: true, errors: ['Changed'] } },
+        { ok: true, body: { quote: 'q2', order: {} } },
+        { ok: true, body: { quote: 'q3', order: {} } },
+        { ok: true, body: { success: true, receiptId: 'receipt' } }
+    ];
     const fetch = async (url, options) => {
         calls.push({ url, ...options });
-        assert.ok(control.disabled);
-        if (calls.length === 1) throw new Error('lost response');
-        return { ok: true, json: async () => ({ success: true, receiptId: 'receipt' }) };
+        const { ok, body } = replies[calls.length - 1];
+        return { ok, json: async () => body };
     };
+    const document = { createElement: () => ({}) };
     const submit = new Function(
         'formEl',
         'fetch',
         'File',
-        `const navigation = null, preview = null, editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
-        formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
-        pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
-        checkAnswers = () => true, extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
-        toast = () => {}, triggerReactiveUpdate = () => {};
+        'document',
+        'values',
+        `const navigation = null, preview = null, editing = null, portal = null, api = '/api/forms/orders', formId = 'orders', cfg = {}, table = {childTables:[]},
+        formConfig = {publishedRevision:'revision', requiresQuote:true, requiresSubmission:true}, randomUuid = () => crypto.randomUUID(),
+        pendingChildTables = [], checkAnswers = () => true, extractFormData = () => ({...values}),
+        orderSummary = () => ({ dataset: {}, append() {}, remove() {} }), toast = () => {}, triggerReactiveUpdate = () => {};
+        let validationMessage;
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
-    )(formEl, fetch, class {});
-    await Promise.all([submit(), submit()]);
-    assert.equal(calls.length, 1);
-    assert.equal(resets, 0);
-    assert.equal(control.disabled, false);
+    )(formEl, fetch, class {}, document, values);
+    const routes = () => calls.map((c) => c.url.split('/').at(-1));
+
     await submit();
-    assert.equal(resets, 1);
-    assert.deepStrictEqual(calls[0], calls[1]);
-    assert.ok(calls[0].headers['Idempotency-Key']);
-    assert.ok(calls[0].headers['X-Form-Session']);
-    assert.equal(calls[0].url, '/api/forms/orders/submissions');
-    assert.deepStrictEqual(JSON.parse(calls[0].body), {
-        publishedRevision: 'revision',
-        parent: { Reference: 'X' },
-        children: { lines: [{ Sku: 'A' }] }
-    });
+    assert.deepStrictEqual(routes(), ['quote']);
     await submit();
-    assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
+    assert.deepStrictEqual(routes(), ['quote', 'submissions', 'quote'], 'a changed total must be shown again');
+    assert.equal(calls[1].headers['X-Order-Quote'], 'q1');
+    values.Reference = 'Y';
+    await submit();
+    assert.equal(routes().at(-1), 'quote', 'changed answers need a new quote');
+    await submit();
+    assert.equal(routes().at(-1), 'submissions');
+    assert.equal(calls.at(-1).headers['X-Order-Quote'], 'q3');
+});
+
+test('AppEditorTracksChangesAndVersions', () => {
+    const apps = new Function(
+        'window',
+        read('js/apps.js') +
+            `;return { readableOn, newerSource, appChanged, appPlacements, openAppDocument,
+                set: (s) => { appSession = s; }, doc: () => appSession.doc };`
+    )({ addEventListener() {} });
+    const block = { id: 'b1', type: 'form', form: 'f1', release: 'r1' };
+    const document = { title: 'App', screens: [{ id: 's1', title: 'Home', columns: [[block]] }] };
+    const session = { id: 'a1', sources: [{ formId: 'f1', releaseId: 'r2', version: 2 }] };
+    apps.set(session);
+    apps.openAppDocument(session, { document }, 'tag');
+
+    assert.equal(session.screen, 's1');
+    assert.equal(apps.appChanged(), false);
+    assert.equal(apps.newerSource(apps.appPlacements(apps.doc())[0]).version, 2);
+
+    apps.doc().screens[0].title = 'Start';
+    assert.equal(apps.appChanged(), true);
+    assert.equal(document.screens[0].title, 'Home', 'editing must not change the saved draft');
+    assert.deepStrictEqual(['#ffffff', '#1a1a1a', '#ffd400'].map(apps.readableOn), ['#000000', '#ffffff', '#000000']);
+});
+
+test('StatusChangesRoundTrip', () => {
+    const core = read('js/core.js');
+    const { parseTransitions, formatTransitions } = new Function(
+        core.slice(core.indexOf('function splitOptions'), core.indexOf('function sortState')) +
+            ';return { parseTransitions, formatTransitions };'
+    )();
+    const text = 'Pending > Confirmed, On hold\\, later\nConfirmed > Shipped';
+    const json = parseTransitions(text);
+    assert.deepStrictEqual(JSON.parse(json), { Pending: ['Confirmed', 'On hold, later'], Confirmed: ['Shipped'] });
+    assert.equal(formatTransitions(json), text);
+    assert.equal(parseTransitions(''), '');
+    for (const bad of ['Pending', '> Confirmed', 'Pending >']) assert.equal(parseTransitions(bad), null);
 });
 
 test('LookupShowsChildRows', () => {
@@ -3153,16 +3270,18 @@ function loadSidebar() {
             Object.assign(e, props || {});
             return e;
         },
+        icon,
         escape: (s) => String(s == null ? '' : s)
     };
     global.navigate = () => {};
     global.routePath = () => '/';
     global.currentTables = [];
     global.currentTablePublicId = null;
+    global.appSession = null;
     global.formsAll = [];
     global.formEditingId = null;
     global.actionsAll = [];
-    global.actionEditingId = null;
+    global.actionSession = null;
     global.savedQueries = [];
     global.currentQueryId = null;
     global.settingsCurrentPage = 'host';
@@ -3330,7 +3449,7 @@ test('DirtyFlagsTrackUnsavedChanges', () => {
     assert.ok(/tableDirty \|\| fieldsDirty/.test(fn), 'the dirty flags are no longer what it checks');
 
     const tables = read('js/tables.js');
-    const open = tables.slice(tables.indexOf('function selectTable'), tables.indexOf('function paintTableName'));
+    const open = tables.slice(tables.indexOf('function selectTable'), tables.indexOf('function applyProxySettings'));
     assert.ok(/tableDirty = false/.test(open), 'opening a table no longer clears the dirty flag');
 });
 
@@ -3413,22 +3532,74 @@ test('TableRenameUpdatesDisplay', () => {
     assert.ok(/id='tableName'/.test(html), 'the table name is not editable');
     assert.ok(/data-input='markTableDirty'/.test(html), 'renaming does not arm the save button');
     assert.ok(/name: document\.getElementById\('tableName'\)/.test(tables), 'the rename is never sent');
-    assert.ok(/function paintTableName/.test(tables), 'the name is painted in more than one place');
-    assert.ok(/paintTableName\(table\)/.test(records), 'a saved rename never repaints the heading');
+    assert.ok(
+        /applyProxySettings\(table\);\s*renderBreadcrumb/.test(records),
+        'a saved rename never repaints the heading'
+    );
 });
 
-test('TableNameIsEscaped', () => {
-    const tables = read('js/tables.js');
-    const sub = tables.slice(
-        tables.indexOf('function paintTableName'),
-        tables.indexOf('function tableSettingsPayload')
+test('BreadcrumbNamesAreText', () => {
+    const sidebar = read('js/sidebar.js');
+    const crumb = sidebar.slice(sidebar.indexOf('function renderBreadcrumb'), sidebar.indexOf('function crumbName'));
+    assert.match(crumb, /'h1', 'crumb', \{ textContent: name \|\| label \}/);
+    assert.match(crumb, /'page-sub', \{ textContent: hint/);
+    assert.deepStrictEqual(
+        crumb.match(/innerHTML: [^,}]+/g).filter((sink) => !/SECTION_ICONS|ui\.icon/.test(sink)),
+        [],
+        'the top bar interprets a name as markup'
     );
-    const dom = install(['recordsTableName', 'detailTableName', 'settingsTableName', 'page-sub']);
-    const table = { name: '<img src=x>', description: '<b>test</b>' };
-    eval(sub + '\npaintTableName(table);');
-    assert.strictEqual(dom.byId.detailTableName.innerText, table.name);
-    assert.strictEqual(dom.byId['page-sub'].textContent, table.description);
-    assert.ok(!sub.includes('innerHTML'), 'table metadata is interpreted as markup');
+});
+
+test('LogsHeaderHasTheSharedSort', () => {
+    const settings = read('js/settings.js');
+    assert.match(settings, /initSortableHeaders\('logsHead', 'logs', 'createdAt', [^;]*'desc'\)/);
+    assert.ok(!/th-sort|sortLogs/.test(readAll() + readHtml()), 'the logs header has its own sort control again');
+});
+
+test('PagerUsesTheCountItWasGiven', () => {
+    install(['p']);
+    const pages = [];
+    const real = eval(read('ui.js').replace(/if \(typeof window[^\n]*\n/g, '') + '; ui');
+    const host = global.document.createElement('div');
+    const opts = { page: 2, pageSize: 25, total: 60, onPage: (n) => pages.push(n), onPageSize: () => {} };
+    real.pager(host, opts);
+    const steps = () => host.children.filter((c) => (c.className || '').includes('pager-btn'));
+    assert.deepStrictEqual(
+        steps().map((b) => !!b.disabled),
+        [false, false, false, false]
+    );
+    steps().forEach((b) => b.onclick());
+    assert.deepStrictEqual(pages, [1, 1, 3, 3]);
+
+    real.pager(host, { ...opts, hasMore: true, countExact: false });
+    assert.deepStrictEqual(
+        steps().map((b) => !!b.disabled),
+        [false, false, false, true],
+        'a counted floor has a last page'
+    );
+
+    real.pager(host, { ...opts, total: 0 });
+    assert.strictEqual(host.children.length, 0);
+});
+
+test('EveryIconIsInTheStylesheet', () => {
+    const css = read('icons.css');
+    const server = ['Api/Endpoints/FragmentEndpoints.cs', 'Api/Support/Html.cs']
+        .map((f) => readSource(...f.split('/')))
+        .join('');
+    const pages = ['auth/login.html', 'auth/register.html', 'auth/profile.html'].map(read).join('');
+    const source = readAll() + readHtml() + pages + read('js/sso.js') + server;
+    const used = [
+        ...[...source.matchAll(/\bph-([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]),
+        ...[...source.matchAll(/\bicon\('([a-z-]+)'\)/g)].map((m) => m[1]),
+        ...[...server.matchAll(/IconButton\("([a-z-]+)"/g)].map((m) => m[1]),
+        ...[...server.matchAll(/Html\.Object\("([a-z-]+)"/g)].map((m) => `${m[1]}-fill`)
+    ];
+    assert.deepStrictEqual(
+        [...new Set(used)].filter((n) => !css.includes(`.ph-${n} {`)),
+        [],
+        'an icon renders as a solid box'
+    );
 });
 
 test('ImportPostsFile', () => {
@@ -3464,7 +3635,7 @@ test('DropdownCaretMatchesMenuState', () => {
     const html = readHtml();
     const css = read('app.css');
     const triggers = (html.match(/data-click='toggleDropdown' data-args='\["\$event", "\$el"\]'/g) || []).length;
-    const carets = (html.match(/class='dropdown-caret'/g) || []).length;
+    const carets = (html.match(/class='[^']*\bdropdown-caret'/g) || []).length;
     assert.ok(triggers > 0, 'no dropdown triggers left to check');
     assert.strictEqual(carets, triggers, 'a dropdown trigger is missing its caret');
     assert.ok(
@@ -3485,48 +3656,6 @@ test('NewRecordDropdownIsDefined', () => {
 });
 
 /* httpRequest action step */
-test('ActionEditorOffersHttp', () => {
-    const html = read('admin/views/actions.html');
-    assert.ok(
-        /data-click='addActionStep' data-args='\["httpRequest"\]'/.test(html),
-        'no button adds an httpRequest step'
-    );
-});
-
-test('AddActionStepCreatesHttpStep', () => {
-    const js = read('js/actions.js');
-    const addStep = js.slice(js.indexOf('function addActionStep('), js.indexOf('const STEP_LABELS'));
-    assert.ok(
-        /type:\s*'httpRequest'.*url:\s*''.*method:\s*'POST'.*headers:\s*\{\}.*bodyTemplate:\s*\{\}/.test(addStep),
-        'httpRequest is not created with url/method/headers/bodyTemplate'
-    );
-});
-
-test('HttpStepEditorUsesKeyValueLists', () => {
-    const js = read('js/actions.js');
-    assert.ok(js.includes('function actionHttpRequestEditor('), 'actionHttpRequestEditor is missing');
-    assert.ok(js.includes('function actionKeyValueList('), 'actionKeyValueList is missing');
-    assert.ok(
-        /actionKeyValueList\('Headers', step\.headers/.test(js),
-        'headers is not rendered through the key/value list'
-    );
-    assert.ok(
-        /actionKeyValueList\('Body', step\.bodyTemplate/.test(js),
-        'bodyTemplate is not rendered through the key/value list'
-    );
-});
-
-test('KeyRenameKeepsRow', () => {
-    const js = read('js/actions.js');
-    const list = js.slice(js.indexOf('function actionKeyValueList('), js.indexOf('async function saveAction('));
-    const onchange = list.slice(list.indexOf('keyInp.onchange'), list.indexOf('row.appendChild(keyInp)'));
-    assert.ok(!onchange.includes('renderRows()'), 'renaming a key still rebuilds every row in the list');
-    assert.ok(
-        /let currentKey = initialKey/.test(list),
-        'each row no longer tracks its own current key across a rename'
-    );
-});
-
 // runs embed.js functions by name
 function embedFunctions(...names) {
     const src = read('embed.js');
@@ -3544,6 +3673,101 @@ function embedFunctions(...names) {
         `const displayValue = (v) => String(v); ${bodies.join('\n')} return { ${names.join(', ')} };`
     )();
 }
+
+function flowModule() {
+    install([]);
+    return new Function(
+        `${read('js/flow.js')}; return { flowScope, flowLists, flowCondition, quoteText, readText, flowRef };`
+    )();
+}
+
+test('FlowOffersOnlyEarlierResults', () => {
+    const flow = flowModule();
+    global.currentTables = [
+        { id: 't1', name: 'Orders', fields: [{ name: 'Total' }, { name: 'Pin', dataType: 'password' }] }
+    ];
+    const doc = {
+        trigger: { type: 'onCreate' },
+        steps: [
+            { id: 'a', type: 'query', table: 't1' },
+            {
+                id: 'b',
+                type: 'branch',
+                branches: [{ id: 'p', when: '', steps: [{ id: 'inner', type: 'create' }] }],
+                otherwise: [{ id: 'other', type: 'wait' }]
+            },
+            { id: 'each', type: 'forEach', source: 'a', steps: [{ id: 'body', type: 'wait' }] },
+            { id: 'late', type: 'compute' }
+        ]
+    };
+    const refs = (id) => flow.flowScope(doc, currentTables[0], id).map(([ref]) => ref);
+
+    assert.deepEqual(refs('a'), ['data.Total', 'event.recordId']);
+    assert.ok(!refs('other').includes('steps.inner.id'), 'a result of another path is offered');
+    assert.ok(refs('body').includes('item.Total'));
+    assert.ok(refs('late').includes('steps.each.count') && !refs('late').includes('item.Total'));
+    assert.deepEqual(
+        flow.flowLists(doc, 'each').map((s) => s.id),
+        ['a']
+    );
+});
+
+test('ReviewResultsReachLaterSteps', () => {
+    const flow = flowModule();
+    global.currentTables = [{ id: 't1', name: 'Orders', fields: [] }];
+    const doc = {
+        trigger: { type: 'onCreate' },
+        steps: [
+            { id: 'ask', type: 'review' },
+            { id: 'next', type: 'compute' }
+        ]
+    };
+
+    const refs = flow.flowScope(doc, currentTables[0], 'next').map(([ref]) => ref);
+
+    for (const name of ['outcome', 'reason', 'reviewer']) assert.ok(refs.includes('steps.ask.' + name), name);
+});
+
+test('PortalDecisionKeepsKeyOnRetry', async () => {
+    const reason = { value: 'Too high', setAttribute() {}, removeAttribute() {}, focus() {} };
+    const status = { textContent: '' };
+    let submit;
+    const form = {
+        dataset: { review: 'r', tag: '"t"' },
+        querySelector: (s) => (s === 'textarea' ? reason : status),
+        querySelectorAll: () => [],
+        addEventListener: (_, f) => (submit = f)
+    };
+    const page = { querySelector: (s) => (s === 'form[data-review]' ? form : null), querySelectorAll: () => [] };
+    const sent = [];
+    const send = async (_, options) => {
+        sent.push(options);
+        throw new Error('offline');
+    };
+    new Function('document', 'fetch', 'location', 'addEventListener', read('js/portal.js'))(page, send, {}, () => {});
+    const press = (value) => submit({ preventDefault() {}, submitter: { value } });
+
+    await press('rejected');
+    await press('rejected');
+    reason.value = ' ';
+    await press('returned');
+
+    assert.equal(sent.length, 2);
+    assert.match(sent[0].headers['Idempotency-Key'], /^[0-9a-f]{32}$/);
+    assert.equal(sent[0].headers['Idempotency-Key'], sent[1].headers['Idempotency-Key']);
+    assert.equal(sent[0].headers['If-Match'], '"t"');
+    assert.equal(status.textContent, 'Enter a reason.');
+});
+
+test('FlowValuesRoundTrip', () => {
+    const flow = flowModule();
+    for (const text of ['', "it's", 'a\\b', 'x" y', '007']) assert.equal(flow.readText(flow.quoteText(text)), text);
+    assert.equal(flow.readText("'a' + 'b'"), null);
+    assert.equal(flow.flowRef(['data', 'Unit price']), 'data["Unit price"]');
+    assert.deepEqual(flow.flowCondition('data["Unit price"] >= 5000'), ['data["Unit price"]', '>=', '5000']);
+    assert.deepEqual(flow.flowCondition("item.sku !== ''"), ['item.sku', '!==', "''"]);
+    assert.equal(flow.flowCondition('data.A > 1 && data.B > 2'), null);
+});
 
 test('MultiselectCannotInject', () => {
     const { renderCell } = embedFunctions('renderCell', 'escapeDeep', 'escapeHtml');
@@ -3566,6 +3790,44 @@ test('SafeHtmlStripsStyle', () => {
     const src = read('embed.js');
     const body = src.slice(src.indexOf('function setSafeHtml('), src.indexOf('function safeEval('));
     assert.ok(/name === 'style'/.test(body), 'setSafeHtml keeps style attributes');
+});
+
+test('BackClosesInnermostDialog', () => {
+    const src = read('embed.js');
+    const body = src.slice(src.indexOf('const sheets = [];'), src.indexOf('    function mountBaseportForm('));
+    const window = new EventTarget();
+    let entries = 0;
+    window.location = { href: '/portal' };
+    window.history = {
+        pushState: () => entries++,
+        back() {
+            entries--;
+            window.dispatchEvent(new Event('popstate'));
+        }
+    };
+    const document = {
+        createElement: () =>
+            Object.assign(new EventTarget(), {
+                open: true,
+                setAttribute() {},
+                append() {},
+                remove() {},
+                close() {
+                    this.open = false;
+                    this.dispatchEvent(new Event('close'));
+                }
+            })
+    };
+    const openSheet = new Function('window', 'document', `${body} return openSheet;`)(window, document);
+    const host = { append() {} };
+    const outer = openSheet('Feedback', host, true).dialog;
+    const inner = openSheet('Asset', host, true).dialog;
+
+    window.history.back();
+    assert.deepStrictEqual([inner.open, outer.open, entries], [false, true, 1]);
+
+    outer.close();
+    assert.equal(entries, 0);
 });
 
 let stray = 0;

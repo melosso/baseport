@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -76,6 +77,8 @@ public sealed class FieldDefinition
     public bool IsReadOnly { get; set; } = false;
     public string ReadRule { get; set; } = "";
     public string WriteRule { get; set; } = "";
+    // JSON object of current value to allowed next values. Empty allows every change.
+    public string Transitions { get; set; } = "";
 }
 
 public static class FormKinds
@@ -172,6 +175,73 @@ internal sealed class FormRelease
     public required string Summary { get; init; }
     public required string DocumentJson { get; init; }
     public string? ContractJson { get; set; }
+    // Set when the form is withdrawn. Publishing again never reopens an app that uses this release.
+    public DateTime? RevokedAt { get; set; }
+}
+
+internal sealed class PortalApp
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string Title { get; set; }
+    public required string DraftJson { get; set; }
+    public string? ActiveReleaseId { get; set; }
+    public string EditRevision { get; set; } = Ids.NewShortId(12);
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+internal sealed class PortalRelease
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required int Version { get; init; }
+    public required string DocumentJson { get; init; }
+    public string? PublisherId { get; init; }
+    public DateTime PublishedAt { get; init; } = DateTime.UtcNow;
+}
+
+// One edge per placement, so a form can list the apps that use each of its releases.
+internal sealed class PortalPin
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required string ReleaseId { get; init; }
+    public required string PlacementId { get; init; }
+    public required string FormId { get; init; }
+    public required string FormReleaseId { get; init; }
+}
+
+internal sealed class PortalMember
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required string UserId { get; init; }
+    public required string ScreensJson { get; set; }
+}
+
+internal sealed class FormApproval
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string FormId { get; set; }
+    public required string EditRevision { get; set; }
+    public required string Digest { get; set; }
+    public string? AuthorId { get; set; }
+    public required string RequestedBy { get; set; }
+    public DateTime RequestedAt { get; set; }
+    public string Status { get; set; } = FormApprovalStatus.Requested;
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string Reason { get; set; } = "";
+}
+
+internal static class FormApprovalStatus
+{
+    internal const string Requested = "requested";
+    internal const string Approved = "approved";
+    internal const string Rejected = "rejected";
+    internal const string Withdrawn = "withdrawn";
+    internal const string Invalidated = "invalidated";
+    internal const string Published = "published";
 }
 
 internal sealed class SubmissionReceipt
@@ -181,10 +251,25 @@ internal sealed class SubmissionReceipt
     public required string PublishedRevision { get; set; }
     public required string RecordId { get; set; }
     public string? ActorId { get; set; }
+    public string? AppReleaseId { get; set; }
+    public string? PlacementId { get; set; }
     public string? ResultTag { get; set; }
     public required string KeyHash { get; set; }
     public required string Digest { get; set; }
     public required string RowIdsJson { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+// What the customer accepted. Later catalog or policy changes never touch it.
+internal sealed class OrderRevision
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string FormId { get; set; }
+    public required string RecordId { get; set; }
+    public required int Revision { get; set; }
+    public required string ReceiptId { get; set; }
+    public string? ActorId { get; set; }
+    public required string AmountsJson { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -196,7 +281,14 @@ internal sealed class FormAttachment
     public required string FormId { get; set; }
     public string? OwnerId { get; set; }
     public required string Name { get; set; }
-    public required byte[] Content { get; set; }
+    public long Size { get; set; }
+    // Null on files stored before digests were recorded.
+    public string? Sha256 { get; set; }
+
+    // Empty when the bytes are an object in a private bucket. A nullable column would rebuild the table on upgrade.
+    public byte[] Content { get; set; } = [];
+    public string? BucketId { get; set; }
+    public string? ObjectKey { get; set; }
 
     internal string Path => PathFor(FormId, Id);
     internal static string PathFor(string formId, string id) => $"/api/forms/{formId}/attachments/{id}";
@@ -218,9 +310,27 @@ public sealed class FormConfig
     public string? DraftAuthorId { get; set; }
     public string EditRevision { get; set; } = Ids.NewShortId(12);
     public string PublishedRevision { get; set; } = Ids.NewShortId(12);
+    // An app-only release never sets IsPublished, so nothing that serves the standalone link can find it.
     public bool IsPublished { get; set; } = true;
+    public string Distribution { get; set; } = FormDistribution.Standalone;
+    public bool IsReleasedToApps { get; set; }
+    public bool IsReleased => IsPublished || IsReleasedToApps;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    internal void Release(bool live)
+    {
+        IsPublished = live && Distribution == FormDistribution.Standalone;
+        IsReleasedToApps = live && !IsPublished;
+    }
+}
+
+public static class FormDistribution
+{
+    public const string Standalone = "standalone";
+    public const string Apps = "apps";
+
+    public static bool IsKnown(string? value) => value is Standalone or Apps;
 }
 
 public sealed class ActionDef
@@ -230,6 +340,9 @@ public sealed class ActionDef
     public string Name { get; set; } = string.Empty;
     public string TriggerKind { get; set; } = ActionTriggers.OnCreate;
     public string StepsJson { get; set; } = "[]";
+    public string? DraftJson { get; set; }
+    public string? SecretHash { get; set; }
+    public DateTime? NextRunAt { get; set; }
     public bool IsEnabled { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -241,7 +354,11 @@ public static class ActionTriggers
     public const string OnUpdate = "onUpdate";
     public const string OnDelete = "onDelete";
 
-    public static readonly string[] All = { OnCreate, OnUpdate, OnDelete };
+    public const string Schedule = "schedule";
+    public const string Webhook = "webhook";
+    public const string Button = "button";
+
+    public static readonly string[] Records = [OnCreate, OnUpdate, OnDelete];
 
     public static string? ForRecordAction(string action) => action switch
     {
@@ -250,6 +367,82 @@ public static class ActionTriggers
         "delete" => OnDelete,
         _ => null
     };
+}
+
+// One request for a decision, for one state of a record and one waiting step of a run.
+internal sealed class RequestReview
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string RunId { get; init; }
+    public required string ActionId { get; init; }
+    public required string StepId { get; init; }
+    public required string TableId { get; init; }
+    public required string RecordId { get; init; }
+    public string? LinesTableId { get; init; }
+    public required string AssigneeId { get; init; }
+    public string? RequesterId { get; init; }
+    public string? Scope { get; init; }
+    public required string Title { get; init; }
+    public required string Digest { get; init; }
+    public string Status { get; set; } = ReviewStatus.Pending;
+    public string Reason { get; set; } = "";
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecisionKey { get; set; }
+    public string? DecisionDigest { get; set; }
+    public int ExpireMinutes { get; init; }
+    public DateTime DueAt { get; init; }
+    public DateTime? RemindAt { get; init; }
+    public DateTime ExpiresAt { get; set; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime CheckedAt { get; set; }
+}
+
+internal static class ReviewStatus
+{
+    internal const string Pending = "pending";
+    internal const string Approved = "approved";
+    internal const string Rejected = "rejected";
+    internal const string Returned = "returned";
+    internal const string Expired = "expired";
+    internal const string Superseded = "superseded";
+    internal const string Reassigned = "reassigned";
+}
+
+// A published definition never changes. Queued runs find theirs by its hash.
+public sealed class ActionVersion
+{
+    public string Id { get; set; } = "";
+    public string ActionId { get; set; } = "";
+    public int Version { get; set; }
+    public string Hash { get; set; } = "";
+    public string DefinitionJson { get; set; } = "";
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public sealed class ActionTrace
+{
+    public string Id { get; set; } = "";
+    public string RunId { get; set; } = "";
+    public string StepId { get; set; } = "";
+    public int? Item { get; set; }
+    public int Attempt { get; set; }
+    public string Result { get; set; } = "";
+    public string InputJson { get; set; } = "";
+    public string OutputJson { get; set; } = "";
+    public string Error { get; set; } = "";
+    public int DurationMs { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    [NotMapped] public bool Continued { get; set; }
+    [NotMapped] public bool Final { get; set; }
+}
+
+public static class TraceResult
+{
+    public const string Done = "done";
+    public const string Failed = "failed";
 }
 
 public sealed class PendingActionRun
@@ -262,11 +455,20 @@ public sealed class PendingActionRun
     public string TriggerKind { get; set; } = ActionTriggers.OnCreate;
     public string Status { get; set; } = ActionRunStatus.Pending;
     public int NextStep { get; set; }
+    public string StateJson { get; set; } = "";
+    public string? TriggerKey { get; set; }
+    public string? TriggerDigest { get; set; }
     public string? StepsHash { get; set; }
     public string? RequestHash { get; set; }
     public int Attempts { get; set; } = 0;
     public DateTime NextAttemptAt { get; set; }
     public string LastError { get; set; } = "";
+    public string? FormId { get; set; }
+    public string? PublishedRevision { get; set; }
+    public string? ReceiptId { get; set; }
+    public string? Decision { get; set; }
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -275,6 +477,7 @@ public static class ActionRunStatus
 {
     public const string Pending = "pending";
     public const string Uncertain = "uncertain";
+    public const string Closed = "closed";
     public const string Done = "done";
 
     public const string Failed = "failed";
@@ -442,6 +645,8 @@ public sealed class Bucket
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
+    // Chosen once. A private bucket has no URL and no storage API; only forms write to it.
+    public bool IsPrivate { get; set; } = false;
     public bool ApiEnabled { get; set; } = false;
     public string ApiMethods { get; set; } = BucketMethods.Default;
     public bool AllowJwt { get; set; } = false;
@@ -581,6 +786,8 @@ public sealed class AppSettings
     public int AuthRefreshLifetimeDays { get; set; } = 30;
 
     public string AllowedOrigins { get; set; } = "";
+
+    public bool FormApprovalRequired { get; set; } = false;
 
     public bool OpenApiEnabled { get; set; } = true;
 

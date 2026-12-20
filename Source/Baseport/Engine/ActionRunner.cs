@@ -19,11 +19,17 @@ public static class ActionRunner
             throw new InvalidOperationException("Run actions only from a committed queue entry.");
 
         var def = await db.Actions.FirstOrDefaultAsync(a => a.Id == run.ActionDefId, ct);
+        if (def is not null && await ActionEngine.PinnedAsync(db, run, ct) is { } flow)
+        {
+            await FlowRunner.RunAsync(db, run, def, flow, http, log, ct);
+            return;
+        }
         var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == run.TableId, ct);
         var record = await db.Records.FirstOrDefaultAsync(r => r.Id == run.RecordId && r.TableId == run.TableId, ct);
         if (def is null || !def.IsEnabled || table is null || record is null)
         {
             run.Status = ActionRunStatus.Done;
+            run.LastError = "Skipped. The action is off, or the record no longer exists.";
         }
         else if (run.StepsHash is { } hash && hash != Hash(def.StepsJson))
         {
@@ -139,15 +145,15 @@ public static class ActionRunner
         {
             var json = body.ToJsonString();
             request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            var digest = Hash(json);
+            if (run.RequestHash is not null && run.RequestHash != digest)
+            {
+                run.Status = ActionRunStatus.Uncertain;
+                throw new InvalidOperationException("The request body changed after delivery was attempted.");
+            }
+            run.RequestHash = digest;
             if (step.TryGetProperty("supportsIdempotency", out var support) && support.ValueKind == JsonValueKind.True)
             {
-                var digest = Hash(json);
-                if (run.RequestHash is not null && run.RequestHash != digest)
-                {
-                    run.Status = ActionRunStatus.Uncertain;
-                    throw new InvalidOperationException("The request body changed after delivery was attempted.");
-                }
-                run.RequestHash = digest;
                 request.Headers.Remove("Idempotency-Key");
                 request.Headers.Add("Idempotency-Key", $"{run.Id}-{run.NextStep}");
             }

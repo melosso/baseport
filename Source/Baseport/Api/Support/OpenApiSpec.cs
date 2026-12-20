@@ -32,7 +32,7 @@ public static partial class OpenApiSpec
             Merge(schemas, TransactionSchemas(writable));
         }
 
-        var buckets = inputs.Buckets.Where(b => b.ApiEnabled && BucketMethods.Parse(b.ApiMethods).Count > 0).OrderBy(b => b.Name, StringComparer.Ordinal).ToList();
+        var buckets = inputs.Buckets.Where(b => b.ApiEnabled && !b.IsPrivate && BucketMethods.Parse(b.ApiMethods).Count > 0).OrderBy(b => b.Name, StringComparer.Ordinal).ToList();
         if (buckets.Count > 0)
         {
             tags.Add(StorageTagNode());

@@ -87,7 +87,7 @@ public sealed class RestoreTests : IDisposable
         await SchemaBootstrap.ApplyAsync(db);
         Assert.Contains("kept", (await db.Records.SingleAsync(Ct)).JsonData);
         Assert.True(AdminAuth.VerifyPassword("correct horse", (await db.UserAccounts.SingleAsync(u => u.Username == "ann", Ct)).PasswordHash));
-        Assert.Equal([1, 2, 3, 4], await File.ReadAllBytesAsync(Path.Combine(Data.Uploads, "photo.png"), Ct));
+        Assert.Equal([1, 2, 3, 4], await File.ReadAllBytesAsync(Path.Combine(Data.Uploads, "public", "photo.png"), Ct));
         Assert.Equal("s3-secret", Protector(Data.Keys).Unprotect(secret));
         Assert.Equal(signingKey, await File.ReadAllTextAsync(Data.SigningKey, Ct));
         Assert.Empty(Directory.EnumerateDirectories(_root, "restore-staging-*"));
@@ -116,6 +116,55 @@ public sealed class RestoreTests : IDisposable
         Assert.True(File.Exists(Path.Combine(aside, "uploads", "later.txt")));
         Assert.True(File.Exists(Path.Combine(aside, "baseport.db")));
         Assert.False(File.Exists(Path.Combine(Data.Uploads, "later.txt")));
+    }
+
+    [Fact]
+    public async Task RestoreKeepsPrivateFilesPrivate()
+    {
+        await InstanceWithBackupAsync();
+        UploadLayout.Upgrade(Data.Uploads);
+        var folder = Path.Combine(Data.Uploads, "private", "bucket000001");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "object"), "secret", Ct);
+        string archive;
+        using (var db = Open()) archive = Path.Combine(Backups, await BackupStore.CreateAsync(Backups, db, retention: 5, Ct));
+        Directory.Delete(Data.Uploads, recursive: true);
+
+        Assert.Equal(0, await RestoreAsync(archive));
+
+        Assert.True(UploadLayout.IsCurrent(Data.Uploads));
+        Assert.Equal("secret", await File.ReadAllTextAsync(Path.Combine(folder, "object"), Ct));
+        Assert.True(File.Exists(Path.Combine(Data.Uploads, "public", "photo.png")));
+    }
+
+    [Theory]
+    [InlineData(1, "uploads/.layout-2/x")]
+    [InlineData(2, "uploads/loose.txt")]
+    [InlineData(3, "uploads/public/a.txt")]
+    public async Task AmbiguousUploadLayoutIsRefused(int layout, string entry)
+    {
+        var (archive, _) = await InstanceWithBackupAsync();
+        var tampered = await RewriteAsync(archive, zip =>
+        {
+            var manifest = Manifest(zip);
+            Replace(zip, entry, [1]);
+            WriteManifest(zip, manifest with { UploadLayout = layout, Files = [.. manifest.Files, new BackupEntry(entry, 1)] });
+        });
+        var output = new StringWriter();
+
+        Assert.Equal(1, await RestoreAsync(tampered, output));
+        Assert.Contains("layout", output.ToString());
+    }
+
+    [Fact]
+    public async Task ChangedUploadIsRefused()
+    {
+        var (archive, _) = await InstanceWithBackupAsync();
+        var tampered = await RewriteAsync(archive, zip => Replace(zip, "uploads/photo.png", [4, 3, 2, 1]));
+        var output = new StringWriter();
+
+        Assert.Equal(1, await RestoreAsync(tampered, output));
+        Assert.Contains("checksum", output.ToString());
     }
 
     private async Task<string> RewriteAsync(string archive, Action<ZipArchive> change)
@@ -226,7 +275,7 @@ public sealed class RestoreTests : IDisposable
             {
                 DbBytes = bytes.Length,
                 DbSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
-                Files = [.. manifest.Files.Select(f => f.Path == BackupArchive.DatabaseEntry ? f with { Bytes = bytes.Length } : f)]
+                Files = [.. manifest.Files.Select(f => f.Path == BackupArchive.DatabaseEntry ? f with { Bytes = bytes.Length, Sha256 = null } : f)]
             });
         });
         var output = new StringWriter();

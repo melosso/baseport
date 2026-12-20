@@ -12,7 +12,13 @@ public static class FileStore
 
     public const int NameLength = 22;
 
+    // The only uploads folder that is served statically.
     public static string Directory { get; private set; } = "";
+
+    internal static string PrivateDirectory { get; private set; } = "";
+
+    // A backup holds this while it copies objects its database snapshot refers to.
+    internal static readonly SemaphoreSlim ReclaimGate = new(1, 1);
 
     internal static long CapBytes = 10240L * 1024 * 1024;
 
@@ -26,7 +32,7 @@ public static class FileStore
 
     internal static async Task CountPrivateAsync(AppDbContext db, CancellationToken ct = default)
     {
-        var bytes = await db.FormAttachments.SumAsync(a => (long)a.Content.Length, ct);
+        var bytes = await db.FormAttachments.SumAsync(a => a.Size, ct);
         Interlocked.Exchange(ref _privateBytes, bytes);
     }
 
@@ -36,8 +42,12 @@ public static class FileStore
     {
         var source = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;
         var dbFile = Path.GetFullPath(source == ":memory:" ? "baseport.db" : source);
-        Directory = Path.Combine(Path.GetDirectoryName(dbFile)!, "uploads");
+        var root = Path.Combine(Path.GetDirectoryName(dbFile)!, "uploads");
+        UploadLayout.Upgrade(root);
+        Directory = UploadLayout.Public(root);
+        PrivateDirectory = UploadLayout.Private(root);
         Recount();
+        Interlocked.Exchange(ref _privateBytes, 0);
     }
 
     public static void Configure(AppSettings settings) => CapBytes = settings.UploadsMaxMegabytes * 1024L * 1024;
@@ -137,6 +147,63 @@ public static class FileStore
         if (parts.Length == 1) return Path.Combine(Directory, Path.GetFileName(parts[0]));
         if (parts.Length != 2 || !IsBucket(parts[0])) return null;
         return Path.Combine(Directory, parts[0], Path.GetFileName(parts[1]));
+    }
+
+    internal static string PrivatePath(string bucketId, string objectKey) =>
+        IsKey(bucketId, 12) && IsKey(objectKey, NameLength)
+            ? Path.Combine(PrivateDirectory, bucketId, objectKey)
+            : throw new ArgumentException("Not a private object.", nameof(objectKey));
+
+    private static bool IsKey(string value, int length) =>
+        value.Length == length && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
+    internal static async Task WritePrivateAsync(string bucketId, string objectKey, byte[] content, CancellationToken ct)
+    {
+        var path = PrivatePath(bucketId, objectKey);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var partial = path + PartialSuffix;
+        try
+        {
+            await using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await stream.WriteAsync(content, ct);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(partial, path, overwrite: false);
+        }
+        catch
+        {
+            File.Delete(partial);
+            throw;
+        }
+    }
+
+    // Objects are installed before their transaction commits. Anything without a row belongs to a
+    // failed write, a replaced file or a deleted record. Grace covers writes still in progress.
+    internal static async Task<int> ReclaimPrivateAsync(AppDbContext db, TimeSpan grace, CancellationToken ct = default)
+    {
+        if (!System.IO.Directory.Exists(PrivateDirectory) || !await ReclaimGate.WaitAsync(0, ct)) return 0;
+        try
+        {
+            var cutoff = DateTime.UtcNow - grace;
+            var stale = System.IO.Directory.EnumerateFiles(PrivateDirectory, "*", SearchOption.AllDirectories)
+                .Where(f => File.GetLastWriteTimeUtc(f) <= cutoff).ToList();
+            if (stale.Count == 0) return 0;
+            var live = (await db.FormAttachments.Where(a => a.ObjectKey != null)
+                .Select(a => a.BucketId + "/" + a.ObjectKey).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var removed = 0;
+            foreach (var path in stale)
+            {
+                if (live.Contains(Path.GetRelativePath(PrivateDirectory, path).Replace(Path.DirectorySeparatorChar, '/'))) continue;
+                File.Delete(path);
+                removed++;
+            }
+            return removed;
+        }
+        finally
+        {
+            ReclaimGate.Release();
+        }
     }
 
     public static IEnumerable<string> AllStoredNames() =>

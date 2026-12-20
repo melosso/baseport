@@ -44,6 +44,13 @@ public class AllowedOriginsTests
         Assert.Equal(new[] { "https://shop.example.com" }, parsed);
     }
 
+    [Theory]
+    [InlineData("https://shop.example.com\nftp://shop", "ftp://shop")]
+    [InlineData("not a url", "not a url")]
+    [InlineData("shop.example.com", null)]
+    [InlineData("", null)]
+    public void InvalidOriginIsReported(string stored, string? invalid) => Assert.Equal(invalid, AllowedOrigins.Invalid(stored));
+
     [Fact]
     public void FrameAncestorsMatchesAllowedOrigins()
     {

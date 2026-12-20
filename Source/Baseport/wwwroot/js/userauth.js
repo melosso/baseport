@@ -84,6 +84,15 @@ const bpAuth = (() => {
 function formSignInQuery() {
     const query = new URLSearchParams(location.search);
     const valid = (id) => /^[a-zA-Z0-9_-]{12}$/.test(id || '');
+    if (query.has('app')) {
+        const kept = new URLSearchParams({ app: valid(query.get('app')) ? query.get('app') : '' });
+        if (kept.get('app') && valid(query.get('screen'))) {
+            kept.set('screen', query.get('screen'));
+            if (valid(query.get('record'))) kept.set('record', query.get('record'));
+        }
+        return kept.toString();
+    }
+    if (query.has('review')) return `review=${valid(query.get('review')) ? query.get('review') : ''}`;
     const form = query.get('form');
     const record = query.get('record');
     return valid(form) ? 'form=' + form + (valid(record) ? '&record=' + record : '') : '';

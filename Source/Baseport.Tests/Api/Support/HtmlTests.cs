@@ -8,7 +8,7 @@ public class HtmlTests
     [Fact]
     public void DeleteButtonHasIdentifier()
     {
-        var html = Html.Button("Delete", "deleteRecord", "abc123", "ACME-001");
+        var html = Html.IconButton("trash", "Delete", "deleteRecord", "abc123", "ACME-001");
 
         Assert.Contains("data-click=\"deleteRecord\"", html);
         Assert.Equal(new[] { "abc123", "ACME-001" }, Args(html));
@@ -17,7 +17,7 @@ public class HtmlTests
     [Fact]
     public void IdentifierCannotEscapeArguments()
     {
-        var html = Html.Button("Delete", "deleteRecord", "abc123", "\"><img src=x onerror=alert(1)>");
+        var html = Html.IconButton("trash", "Delete", "deleteRecord", "abc123", "\"><img src=x onerror=alert(1)>");
 
         Assert.DoesNotContain("<img", html);
         Assert.Equal(new[] { "abc123", "\"><img src=x onerror=alert(1)>" }, Args(html));

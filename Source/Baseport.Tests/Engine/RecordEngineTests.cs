@@ -344,6 +344,60 @@ public class RecordEngineTests : IDisposable
         Assert.Equal(2, await _db.Records.CountAsync(r => r.TableId == lines.Id, TestContext.Current.CancellationToken));
     }
 
+    private TableDefinition SeedStatus() => Seed(
+        new FieldDefinition { Id = Ids.NewShortId(12), Name = "Note" },
+        new FieldDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Status",
+            DataType = "select",
+            IsHidden = true,
+            OptionsJson = """["Pending","Confirmed","Shipped"]""",
+            Transitions = """{"Pending":["Confirmed"],"Confirmed":["Shipped"]}"""
+        });
+
+    [Theory]
+    [InlineData("Pending", """{"Status":"Confirmed"}""", true)]
+    [InlineData("Pending", """{"Status":"Pending"}""", true)]
+    [InlineData("Pending", """{"Note":"x"}""", true)]
+    [InlineData("Pending", """{"Status":"Shipped"}""", false)]
+    [InlineData("Pending", """{"Status":null}""", false)]
+    [InlineData("Shipped", """{"Status":"Pending"}""", false)]
+    public async Task UpdateFollowsAllowedStatusChanges(string current, string patch, bool allowed)
+    {
+        var table = SeedStatus();
+        var record = new Record { Id = Ids.NewShortId(12), TableId = table.Id, JsonData = $$"""{"Status":"{{current}}"}""" };
+
+        var (_, outcome) = await RecordEngine.ApplyUpdateAsync(_db, table, table.Fields, record, Json(patch), false);
+
+        Assert.Equal(allowed, !outcome.HasErrors);
+    }
+
+    [Fact]
+    public async Task ReplacementCannotSkipStatusChange()
+    {
+        var table = SeedStatus();
+        var record = new Record { Id = Ids.NewShortId(12), TableId = table.Id, JsonData = """{"Status":"Pending"}""" };
+
+        var (_, outcome) = await RecordEngine.ApplyUpdateAsync(_db, table, table.Fields, record, Json("""{"Status":"Shipped"}"""), true);
+
+        Assert.True(outcome.HasErrors);
+    }
+
+    [Theory]
+    [InlineData("select", """{"Pending":["Confirmed"]}""", true)]
+    [InlineData("select", """{"Pending":["Lost"]}""", false)]
+    [InlineData("select", """{"Pending":null}""", false)]
+    [InlineData("select", "{}", false)]
+    [InlineData("select", "x", false)]
+    [InlineData("text", """{"Pending":["Confirmed"]}""", false)]
+    public void AllowedChangesMustNameOptions(string type, string transitions, bool valid)
+    {
+        var field = new FieldDefinition { Name = "Status", DataType = type, OptionsJson = """["Pending","Confirmed"]""", Transitions = transitions };
+
+        Assert.Equal(valid, FieldValidation.ValidateFieldDefinition(field, [], [], _ => true).Count == 0);
+    }
+
     [Fact]
     public async Task CompositeSaveRollsBack()
     {

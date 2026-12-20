@@ -55,14 +55,21 @@ public sealed class HttpRfcTests : IAsyncDisposable
         db.Add(new AppSettings());
         db.Add(new TableDefinition
         {
-            Id = Ids.NewShortId(12), Name = "Notes", ApiEnabled = true, ApiName = "notes",
+            Id = Ids.NewShortId(12),
+            Name = "Notes",
+            ApiEnabled = true,
+            ApiName = "notes",
             Fields = [new() { Id = Ids.NewShortId(12), Name = "Title", DataType = "text", IsRequired = true }]
         });
         foreach (var key in new[] { "owner", "reader" })
             db.Add(new UserAccount
             {
-                Id = Ids.NewShortId(12), Username = key, ApiEnabled = true, ApiTokenHash = ApiAuth.HashToken(key),
-                ApiTokenExpiresAt = DateTime.UtcNow.AddDays(1), ApiTokenMethods = key == "reader" ? "GET" : ApiMethods.Default
+                Id = Ids.NewShortId(12),
+                Username = key,
+                ApiEnabled = true,
+                ApiTokenHash = ApiAuth.HashToken(key),
+                ApiTokenExpiresAt = DateTime.UtcNow.AddDays(1),
+                ApiTokenMethods = key == "reader" ? "GET" : ApiMethods.Default
             });
         db.SaveChanges();
     }

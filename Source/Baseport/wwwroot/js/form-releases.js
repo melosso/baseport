@@ -29,12 +29,12 @@ async function previewCurrentForm() {
         JSON.stringify(snapshot) === JSON.stringify(formSnapshot());
     if (!schema || !currentPreview()) return;
     const fieldNames = schema.table.fields.map((f) => f.name);
-    const painted = await paintForm(schema, async (form, sample, expression) => {
+    const painted = await paintForm(schema, async (form, sample, expression, names = fieldNames) => {
         if (!form.isConnected || !currentPreview()) return;
         try {
             return await ui.send('/api/_admin/validate-expression', {
                 method: 'POST',
-                body: { expression, fieldNames, sample },
+                body: { expression, fieldNames: names, sample },
                 failure: 'Could not evaluate this condition. Check the expression in Conditions.'
             });
         } catch {
@@ -106,11 +106,32 @@ function contractDetails(body, contract, doc) {
     if (!contract) return;
     const tableName = (id) => currentTables.find((t) => t.id === id)?.name || id;
     const operations = Object.keys(contract.operations).filter((name) => contract.operations[name]);
-    formProperty(body, 'Audience', contract.audience === 'authenticated' ? 'Sign-in required' : 'Public');
+    formProperty(
+        body,
+        'Audience',
+        doc.distribution === 'apps'
+            ? 'Only in apps, sign-in required'
+            : contract.audience === 'authenticated'
+              ? 'Sign-in required'
+              : 'Public'
+    );
     formProperty(body, 'Actions', operations.join(', ') || 'None');
+    for (const row of doc.layout.rows?.filter((r) => r.form) || []) {
+        const source = relatedForms.find((s) => s.formId === row.form);
+        const version = source?.releaseId === row.release ? `version ${source.version}` : 'an older version';
+        formProperty(body, 'Related form', `${source?.title || 'Withdrawn form'}, ${version}`);
+    }
     if (doc.config.ownerField) formProperty(body, 'Owner', doc.config.ownerField);
     if (doc.config.statusField)
         formProperty(body, 'Editable statuses', doc.config.editableStatuses?.join(', ') || 'None');
+    if (doc.config.pricing) {
+        const { price, currency, discountPercent = 0, taxPercent = 0 } = doc.config.pricing;
+        formProperty(
+            body,
+            'Order pricing',
+            `${price} in ${currency}, ${discountPercent}% discount, ${taxPercent}% tax`
+        );
+    }
     for (const destination of contract.destinations) {
         const fields = contract.bindings.filter((b) => b.tableId === destination.tableId).map((b) => b.publicName);
         const access = [
@@ -131,7 +152,9 @@ function contractDetails(body, contract, doc) {
             settings?.readOnly && 'Read only',
             settings?.required && 'Required',
             settings?.defaultValue && 'Default ' + settings.defaultValue,
-            settings?.referenceLabel && 'Reference label ' + settings.referenceLabel
+            settings?.referenceLabel && 'Reference label ' + settings.referenceLabel,
+            settings?.bucket &&
+                'Files in bucket ' + (fileBuckets.find((b) => b.id === settings.bucket)?.name || settings.bucket)
         ].filter(Boolean);
         if (changes.length) formProperty(body, name, changes.join(' · '));
     }
@@ -142,14 +165,13 @@ function contractDetails(body, contract, doc) {
 
 async function releaseChange(session, path, success, method = 'POST', body, headers) {
     if (session !== formSession || session.busy || session.conflict) return;
-    clearTimeout(session.timer);
     session.busy = true;
     updateFormState();
     try {
         if (session.saving) await session.saving;
         if (session !== formSession || session.conflict) return;
         if (
-            path === '/publish' &&
+            (path === '/publish' || path === '/approvals') &&
             (hasUnsavedFormChanges() || headers['X-Form-Review'] !== session.editor.reviewHash)
         ) {
             ui.closeSheet();
@@ -166,7 +188,6 @@ async function releaseChange(session, path, success, method = 'POST', body, head
         if (result.document) showDraft(result, session.tag);
         else {
             session.editor.isPublished = false;
-            if (hasUnsavedFormChanges() && !session.failed) session.timer = setTimeout(saveForm, 750);
         }
     } catch {
         ui.toast('Connection lost. Check the saved draft and history before retrying.', 'error');
@@ -197,7 +218,8 @@ async function reviewForm() {
                         title: 'formTitle',
                         'config.audience': 'formAudience',
                         'config.ownerField': 'formOwner',
-                        'config.statusField': 'formStatus'
+                        'config.statusField': 'formStatus',
+                        ...(issue.path.startsWith('config.pricing') && { [issue.path]: 'formPricingLines' })
                     }[issue.path]
                 );
             body.append(
@@ -227,6 +249,7 @@ async function reviewForm() {
                                 : issue.path.startsWith('config')
                                   ? document.getElementById('formAudience')
                                   : document.getElementById('formTitle'));
+                        control.closest?.('details')?.setAttribute('open', '');
                         if (row) control.tabIndex = -1;
                         control.focus();
                         control.scrollIntoView({ block: 'center' });
@@ -262,27 +285,86 @@ async function reviewForm() {
     contractDetails(body, comparison.proposed, doc);
     if (comparison.previous) body.append(documentDetails('Previous contract', comparison.previous));
     body.append(documentDetails('Proposed contract', comparison.proposed));
-    const publish = ui.button('Publish', () =>
-        releaseChange(session, '/publish', 'Form published.', 'POST', undefined, { 'X-Form-Review': editor.reviewHash })
-    );
-    if (comparison.changes.some((c) => c === 'permissions' || c === 'actions' || c === 'fields')) {
+    const { approval } = editor;
+    let confirm;
+    actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }));
+    if (approval.required && approval.status !== 'approved') confirm = approvalControls(session, body, actions);
+    else {
+        if (approval.status === 'approved')
+            formProperty(body, 'Approval', `Approved by ${approval.decidedBy}, ${ui.when(approval.decidedAt)}`);
+        confirm = ui.button('Publish', () =>
+            releaseChange(session, '/publish', 'Form published.', 'POST', undefined, {
+                'X-Form-Review': editor.reviewHash
+            })
+        );
+        actions.append(confirm);
+    }
+    if (
+        confirm &&
+        comparison.changes.some((c) =>
+            ['permissions', 'availability', 'actions', 'fields', 'related forms', 'file storage'].includes(c)
+        )
+    ) {
         const consent = ui.field('Allow this audience to use the fields and actions shown', { type: 'checkbox' });
-        publish.disabled = true;
+        confirm.disabled = true;
         consent.addEventListener('change', (e) => {
-            publish.disabled = !e.target.checked;
+            confirm.disabled = !e.target.checked;
         });
         body.append(consent);
     }
-    actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }), publish);
     ui.sheet('Review publication', body, actions, { trackChanges: false });
+}
+
+function approvalControls(session, body, actions) {
+    const { approval, reviewHash } = session.editor;
+    const decide = (verb, success, note) =>
+        releaseChange(
+            session,
+            `/approvals/${approval.id}/${verb}`,
+            success,
+            'POST',
+            JSON.stringify({ reason: note?.value || null })
+        );
+    if (approval.status === 'requested') {
+        formProperty(body, 'Approval', `Requested by ${approval.requestedBy}, ${ui.when(approval.requestedAt)}`);
+        if (approval.canWithdraw)
+            actions.append(
+                ui.button('Withdraw request', () => decide('withdraw', 'Request withdrawn.'), {
+                    variant: 'btn-outline'
+                })
+            );
+        if (!approval.canDecide) return;
+        const reason = ui.field('Reason', { help: 'Required to reject.' });
+        const approve = ui.button('Approve', () => decide('approve', 'Draft approved.', reason.ctrl));
+        body.append(reason);
+        actions.append(
+            ui.button('Reject', () => decide('reject', 'Draft rejected.', reason.ctrl), { variant: 'btn-outline' }),
+            approve
+        );
+        return approve;
+    }
+    const state = {
+        rejected: `Rejected by ${approval.decidedBy}: ${approval.reason}`,
+        invalidated: 'The form or its dependencies changed after the last request.'
+    }[approval.status];
+    formProperty(body, 'Approval', state || 'Another admin must approve this draft before it is published.');
+    const request = ui.button('Request approval', () =>
+        releaseChange(session, '/approvals', 'Approval requested.', 'POST', undefined, { 'X-Form-Review': reviewHash })
+    );
+    actions.append(request);
+    return request;
 }
 
 async function withdrawForm() {
     const session = formSession;
+    const apps = [...(session.editor.forms || []), ...(session.editor.apps || [])];
+    const affected = apps.length
+        ? ` It also closes these forms and apps until you choose a new version there: ${apps.join(', ')}.`
+        : '';
     if (
         await ui.confirm({
             title: 'Withdraw live form?',
-            message: 'Visitors lose access immediately. The draft, history and records stay available.',
+            message: `Visitors lose access immediately. The draft, history and records stay available.${affected}`,
             confirmLabel: 'Withdraw',
             danger: true
         })
