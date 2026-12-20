@@ -31,8 +31,15 @@ internal readonly record struct FormMethods(bool Submit, bool Lookup, bool List,
 // Layout membership is independent of the table's editable fields and the lookup's result columns.
 internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, IReadOnlyList<FormPlan.Child> Children)
 {
-    internal sealed record Child(string TableId, string Reference, IReadOnlyList<string> Columns, string? Id, string? Condition)
+    internal sealed record Child(string TableId, string Reference, IReadOnlyList<string> Columns, string? Id, string? Condition,
+        string? Form = null, string? Release = null, int? Min = null, int? Max = null)
     {
+        internal const int MaxRows = RecordTransactions.MaxOperations - 1;
+
+        internal string? CountProblem(int rows) =>
+            rows < Min ? Min == 1 ? "Add at least one row." : $"Add at least {Min} rows."
+            : rows > Max ? Max == 1 ? "Add only one row." : $"Add at most {Max} rows." : null;
+
         // Old snapshots have no component IDs. Give the current embed a stable address without changing those snapshots.
         internal string ComponentId { get; } = Id ?? LegacyId(TableId);
 
@@ -160,7 +167,9 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                     var id = Text(row, "id");
                     if (Property(row, "id").ValueKind != JsonValueKind.Undefined &&
                         (id is not { Length: 12 } || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))) return null;
-                    var child = new Child(table, Text(row, "refField") ?? "", names, id, condition);
+                    if (!Limit(row, "min", 0, out var min) || !Limit(row, "max", 1, out var max) || min > max) return null;
+                    var child = new Child(table, Text(row, "refField") ?? "", names, id, condition, Text(row, "form"), Text(row, "release"), min, max);
+                    if (child.Form == null != (child.Release == null)) return null;
                     if (children.Any(c => c.ComponentId == child.ComponentId)) return null;
                     children.Add(child);
                     break;
@@ -174,6 +183,16 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
                 foreach (var name in Names(Property(col, "items")))
                     bindings.TryAdd(name, condition);
         }
+    }
+
+    private static bool Limit(JsonElement row, string name, int lowest, out int? value)
+    {
+        value = null;
+        var property = Property(row, name);
+        if (property.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return true;
+        if (property.ValueKind != JsonValueKind.Number || !property.TryGetInt32(out var number) || number < lowest || number > Child.MaxRows) return false;
+        value = number;
+        return true;
     }
 
     private static JsonElement Property(JsonElement obj, string name) =>
@@ -249,12 +268,11 @@ internal sealed record FormPlan(IReadOnlyDictionary<string, string?> Bindings, I
         {
             foreach (var (name, dependencies) in order)
             {
-                if (dependencies.All(key => HasAnswer(values[key])) && JsExpr.EvaluateBool(Bindings[name]!, key => values[key]))
-                    continue;
-                values.Remove(name);
-                // Only relax a form-added requirement on this request's detached fields.
+                var active = dependencies.All(key => HasAnswer(values[key])) && JsExpr.EvaluateBool(Bindings[name]!, key => values[key]);
+                if (!active) values.Remove(name);
+                // Only relax a form-added requirement on this request's detached fields. Rows share those fields, so set it both ways.
                 if (_requiredWhenVisible.Contains(name) && inputs.Find(f => f.Name == name) is { } field)
-                    field.IsRequired = false;
+                    field.IsRequired = active;
             }
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or ArithmeticException) { return false; }

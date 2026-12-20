@@ -44,6 +44,10 @@ public static class PortalAdminEndpoints
                         source.Form.Title,
                         source.Form.Kind,
                         source.TableId,
+                        // The table of the containing form, when this form is saved with another one.
+                        ParentTableId = await ParentTableAsync(db, source.Form, ct),
+                        ParentField = RelatedForm.ParentOf(source.Form),
+                        Fields = FormPlan.Read(source.Form.LayoutJson)?.Bindings.Keys ?? [],
                         Table = tables.GetValueOrDefault(source.TableId),
                         source.Operations,
                         source.Problem
@@ -207,6 +211,10 @@ public static class PortalAdminEndpoints
             await db.PortalMembers.Where(m => m.AppId == appId && m.UserId == userId).ExecuteDeleteAsync(ct) == 0
                 ? Results.NotFound() : Results.Ok(new { removed = userId }));
     }
+
+    private static async Task<string?> ParentTableAsync(AppDbContext db, FormConfig form, CancellationToken ct) =>
+        RelatedForm.ParentOf(form) is { } name && await db.Tables.Where(t => t.Id == form.TableId).SelectMany(t => t.Fields)
+            .Where(f => f.Name == name).Select(f => f.OptionsJson).FirstOrDefaultAsync(ct) is { } options ? FieldValidation.RefTableId(options) : null;
 
     // Reuses published signed-in forms on the table. Missing ones become drafts for the author to review and publish.
     private static async Task<IReadOnlyList<PortalScreen>> GenerateAsync(AppDbContext db, HttpContext ctx, TableDefinition table, string? owner, CancellationToken ct)

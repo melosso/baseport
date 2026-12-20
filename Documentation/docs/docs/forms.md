@@ -168,6 +168,22 @@ A **Child table** block lists rows of another table whose reference field points
 
 Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}`. Send the lookup response's `childToken` in the `X-Form-Parent` header. The embed sends it automatically. The proof expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
 
+Set **Fewest rows** and **Most rows** to limit how many rows one submission or edited record may have. `1` and `1` require exactly one row.
+
+### Reuse a form for the rows
+
+Several forms can share one row form, such as an affected asset on both a ticket and an equipment request.
+
+1. Create a form on the child table. Leave out the reference field.
+2. Under **Settings**, set **Audience** to **Only in apps** and **Submitted** to the parent table, then publish.
+3. In the other form, add a **Child table** block and select the form under **Row form**.
+
+The visitor adds and edits each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. Nothing is stored until the containing form is submitted. The containing form and its rows are saved together or not at all.
+
+The containing form stays on the selected version. When a newer version exists, the block offers **Use version N**. Withdrawing the row form closes every form that contains it. Publishing it again does not reopen them: select the new version and publish.
+
+A row form supports only the submit action. It cannot have steps, buttons, files, a redirect, an owner, pricing or rows of its own. The containing form requires sign-in.
+
 ## View and edit your own records
 
 For a local table, choose **Sign-in required** and **View own records**. Choose a text field for the owner. Enable **Edit own records** to accept changes. To restrict editing to pending orders, select a separate text or select field for the status, give it a table default of `Pending` and enter `Pending` under **Editable statuses**. Leave the status field unset to allow any status. Keep owner, scope and status out of the layout. The server stamps the signed-in account and customer scope on creation. Existing records need a matching owner before they become visible.

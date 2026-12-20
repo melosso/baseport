@@ -152,11 +152,21 @@ public static class ApiDtos
     // A bucket id is the operator's business. Visitors get the accepted types and the size limit.
     private static string PublicLayout(string layoutJson)
     {
+        if (layoutJson.Contains("\"release\"", StringComparison.Ordinal) && JsonNode.Parse(layoutJson) is JsonObject pinned && pinned["rows"] is JsonArray rows)
+        {
+            foreach (var row in rows.OfType<JsonObject>())
+                foreach (var key in new[] { "form", "release" }) row.Remove(key);
+            layoutJson = pinned.ToJsonString();
+        }
         if (!layoutJson.Contains("\"bucket\"", StringComparison.Ordinal) ||
             JsonNode.Parse(layoutJson) is not JsonObject layout || layout["fieldSettings"] is not JsonObject settings) return layoutJson;
         foreach (var (_, field) in settings) (field as JsonObject)?.Remove("bucket");
         return layout.ToJsonString();
     }
+
+    internal static object RelatedFormSchema(RelatedForm related, IEnumerable<FieldDefinition> visible) => PublicFormSchema(
+        new FormConfig { Title = related.Form.Title, Description = related.Form.Description, LayoutJson = related.Form.LayoutJson, PublishedRevision = "" },
+        related.Table, visible, [], "", "", related.Plan.ConditionInputs());
 
     public static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields, IEnumerable<object>? childTables = null, string currency = "EUR", string timeZone = "UTC") =>
         PublicFormSchema(form, table, visibleFields, childTables, currency, timeZone, FormPlan.Read(form.LayoutJson)?.ConditionInputs());

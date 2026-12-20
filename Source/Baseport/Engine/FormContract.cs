@@ -10,7 +10,8 @@ internal sealed record FormDiagnostic(string Code, string ComponentId, string Pa
 internal sealed record FormContract(
     string Audience, bool IsReadOnly, FormMethods Operations,
     IReadOnlyList<FormContract.Binding> Bindings, IReadOnlyList<FormContract.Destination> Destinations,
-    IReadOnlyList<FormContract.Workflow> Workflows, string Permissions)
+    IReadOnlyList<FormContract.Workflow> Workflows, string Permissions,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Related = null)
 {
     internal sealed record Binding(string TableId, string FieldId, string PublicName, string DataType, string ComponentId,
         string Path, bool Hidden, bool ReadOnly, string? Target, string? OptionsVersion, string? Storage = null)
@@ -49,6 +50,7 @@ internal sealed record FormContract(
     internal IEnumerable<string> Changes(FormContract? previous)
     {
         if (previous == null || !Bindings.Select(b => b with { Storage = null }).SequenceEqual(previous.Bindings.Select(b => b with { Storage = null }))) yield return "fields";
+        if (!(Related ?? []).SequenceEqual(previous?.Related ?? [])) yield return "related forms";
         if (!Stored(this).SequenceEqual(Stored(previous))) yield return "file storage";
         if (previous == null || Audience != previous.Audience || IsReadOnly != previous.IsReadOnly || Permissions != previous.Permissions)
             yield return "permissions";
@@ -77,7 +79,7 @@ internal sealed record FormContract(
                 if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
             }
             if ((Operations.Submit || table.Id != root.Id) && destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
-                !Bindings.Any(b => b.FieldId == f.Id && (b.Path == "config.ownerField" || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
+                !Bindings.Any(b => b.FieldId == f.Id && (b.Path is "config.ownerField" or "config." + RelatedForm.ParentField || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;
         }
         foreach (var storage in Bindings.Where(b => b.Storage is not (null or FormFiles.Database)).Select(b => b.Storage!).Distinct())
             if (await FormFiles.PolicyAsync(db, storage, ct) == null) return false;

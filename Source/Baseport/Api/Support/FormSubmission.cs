@@ -48,6 +48,9 @@ internal static class FormSubmission
         return null;
     }
 
+    internal static IResult RowCount(HttpContext ctx, FormPlan.Child component, string message) =>
+        ApiProblems.Write(ctx, ApiProblem.Unprocessable, message, [message], extensions: new Dictionary<string, object?> { ["componentId"] = component.ComponentId });
+
     internal static async Task<Result> SaveAsync(AppDbContext db, HttpContext ctx, FormEndpoints.PublishedForm published,
         SubmissionRequest request, List<FormAttachment> installed, CancellationToken ct)
     {
@@ -141,7 +144,10 @@ internal static class FormSubmission
         {
             var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(db, table, component, ct);
             if (child is null || block is null) return new(null, Results.NotFound());
-            if (request.Children[component.ComponentId] is not JsonArray rows || rows.Count == 0) continue;
+            var rows = request.Children[component.ComponentId] as JsonArray ?? [];
+            if (plan.ChildActive(component, parent) && component.CountProblem(rows.Count) is { } count)
+                return new(null, RowCount(ctx, component, count));
+            if (rows.Count == 0) continue;
             var columns = FormEndpoints.VisibleChildColumns(childFields, block)
                 .Where(f => FormPlan.Editable(f) && f.Name != child.ScopeField).ToList();
             for (var index = 0; index < rows.Count; index++)
@@ -151,6 +157,7 @@ internal static class FormSubmission
                 FormPlan.KeepInputs(values, columns);
                 if (columns.Any(f => FieldValidation.NormalizeType(f.DataType) == "file" && values[f.Name] is not null))
                     return Fail(ApiProblem.BadRequest, "Attach files to the parent form.");
+                if (block.Form?.Plan.ApplyConditions(values, columns) == false) return new(null, Results.NotFound());
                 values[block.RefField.Name] = parentId;
                 if (amounts != null && published.Pricing!.Component == component.ComponentId)
                     foreach (var (name, value) in published.Pricing.Stamp(amounts.Lines[index])) values[name] = value?.DeepClone();

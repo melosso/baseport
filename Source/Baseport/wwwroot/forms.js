@@ -6,6 +6,7 @@ let formActions = ['submit'];
 let formConfigDraft = {};
 let formTableFields = [];
 let fileBuckets = [];
+let relatedForms = [];
 let formTableIsProxy = false;
 let layout = {
     rows: []
@@ -106,6 +107,18 @@ async function editForm(id) {
         const buckets = await ui.send('/api/_admin/buckets', { method: 'GET', failure: 'Could not load the buckets.' });
         if (session !== formSession) return;
         fileBuckets = (buckets || []).filter((b) => b.visibility === 'private');
+    }
+    relatedForms = [];
+    const linked = currentTables.some((t) => t.fields?.some((f) => refTargetId(f.optionsJson) === editor.tableId));
+    if (linked && editor.kind === 'form') {
+        const sources = await ui.send('/api/_admin/apps/sources', {
+            method: 'GET',
+            failure: 'Could not load the related forms.'
+        });
+        if (session !== formSession) return;
+        relatedForms = (sources?.rows || []).filter(
+            (s) => s.parentTableId === editor.tableId && s.formId !== editor.id
+        );
     }
     showDraft(editor, response.headers.get('ETag'));
 }
@@ -329,18 +342,43 @@ function formDistribution() {
 function renderFormAccess(cfg, distribution) {
     const panel = document.getElementById('formAccess');
     const owned = formActions.includes('view') || !!cfg.ownerField;
-    panel.replaceChildren(
-        ui.field('Audience', {
-            id: 'formAudience',
-            type: 'select',
-            value: distribution === 'apps' ? 'apps' : cfg.audience || 'public',
-            options: [
-                ['public', 'Public'],
-                ['authenticated', 'Sign-in required'],
-                ['apps', 'Only in apps']
-            ]
-        })
-    );
+    const availability = ui.field('Audience', {
+        id: 'formAudience',
+        type: 'select',
+        value: distribution === 'apps' ? 'apps' : cfg.audience || 'public',
+        options: [
+            ['public', 'Public'],
+            ['authenticated', 'Sign-in required'],
+            ['apps', 'Only in apps']
+        ]
+    });
+    availability.ctrl.addEventListener('change', () => {
+        renderFormAccess(editorConfig(), formDistribution());
+        document.getElementById('formAudience').focus();
+    });
+    panel.replaceChildren(availability);
+    const parents = formTableFields.filter((f) => f.dataType === 'reference');
+    if (distribution === 'apps' && formKind === 'form' && (parents.length || cfg.parentField))
+        panel.append(
+            ui.field('Submitted', {
+                id: 'formParentField',
+                type: 'select',
+                value: cfg.parentField || '',
+                options: [
+                    ['', 'On its own'],
+                    ...parents.map((f) => {
+                        const table = currentTables.find((t) => t.id === refTargetId(f.optionsJson))?.name || f.name;
+                        return [f.name, `With a ${table} form, through ${f.label || f.name}`];
+                    }),
+                    ...(cfg.parentField && !parents.some((f) => f.name === cfg.parentField)
+                        ? [[cfg.parentField, cfg.parentField + ' (unavailable)']]
+                        : [])
+                ],
+                help: cfg.parentField
+                    ? 'Publish this form, then select it in a Child table block of the other form.'
+                    : ''
+            })
+        );
     if (!owned) return;
     const choices = (types, selected) => {
         const fields = formTableFields
@@ -377,6 +415,8 @@ function renderFormAccess(cfg, distribution) {
 function collectFormAccess() {
     const audience = document.getElementById('formAudience')?.value || 'public';
     const cfg = { audience: audience === 'apps' ? 'authenticated' : audience };
+    const parent = audience === 'apps' && document.getElementById('formParentField')?.value;
+    if (parent) cfg.parentField = parent;
     const owner = document.getElementById('formOwner')?.value;
     const status = document.getElementById('formStatus')?.value;
     if (owner) cfg.ownerField = owner;
@@ -940,7 +980,7 @@ function collectConfig() {
 /* save */
 
 function editorConfig() {
-    const { ownerField, statusField, editableStatuses, ...other } = formConfigDraft;
+    const { ownerField, statusField, editableStatuses, parentField, ...other } = formConfigDraft;
     const result = { ...other, ...collectConfig(), ...collectFormAccess() };
     // Keep omitted defaults and values that older controls cannot express.
     for (const [key, value] of Object.entries(formSession?.initialConfig || {})) {
@@ -1013,10 +1053,11 @@ function updateFormState() {
                   ? 'Draft saved'
                   : '';
     if (creating) return;
-    document.getElementById('formAudienceHint').textContent = {
-        authenticated: ' · Sign-in required',
-        apps: ' · Only in apps'
-    }[document.getElementById('formAudience')?.value] || ' · Public';
+    document.getElementById('formAudienceHint').textContent =
+        {
+            authenticated: ' · Sign-in required',
+            apps: ' · Only in apps'
+        }[document.getElementById('formAudience')?.value] || ' · Public';
     document
         .querySelectorAll('#formLive [data-live]')
         .forEach((button) => button.classList.toggle('hidden', editor.distribution === 'apps'));
@@ -1390,7 +1431,10 @@ function drawDesign() {
                 table && {
                     id: table.id,
                     componentId: r.id,
-                    name: table.name,
+                    name: relatedForms.find((s) => s.formId === r.form)?.title || table.name,
+                    form: r.form && { form: {} },
+                    min: r.min,
+                    max: r.max,
                     columns: table.fields.filter((f) => r.columns?.includes(f.name))
                 }
             );
@@ -2400,6 +2444,69 @@ function refFieldCandidates(childTable) {
 
 function childTableEditor(row) {
     const wrap = document.createElement('div');
+    if (relatedForms.length || row.form) relatedFormPicker(wrap, row);
+    if (!row.form) childColumnsEditor(wrap, row);
+    const limits = document.createElement('div');
+    limits.className = 'brow-fields';
+    for (const [label, key, lowest] of [
+        ['Fewest rows', 'min', 0],
+        ['Most rows', 'max', 1]
+    ]) {
+        const field = ui.field(label, { type: 'number', value: row[key] ?? '', placeholder: 'No limit' });
+        field.ctrl.min = lowest;
+        field.ctrl.max = 127;
+        field.ctrl.oninput = () => {
+            if (field.ctrl.value === '') delete row[key];
+            else row[key] = Number(field.ctrl.value);
+        };
+        field.ctrl.onchange = saveLayoutSnapshot;
+        limits.append(field);
+    }
+    wrap.append(limits);
+    return wrap;
+}
+
+function relatedFormPicker(wrap, row) {
+    const source = relatedForms.find((s) => s.formId === row.form);
+    const use = (next) => {
+        if (next) {
+            row.form = next.formId;
+            row.release = next.releaseId;
+            row.table = next.tableId;
+            row.refField = next.parentField;
+            row.columns = next.fields.slice();
+        } else {
+            delete row.form;
+            delete row.release;
+        }
+        renderCanvas();
+        focusRow(row.id, '[data-related-form]');
+    };
+    const choice = ui.field('Row form', {
+        type: 'select',
+        value: row.form || '',
+        options: [
+            ['', 'Columns of a table'],
+            ...relatedForms.map((s) => [s.formId, s.title]),
+            ...(row.form && !source ? [[row.form, 'Withdrawn form']] : [])
+        ],
+        help:
+            row.form && source?.releaseId === row.release
+                ? `Version ${source.version}`
+                : row.form
+                  ? 'Uses an older version'
+                  : ''
+    });
+    choice.ctrl.dataset.relatedForm = '';
+    choice.ctrl.onchange = () => use(relatedForms.find((s) => s.formId === choice.ctrl.value));
+    wrap.append(choice);
+    if (source && source.releaseId !== row.release)
+        wrap.append(
+            ui.button(`Use version ${source.version}`, () => use(source), { variant: 'btn-outline', size: 'btn-sm' })
+        );
+}
+
+function childColumnsEditor(wrap, row) {
     const candidates = childTableCandidates();
     if (!candidates.length) {
         const hint = document.createElement('p');
@@ -2407,7 +2514,7 @@ function childTableEditor(row) {
         hint.innerText =
             'No table has a reference field pointing back at this table yet. Add one in the table builder first.';
         wrap.appendChild(hint);
-        return wrap;
+        return;
     }
 
     const tableLab = document.createElement('label');
@@ -2470,7 +2577,6 @@ function childTableEditor(row) {
             };
             wrap.appendChild(check);
         });
-    return wrap;
 }
 
 function buttonBarEditor(row) {

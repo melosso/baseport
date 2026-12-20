@@ -536,6 +536,9 @@ $$"""
                 child.Id,
                 child.Name,
                 RefField = block.RefField.Name,
+                childBlock.Min,
+                childBlock.Max,
+                Form = block.Form == null ? null : ApiDtos.RelatedFormSchema(block.Form, visibleChild),
                 Columns = visibleChild.Select(f => new
                 {
                     f.Name,
@@ -701,7 +704,7 @@ $$"""
         return labels;
     }
 
-    internal sealed record ChildTableBlock(FieldDefinition RefField, IReadOnlyList<string> Columns);
+    internal sealed record ChildTableBlock(FieldDefinition RefField, IReadOnlyList<string> Columns, RelatedForm? Form = null);
 
     internal static IReadOnlyList<FieldDefinition> VisibleChildColumns(List<FieldDefinition> fields, ChildTableBlock block)
     {
@@ -714,6 +717,13 @@ $$"""
         AppDbContext db, TableDefinition table, FormPlan.Child? block, CancellationToken ct = default)
     {
         if (block is null) return (null, [], null);
+        if (block.Form != null)
+        {
+            if (await RelatedForm.LoadAsync(db, block.Form, block.Release!, ct) is not { } form || form.Table.Id != block.TableId ||
+                FieldValidation.RefTableId(form.Parent.OptionsJson) != table.Id) return (null, [], null);
+            var ordered = form.Table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
+            return (form.Table, ordered, new(form.Parent, form.Plan.Bindings.Keys.ToArray(), form));
+        }
         var child = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == block.TableId, ct);
         if (child is null || child.IsProxy) return (null, [], null);
         var fields = child.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
@@ -760,6 +770,8 @@ $$"""
             return errors.Select(message => new FormDiagnostic("definition.invalid", form.Id, "document", message)).ToArray();
         if (methods.ProxyProblem(table) is { } problem)
             return [new("proxy.operation", form.Id, "contract.destinations", problem)];
+        if (RelatedForm.Problem(form, table) is { } relatedProblem)
+            return [new("related.invalid", form.Id, "config." + RelatedForm.ParentField, relatedProblem)];
         if (FormAccess.Problem(form, table, out var authenticated) is { } accessProblem)
             return [new("access.invalid", form.Id, "config", accessProblem)];
         if (authenticated && await db.SettingsAsync() is not { PublicAuthEnabled: true })

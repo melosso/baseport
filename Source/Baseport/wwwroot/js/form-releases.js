@@ -29,12 +29,12 @@ async function previewCurrentForm() {
         JSON.stringify(snapshot) === JSON.stringify(formSnapshot());
     if (!schema || !currentPreview()) return;
     const fieldNames = schema.table.fields.map((f) => f.name);
-    const painted = await paintForm(schema, async (form, sample, expression) => {
+    const painted = await paintForm(schema, async (form, sample, expression, names = fieldNames) => {
         if (!form.isConnected || !currentPreview()) return;
         try {
             return await ui.send('/api/_admin/validate-expression', {
                 method: 'POST',
-                body: { expression, fieldNames, sample },
+                body: { expression, fieldNames: names, sample },
                 failure: 'Could not evaluate this condition. Check the expression in Conditions.'
             });
         } catch {
@@ -116,6 +116,11 @@ function contractDetails(body, contract, doc) {
               : 'Public'
     );
     formProperty(body, 'Actions', operations.join(', ') || 'None');
+    for (const row of doc.layout.rows?.filter((r) => r.form) || []) {
+        const source = relatedForms.find((s) => s.formId === row.form);
+        const version = source?.releaseId === row.release ? `version ${source.version}` : 'an older version';
+        formProperty(body, 'Related form', `${source?.title || 'Withdrawn form'}, ${version}`);
+    }
     if (doc.config.ownerField) formProperty(body, 'Owner', doc.config.ownerField);
     if (doc.config.statusField)
         formProperty(body, 'Editable statuses', doc.config.editableStatuses?.join(', ') || 'None');
@@ -296,7 +301,9 @@ async function reviewForm() {
     }
     if (
         confirm &&
-        comparison.changes.some((c) => ['permissions', 'availability', 'actions', 'fields', 'file storage'].includes(c))
+        comparison.changes.some((c) =>
+            ['permissions', 'availability', 'actions', 'fields', 'related forms', 'file storage'].includes(c)
+        )
     ) {
         const consent = ui.field('Allow this audience to use the fields and actions shown', { type: 'checkbox' });
         confirm.disabled = true;
@@ -350,9 +357,9 @@ function approvalControls(session, body, actions) {
 
 async function withdrawForm() {
     const session = formSession;
-    const apps = session.editor.apps || [];
+    const apps = [...(session.editor.forms || []), ...(session.editor.apps || [])];
     const affected = apps.length
-        ? ` It also closes in these apps until you choose a new version: ${apps.join(', ')}.`
+        ? ` It also closes these forms and apps until you choose a new version there: ${apps.join(', ')}.`
         : '';
     if (
         await ui.confirm({

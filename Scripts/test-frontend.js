@@ -739,6 +739,7 @@ test('IdsReadByScriptsExist', () => {
         'fieldEditError',
         'formAudience',
         'formOwner',
+        'formParentField',
         'formPricingLines',
         'formStatus',
         'formStatuses',

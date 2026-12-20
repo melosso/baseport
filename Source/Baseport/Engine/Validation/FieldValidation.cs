@@ -835,11 +835,14 @@ public static class FieldValidation
                     if (plan.Bindings.ContainsKey(field.Name) && !plan.Renders(field))
                         errs.Add($"'{DisplayName(field)}' cannot be displayed on this form.");
                     if (!actions.Contains(FormActions.Submit) || !FormContract.NeedsInput(field) ||
-                        config.TryGetProperty("ownerField", out var owner) && owner.ValueKind == JsonValueKind.String && owner.GetString() == field.Name) continue;
+                        Supplied("ownerField", field) || Supplied(RelatedForm.ParentField, field)) continue;
                     if (!plan.Bindings.TryGetValue(field.Name, out var condition) || condition != null || field.IsReadOnly)
                         errs.Add($"Keep '{DisplayName(field)}' visible or set a table default. The table requires a value.");
                 }
             }
+
+            bool Supplied(string key, FieldDefinition field) =>
+                config.TryGetProperty(key, out var name) && name.ValueKind == JsonValueKind.String && name.GetString() == field.Name;
 
             if (config.TryGetProperty("onSuccessRedirect", out var osr) && osr.ValueKind == JsonValueKind.String)
             {

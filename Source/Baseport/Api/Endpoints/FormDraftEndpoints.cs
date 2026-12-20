@@ -351,10 +351,16 @@ public static class FormDraftEndpoints
             ReviewHash = ActionRunner.Hash(review.Proposed.Json()),
             review.Document,
             review.Diagnostics,
+            Forms = await RelatedForm.UsedByAsync(db, form.Id, ct),
             Apps = await PortalAccess.UsedByAsync(db, form.Id, ct),
             Approval = await FormApprovals.ViewAsync(db, ctx, form, review, ct),
-            Comparison = new { Changes = review.Document.Distribution is { } next && next != form.Distribution
-                ? review.Proposed.Changes(live).Append("availability") : review.Proposed.Changes(live), Previous = live, review.Proposed }
+            Comparison = new
+            {
+                Changes = review.Document.Distribution is { } next && next != form.Distribution
+                ? review.Proposed.Changes(live).Append("availability") : review.Proposed.Changes(live),
+                Previous = live,
+                review.Proposed
+            }
         }, statusCode: status);
     }
 

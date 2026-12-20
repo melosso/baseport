@@ -78,7 +78,7 @@ internal static class PortalAccess
         return new(placementId, opened.App.ActiveReleaseId!, $"{appId}/{placementId}", form, block.Operations ?? []);
     }
 
-    private static async Task<FormConfig?> SnapshotAsync(AppDbContext db, string formId, string releaseId, CancellationToken ct)
+    internal static async Task<FormConfig?> SnapshotAsync(AppDbContext db, string formId, string releaseId, CancellationToken ct)
     {
         var release = await db.FormReleases.AsNoTracking().SingleOrDefaultAsync(r => r.Id == releaseId && r.FormId == formId && r.RevokedAt == null, ct);
         if (release?.ContractJson == null || !await db.FormConfigs.AnyAsync(f => f.Id == formId, ct)) return null;
@@ -97,6 +97,7 @@ internal static class PortalAccess
         var contract = FormContract.Read(form.ContractJson)!;
         var problem = table == null || table.IsProxy ? "Choose a form on a local table."
             : contract.Audience != "authenticated" ? "Publish this form with sign-in required before adding it to an app."
+            : RelatedForm.ParentOf(form) != null ? "This form is saved with another form. Add it there."
             : operations.Count == 0 ? "This form only supports lookup. Choose a form that submits, shows or lists records."
             : !await contract.IsCurrentAsync(db, table, ct) ? "The table behind this form version changed. Publish the form again and choose the new version."
             : null;
@@ -107,7 +108,8 @@ internal static class PortalAccess
         db.PortalPins.AsNoTracking().Where(p => db.PortalApps.Any(a => a.Id == p.AppId && a.ActiveReleaseId == p.ReleaseId));
 
     internal static Task<string[]> UsedByAsync(AppDbContext db, string formId, CancellationToken ct) =>
-        db.PortalApps.Where(a => LivePins(db).Any(p => p.AppId == a.Id && p.FormId == formId)).OrderBy(a => a.Title).Select(a => a.Title).ToArrayAsync(ct);
+        db.PortalApps.Where(a => LivePins(db).Any(p => p.AppId == a.Id && (p.FormId == formId ||
+            db.FormReleases.Any(r => r.Id == p.FormReleaseId && r.DocumentJson.Contains(formId))))).OrderBy(a => a.Title).Select(a => a.Title).ToArrayAsync(ct);
 
     // Called inside the transaction that saved the proposed schema, like the check for standalone forms.
     internal static async Task<string?> ConflictAsync(AppDbContext db, string tableId, CancellationToken ct)

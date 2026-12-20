@@ -23,7 +23,15 @@
         return /"t"\s*:\s*"(line_items|child_table)"/.test(layoutJson || '');
     }
 
-    function mountBaseportForm(container, formId, apiBase, recordId = '', preview = null, portal = null) {
+    function mountBaseportForm(
+        container,
+        formId,
+        apiBase,
+        recordId = '',
+        preview = null,
+        portal = null,
+        rowEditor = null
+    ) {
         const api =
             apiBase +
             (portal
@@ -174,6 +182,11 @@
             .baseport-embed [data-lines] td button { margin: 0; padding-inline: .75rem; white-space: nowrap; }
             .baseport-embed [data-lines] :is(th, td) { padding-inline: .5rem; }
             .baseport-embed button:disabled { cursor: default; opacity: .6; }
+            .baseport-embed .baseport-sheet { box-sizing: border-box; width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.25rem 1.25rem 0; overflow: auto; color: inherit; background: var(--baseport-surface); border: 1px solid var(--baseport-border); border-radius: .75rem; box-shadow: 0 12px 40px rgb(0 0 0 / .18); }
+            .baseport-sheet::backdrop { background: rgb(0 0 0 / .35); }
+            .baseport-embed .baseport-sheet-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: .5rem; margin: 0 -1.25rem; padding: .75rem 1.25rem; background: var(--baseport-surface); border-top: 1px solid var(--baseport-border); }
+            .baseport-embed .baseport-sheet-actions button { margin: 0; }
+            @media (max-width: 40rem) { .baseport-embed .baseport-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: .75rem .75rem 0 0; } }
             .baseport-embed [data-review] dt { font-size: .875rem; }
             .baseport-embed [data-review] dd { margin: 0; font-weight: 500; white-space: pre-wrap; }
             .baseport-embed [hidden] { display: none !important; }
@@ -334,7 +347,7 @@
             );
         }
         let pendingChildTables = [];
-        const referenceLabels = new Map();
+        const referenceLabels = rowEditor?.labels ?? new Map();
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
 
@@ -355,9 +368,11 @@
             );
         }
 
-        const schema = preview
-            ? Promise.resolve(preview.schema)
-            : fetch(`${api}/schema`).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
+        const schema = rowEditor
+            ? Promise.resolve(rowEditor.schema)
+            : preview
+              ? Promise.resolve(preview.schema)
+              : fetch(`${api}/schema`).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
         const rendered = schema
             .then((data) =>
                 (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
@@ -370,7 +385,13 @@
                     renderList(data.form, data.table, container);
                 } else {
                     const actions = data.form.actions || ['submit'];
-                    if (preview && actions.includes('view') && !actions.includes('submit')) {
+                    if (rowEditor) {
+                        if (rowEditor.data) {
+                            editing = { children: {} };
+                            readOnlyData = rowEditor.data;
+                        }
+                        renderForm(data.form, data.table, container);
+                    } else if (preview && actions.includes('view') && !actions.includes('submit')) {
                         readOnlyData = sample(data.table.fields);
                         editing = { children: {} };
                         formIsReadOnly = !actions.includes('update');
@@ -1066,6 +1087,12 @@
         function checkAnswers(scope, confirm = false) {
             const result = validate(scope);
             markInvalid(result.invalid);
+            for (const block of scope.querySelectorAll('[data-lines]')) {
+                const missing = !block.closest('[hidden][data-show-if]') && lineTables.get(block).missing?.();
+                if (!missing) continue;
+                result.errors.push(missing);
+                block.querySelector('[data-add-row]').classList.add('baseport-invalid');
+            }
             const first = scope.querySelector('.baseport-invalid, input:invalid, select:invalid, textarea:invalid');
             if (first || result.errors.length) {
                 const target = invalidTarget(first);
@@ -1096,13 +1123,15 @@
             formEl.className = 'baseport-section';
             if (preview) formEl.autocomplete = 'off';
 
-            const shownTitle = editing
-                ? formIsReadOnly
-                    ? 'View record'
-                    : 'Edit record'
-                : both
-                  ? cfg.submitTitle || 'Or create a new one'
-                  : formConfig.title;
+            const shownTitle = rowEditor
+                ? ''
+                : editing
+                  ? formIsReadOnly
+                      ? 'View record'
+                      : 'Edit record'
+                  : both
+                    ? cfg.submitTitle || 'Or create a new one'
+                    : formConfig.title;
             if (shownTitle) {
                 const title = document.createElement('h3');
                 title.className = 'baseport-head';
@@ -1152,7 +1181,7 @@
                 return;
             }
             if (stepped && !preview?.design) navigation = stepNavigation(pages, table);
-            if (!navigation && !hasSubmitButton && (!preview || preview.design)) {
+            if (!rowEditor && !navigation && !hasSubmitButton && (!preview || preview.design)) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
                 saveBtn.disabled = !!preview;
@@ -1176,6 +1205,31 @@
                 clearInvalid();
                 navigation?.restart();
             });
+            if (rowEditor) {
+                const actions = document.createElement('div');
+                actions.className = 'baseport-sheet-actions';
+                const cancel = document.createElement('button');
+                cancel.type = 'button';
+                cancel.className = 'baseport-btn-custom';
+                cancel.textContent = 'Cancel';
+                cancel.onclick = rowEditor.cancel;
+                const apply = document.createElement('button');
+                apply.type = 'submit';
+                apply.textContent = rowEditor.data ? 'Apply' : 'Add';
+                actions.append(cancel, apply);
+                formEl.append(actions);
+                formEl.noValidate = true;
+                formEl.onsubmit = (e) => {
+                    e.preventDefault();
+                    if (!checkAnswers(formEl)) return;
+                    const values = extractFormData();
+                    for (const el of formEl.querySelectorAll('[hidden][data-show-if] [data-name]'))
+                        delete values[el.dataset.name];
+                    rowEditor.save(values);
+                };
+                parent.append(formEl);
+                return;
+            }
             if (!navigation && preview && !preview.design) {
                 const check = document.createElement('button');
                 check.type = 'button';
@@ -1188,6 +1242,12 @@
                 formEl.appendChild(check);
             }
             const original = editing ? extractFormData() : null;
+            let unsaved = false;
+            if (portal && !preview) {
+                formEl.addEventListener('input', () => (unsaved = true));
+                formEl.addEventListener('reset', () => (unsaved = false));
+                window.addEventListener('beforeunload', (e) => unsaved && formEl.isConnected && e.preventDefault());
+            }
             let pending = false;
             let session;
             let key;
@@ -1225,7 +1285,8 @@
                 const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
                 if (block) {
                     const input = block.markInvalid(res.rowIndex, res.invalid || []);
-                    validationMessage = toast(`${block.name}, row ${res.rowIndex + 1}. ${message}`, 'error');
+                    const at = res.rowIndex == null ? '' : `, row ${res.rowIndex + 1}`;
+                    validationMessage = toast(`${block.name}${at}. ${message}`, 'error');
                     return input;
                 }
                 markInvalid(res.invalid || []);
@@ -1321,6 +1382,7 @@
                     const ok = response.ok && res.success && (!linked || res.receiptId);
                     if (ok) {
                         key = undefined;
+                        unsaved = false;
                         if (editing) {
                             container.replaceChildren();
                             mountBaseportForm(container, formId, apiBase, editing.recordId, null, portal);
@@ -1491,7 +1553,7 @@
         function renderChildTable(row, table) {
             const child = table.childTables?.find((c) => c.id === row.table);
             if (!child?.columns.length) return null;
-            return renderLines(row.title || child.name, child.columns, table, null, child);
+            return renderLines(row.title || child.form?.form.title || child.name, child.columns, table, null, child);
         }
 
         function renderLines(label, columns, table, field, child) {
@@ -1502,8 +1564,14 @@
             const mount = document.createElement('div');
             wrap.append(caption, mount);
             const limit = field ? Math.trunc(field.max ?? 1000) : table.maxChildOperations;
+            const most = child?.max ?? limit;
+            const least = child?.min || 0;
             caption.textContent = label;
-            if (limit != null)
+            if (least || child?.max != null) {
+                if (most > 1)
+                    caption.textContent += ` (${least === most ? least : least ? `${least} to ${most}` : `up to ${most}`} rows)`;
+                else if (least) caption.textContent += ' *';
+            } else if (limit != null)
                 caption.textContent += field
                     ? ' (up to ' + limit + ' rows)'
                     : ' (up to ' + limit + ' linked rows per form)';
@@ -1520,7 +1588,13 @@
             const keys = new WeakMap();
             let rows = [],
                 changedRows = [];
-            lineTables.set(wrap, { label, columns, rows: () => rows });
+            lineTables.set(wrap, {
+                label,
+                columns,
+                rows: () => rows,
+                missing: () =>
+                    rows.length < least ? `${label}. Add at least ${least === 1 ? 'one row' : least + ' rows'}.` : ''
+            });
 
             function operations() {
                 if (wrap.hidden) return [];
@@ -1539,7 +1613,7 @@
             }
 
             function cellInput(row, c, index) {
-                if (formIsReadOnly || c.isReadOnly || (original.has(row) && !Object.hasOwn(row, c.name)))
+                if (child?.form || formIsReadOnly || c.isReadOnly || (original.has(row) && !Object.hasOwn(row, c.name)))
                     return cellText(c, row[c.name]);
                 const name = `${label}, row ${index + 1}, ${c.label || c.name}`;
                 if (c.dataType === 'reference' && (c.isSearchable || preview)) {
@@ -1587,6 +1661,7 @@
                     toast('Save up to ' + limit + ' linked row changes at a time.', 'error');
                     return;
                 }
+                if (child?.form) return openRow();
                 const row = {};
                 for (const c of columns)
                     if (!c.isReadOnly && c.dataType === 'boolean' && c.isRequired) row[c.name] = false;
@@ -1595,28 +1670,78 @@
                 mount.querySelector('tbody tr:last-child input')?.focus();
             }
 
+            // Edits a copy with the related form. Only Add or Apply changes the unsaved answers.
+            function openRow(row) {
+                const line = original.get(row);
+                const known = row && (line ? Object.keys(line.data) : columns.map((c) => c.name));
+                const dialog = document.createElement('dialog');
+                dialog.className = 'baseport-sheet';
+                dialog.setAttribute('aria-label', label);
+                const body = document.createElement('div');
+                dialog.append(heading(row ? 'Edit ' + label : label), body);
+                if (child.form.form.description) dialog.children[0].after(description(child.form.form.description));
+                (wrap.closest('.baseport-embed') || container).append(dialog);
+                dialog.addEventListener('close', () => {
+                    dialog.remove();
+                    const at = rows.indexOf(row);
+                    (
+                        mount.querySelectorAll('[data-edit-row]')[at] ||
+                        mount.querySelector('[data-add-row]:enabled') ||
+                        mount.querySelector('[data-edit-row]')
+                    )?.focus();
+                });
+                mountBaseportForm(body, formId, apiBase, '', preview && { ...preview, design: null }, portal, {
+                    schema: { ...child.form, currency: formCurrency },
+                    component: child.componentId,
+                    labels: referenceLabels,
+                    data: row && { ...Object.fromEntries(known.map((name) => [name, null])), ...row },
+                    cancel: () => dialog.close(),
+                    save(values) {
+                        for (const name of Object.keys(values))
+                            if (line && values[name] === '' && line.data[name] == null) values[name] = line.data[name];
+                        const next = row || {};
+                        for (const c of columns)
+                            if (Object.hasOwn(values, c.name) || !c.isReadOnly) delete next[c.name];
+                        Object.assign(next, values);
+                        if (!row) rows.push((row = next));
+                        paint(true);
+                        dialog.close();
+                    }
+                }).then(() => {
+                    dialog.showModal();
+                    body.querySelector('input:not([type=hidden]), select, textarea')?.focus();
+                });
+            }
+
             function remove(index) {
                 rows.splice(index, 1);
                 paint(true);
                 (
-                    mount.querySelectorAll('tbody button')[Math.min(index, rows.length - 1)] || mount.lastElementChild
+                    mount.querySelectorAll('[data-remove-row]')[Math.min(index, rows.length - 1)] ||
+                    mount.querySelector('[data-add-row]')
                 ).focus();
             }
 
             function Table() {
+                const shown = child?.form ? columns.slice(0, 4) : columns;
                 return html`
-                    <div class="baseport-table-wrap">
+                    <div class="baseport-table-wrap" hidden=${!!child?.form && !rows.length}>
                         <table class="baseport-table">
                             <thead><tr>
-                                ${columns.map((c) => html`<th>${c.label || c.name}</th>`)}
+                                ${shown.map((c) => html`<th>${c.label || c.name}</th>`)}
                                 <th></th>
                             </tr></thead>
                             <tbody>
                                 ${rows.map(
                                     (row, i) => html`
                                     <tr key=${keys.get(row)}>
-                                        ${columns.map((c) => html`<td>${cellInput(row, c, i)}</td>`)}
-                                        <td><button type="button" class="baseport-btn-custom"
+                                        ${shown.map((c) => html`<td>${cellInput(row, c, i)}</td>`)}
+                                        <td>${
+                                            child?.form &&
+                                            !formIsReadOnly &&
+                                            html`<button type="button" class="baseport-btn-custom" data-edit-row
+                                            aria-label=${'Edit row ' + (i + 1)} onClick=${() => openRow(row)}>Edit</button>`
+                                        }<button type="button" class="baseport-btn-custom" data-remove-row
                                             aria-label=${'Remove row ' + (i + 1)} onClick=${() => remove(i)}>Remove</button></td>
                                     </tr>
                                 `
@@ -1624,7 +1749,8 @@
                             </tbody>
                         </table>
                     </div>
-                    <button type="button" class="baseport-btn-custom" disabled=${rows.length >= limit} onClick=${add}>Add row</button>
+                    <button type="button" class="baseport-btn-custom" data-add-row hidden=${!!child?.form && most === 1 && rows.length > 0}
+                        disabled=${rows.length >= most} onClick=${add}>${child?.form ? 'Add ' + label.toLowerCase() : 'Add row'}</button>
                 `;
             }
 
@@ -1648,7 +1774,13 @@
                     name: label,
                     rows: operations,
                     markInvalid: (index, invalid) => {
+                        if (index == null)
+                            return (
+                                mount.querySelector('[data-add-row]:enabled') ||
+                                mount.querySelector('[data-remove-row]')
+                            );
                         if (editing) index = changedRows[index];
+                        if (child.form) return mount.querySelectorAll('[data-edit-row]')[index];
                         const inputs = mount.querySelectorAll('tbody tr')[index]?.querySelectorAll('[data-column]');
                         let first;
                         inputs?.forEach((input) => {
@@ -2148,7 +2280,7 @@
                     if (controller) controller.abort();
                     controller = new AbortController();
                     fetch(
-                        `${api}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}${cell ? '&component=' + encodeURIComponent(cell.component) : ''}`,
+                        `${api}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}${cell || rowEditor ? '&component=' + encodeURIComponent((cell || rowEditor).component) : ''}`,
                         {
                             signal: controller.signal
                         }
@@ -2331,17 +2463,18 @@
                     if (['file', 'password'].includes(field.dataType)) delete data[field.name];
                 if (navigation) navigation.next.disabled = true;
                 const current = ++revision;
+                const names = tableSchema.fields.map((f) => f.name);
                 previewUpdate = setTimeout(async () => {
                     const results = await Promise.all(
                         blocks.map(async (block) => {
-                            const result = await preview.update(formEl, data, block.dataset.showIf);
+                            const result = await preview.update(formEl, data, block.dataset.showIf, names);
                             return [block, result?.visible];
                         })
                     );
                     if (current !== revision || !formEl.isConnected) return;
                     applyVisibility(data, blocks, new Map(results));
                     for (const el of formEl.querySelectorAll('[data-expr]')) {
-                        const result = await preview.update(formEl, data, el.dataset.expr);
+                        const result = await preview.update(formEl, data, el.dataset.expr, names);
                         if (current !== revision || !formEl.isConnected) return;
                         if (!result) continue;
                         if (el.tagName === 'INPUT') el.value = result.sampleOutput;

@@ -247,17 +247,16 @@ internal static class FormEdits
             var active = await ProjectAsync(db, loaded.Table, loaded.Fields, loaded.Fields.Where(f =>
                 loaded.Plan.Renders(f) && FormPlan.Readable(f)).ToList(), loaded.Caller, state.Parent);
             if (!loaded.Plan.ApplyConditions(active, [])) return Forbidden(ctx);
-            foreach (var pair in patch) active[pair.Key] = pair.Value?.DeepClone();
-            if (!loaded.Plan.ApplyConditions(active, inputs, editing: true) || patch.Any(p => !active.ContainsKey(p.Key))) return Forbidden(ctx);
-            // A stored answer from a previously hidden field cannot satisfy a new requirement.
-            foreach (var field in inputs)
-                if (FormContract.NeedsInput(field) && loaded.Plan.Bindings[field.Name] != null && !active.ContainsKey(field.Name))
-                    patch.TryAdd(field.Name, null);
+            if (!Activate(loaded.Plan, active, patch, inputs)) return Forbidden(ctx);
             if (await ChangeAsync(db, ctx, loaded, loaded.Table, loaded.Fields, inputs, state.Parent, patch, ct, stamp: prices == null ? null : loaded.Pricing!.Stamp(prices.Amounts)) is { } denied) return denied;
 
             foreach (var set in state.Lines)
             {
-                if (request.Children[set.Component.ComponentId] is not JsonArray { Count: > 0 } ops) continue;
+                var ops = request.Children[set.Component.ComponentId] as JsonArray ?? [];
+                var change = ops.Sum(o => o?["op"]?.ToString() switch { "add" => 1, "remove" => -1, _ => 0 });
+                if (loaded.Plan.ChildActive(set.Component, active) && set.Component.CountProblem(set.Rows.Count + change) is { } count)
+                    return FormSubmission.RowCount(ctx, set.Component, count);
+                if (ops.Count == 0) continue;
                 if (!loaded.Plan.ChildActive(set.Component, active)) return Forbidden(ctx);
                 if (await LinesAsync(db, ctx, loaded, set, recordId, ops, prices, ct) is { } refusal) return refusal;
             }
@@ -309,6 +308,18 @@ internal static class FormEdits
         }
     }
 
+    // Merges the edit into the stored answers and refuses a value for a field that its condition hides.
+    private static bool Activate(FormPlan plan, JsonObject active, JsonObject patch, List<FieldDefinition> inputs)
+    {
+        foreach (var pair in patch) active[pair.Key] = pair.Value?.DeepClone();
+        if (!plan.ApplyConditions(active, inputs, editing: true) || patch.Any(p => !active.ContainsKey(p.Key))) return false;
+        // A stored answer from a previously hidden field cannot satisfy a new requirement.
+        foreach (var field in inputs)
+            if (FormContract.NeedsInput(field) && plan.Bindings[field.Name] != null && !active.ContainsKey(field.Name))
+                patch.TryAdd(field.Name, null);
+        return true;
+    }
+
     private static async Task<IResult?> ChangeAsync(AppDbContext db, HttpContext ctx, PublishedForm loaded, TableDefinition table,
         List<FieldDefinition> fields, IReadOnlyList<FieldDefinition> inputs, Record row, JsonObject patch, CancellationToken ct, string? componentId = null, int? rowIndex = null, JsonObject? stamp = null)
     {
@@ -353,6 +364,7 @@ internal static class FormEdits
             if (values != null && values.Any(p => !inputs.Any(f => f.Name == p.Key))) return Forbidden(ctx);
             if (op == "add")
             {
+                if (set.Block.Form?.Plan.ApplyConditions(values!, inputs) == false) return Forbidden(ctx);
                 values![set.Block.RefField.Name] = parentId;
                 foreach (var (name, value) in stamp ?? []) values[name] = value?.DeepClone();
                 if (await FormSubmission.PrepareSubmissionAsync(db, ctx, set.Table, set.Fields, values, loaded.Caller,
@@ -365,6 +377,11 @@ internal static class FormEdits
             if (!seen.Add(id) || set.Rows.FirstOrDefault(r => r.Id == id) is not { } row) return Results.NotFound();
             if (op == "change")
             {
+                if (set.Block.Form is { } form)
+                {
+                    var current = await ProjectAsync(db, set.Table, set.Fields, set.Columns, loaded.Caller, row);
+                    if (!form.Plan.ApplyConditions(current, []) || !Activate(form.Plan, current, values!, inputs)) return Forbidden(ctx);
+                }
                 if (await ChangeAsync(db, ctx, loaded, set.Table, set.Fields, inputs, row, values!, ct, set.Component.ComponentId, operations.IndexOf(item), stamp) is { } error) return error;
             }
             else
