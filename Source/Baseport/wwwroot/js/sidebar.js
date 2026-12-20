@@ -1,6 +1,7 @@
 const SECTION_ICONS = {
     tables: ui.icon('table'),
     forms: ui.icon('clipboard-text'),
+    apps: ui.icon('layout'),
     actions: ui.icon('lightning'),
     sql: ui.icon('terminal-window'),
     schema: ui.icon('tree-structure'),
@@ -19,6 +20,7 @@ const OBJECT_ICONS = {
 
 const SECTION_HINTS = {
     forms: 'Embed your data through forms, anywhere.',
+    apps: 'Combine forms and lists into an app for signed-in people.',
     actions: 'Run steps automatically when a record is created, updated or deleted.',
     sql: 'Run your read-only queries.',
     schema: 'Shows your tables, fields and their relations.',
@@ -30,6 +32,7 @@ const SECTION_GROUPS = [
     [
         ['tables', 'Tables'],
         ['forms', 'Forms'],
+        ['apps', 'Apps'],
         ['actions', 'Actions'],
         ['sql', 'SQL']
     ],
@@ -152,6 +155,24 @@ const SIDEBARS = {
                 })),
                 !formEditingId,
                 '/forms'
+            )
+    },
+
+    apps: {
+        group: 'Apps',
+        items: () =>
+            withRoot(
+                'apps',
+                (typeof appsAll === 'undefined' ? [] : appsAll).map((a) => ({
+                    id: a.id,
+                    label: a.title,
+                    icon: SECTION_ICONS.apps,
+                    createdAt: a.createdAt,
+                    active: a.id === appSession?.id,
+                    onSelect: () => navigate(`/apps/${a.id}`)
+                })),
+                !appSession,
+                '/apps'
             )
     },
 

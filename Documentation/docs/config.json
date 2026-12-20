@@ -102,6 +102,10 @@
                         "path": "docs/forms"
                     },
                     {
+                        "title": "Apps",
+                        "path": "docs/apps"
+                    },
+                    {
                         "title": "Files and uploads",
                         "path": "docs/files"
                     },

@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219145741_DeliveryAndApproval";
+    public override string LastMigrationId => "20261219213818_Apps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -703,6 +703,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PublisherId")
                     .HasColumnType("TEXT");
 
+                b.Property<DateTime?>("RevokedAt")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Summary")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -1031,6 +1034,128 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("_action_runs");
             });
 
+        modelBuilder.Entity("Baseport.PortalApp", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ActiveReleaseId")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DraftJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EditRevision")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("UpdatedAt")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.ToTable("_apps");
+            });
+
+        modelBuilder.Entity("Baseport.PortalMember", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AppId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScreensJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AppId", "UserId")
+                    .IsUnique();
+
+                b.ToTable("_app_members");
+            });
+
+        modelBuilder.Entity("Baseport.PortalPin", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AppId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FormReleaseId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PlacementId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReleaseId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FormId", "FormReleaseId");
+
+                b.HasIndex("ReleaseId", "PlacementId")
+                    .IsUnique();
+
+                b.ToTable("_app_pins");
+            });
+
+        modelBuilder.Entity("Baseport.PortalRelease", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AppId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DocumentJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("PublishedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PublisherId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AppId", "Version")
+                    .IsUnique();
+
+                b.ToTable("_app_releases");
+            });
+
         modelBuilder.Entity("Baseport.Record", b =>
             {
                 b.Property<string>("Id")
@@ -1141,6 +1266,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ActorId")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("AppReleaseId")
+                    .HasColumnType("TEXT");
+
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("TEXT");
 
@@ -1154,6 +1282,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("KeyHash")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PlacementId")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("PublishedRevision")

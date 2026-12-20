@@ -11,6 +11,7 @@ public static class BodyLimits
     public static long? For(PathString path) =>
         path.StartsWithSegments("/api/auth") ? AuthBytes
         : path.StartsWithSegments("/api/_admin/forms") ? FormDefinitionBytes
+        : path.StartsWithSegments("/api/_admin/apps") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/transaction") ? TransactionBytes
         : null;
 

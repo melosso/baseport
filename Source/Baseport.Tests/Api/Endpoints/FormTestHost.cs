@@ -66,7 +66,7 @@ public abstract class FormTestHost : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected sealed record Response(int Status, JsonNode? Body, string Tag, string Allow, string? Actor)
+    protected sealed record Response(int Status, JsonNode? Body, string Tag, string Allow, string? Actor, string Location = "")
     {
         public string Id => (string)Body!["id"]!;
         public string RecordId => (string)Body!["recordId"]!;
@@ -112,9 +112,13 @@ public abstract class FormTestHost : IDisposable
         string? name = null,
         string? quote = null,
         string? approval = null,
-        string? run = null)
+        string? run = null,
+        string? app = null,
+        string? screen = null,
+        string? appRevision = null,
+        string? user = null)
     {
-        var route = Routes.Single(e => e.RoutePattern.RawText == path &&
+        var route = Routes.Single(e => e.RoutePattern.RawText!.TrimEnd('/') == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
         await using var db = TestDb.Open(Connection);
         await using var services = new ServiceCollection()
@@ -145,11 +149,15 @@ public abstract class FormTestHost : IDisposable
         if (attachment != null) values["attachmentId"] = attachment;
         if (approval != null) values["approvalId"] = approval;
         if (run != null) values["runId"] = run;
+        if (app != null) values["appId"] = app;
+        if (screen != null) values["screenId"] = screen;
+        if (user != null) values["userId"] = user;
+        if (appRevision != null) request.Headers[PortalAccess.RevisionHeader] = appRevision;
 
         if (query != null) request.QueryString = new QueryString(query);
         if (method == "GET" && path == SubmitRoute) request.QueryString = new QueryString("?q=Example");
 
-        if (path is SubmissionsRoute or QuoteRoute or RecordQuoteRoute)
+        if (path is SubmissionsRoute or QuoteRoute or RecordQuoteRoute || path.EndsWith("/submissions", StringComparison.Ordinal))
         {
             request.Headers["Idempotency-Key"] = Guid.NewGuid().ToString();
             request.Headers["X-Form-Session"] = Guid.NewGuid().ToString();
@@ -183,12 +191,12 @@ public abstract class FormTestHost : IDisposable
         ctx.Response.Body = output;
         await route.RequestDelegate!(ctx);
 
-        var isHtml = path == HostedRoute || path.StartsWith("/api/_admin/fragments/", StringComparison.Ordinal);
+        var isHtml = path == HostedRoute || path.StartsWith("/portal", StringComparison.Ordinal) || path.StartsWith("/api/_admin/fragments/", StringComparison.Ordinal);
         JsonNode? reply = output.Length == 0 ? null
             : isHtml || ctx.Response.ContentType == "application/octet-stream" ? JsonValue.Create(Encoding.UTF8.GetString(output.ToArray()))
             : JsonNode.Parse(output.ToArray());
         return new Response(ctx.Response.StatusCode, reply, ctx.Response.Headers.ETag.ToString(),
-            ctx.Response.Headers.Allow.ToString(), ctx.Items[AdminAuth.ResolvedKey] as string);
+            ctx.Response.Headers.Allow.ToString(), ctx.Items[AdminAuth.ResolvedKey] as string, ctx.Response.Headers.Location.ToString());
     }
 
     protected static void AssertStatus(int expected, Response response) =>

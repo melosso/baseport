@@ -1181,6 +1181,7 @@ li.CodeMirror-hint-active {
 
 #tablesArea,
 #formsView.active,
+#appsView.active,
 #actionsView.active {
     height: 100%;
 }
@@ -3158,4 +3159,111 @@ td.cell-actions > * {
     inset: 0 -0.25rem 0 auto;
     width: 2px;
     height: auto;
+}
+
+#appWorkspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    min-height: 0;
+}
+#appEditor:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+#appScreens {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+#appScreens .seg-btn.active {
+    background: hsl(var(--muted));
+    font-weight: 500;
+}
+#appStage {
+    overflow: auto;
+    padding: 1.5rem;
+    background: hsl(var(--muted) / 55%);
+}
+#appPanel {
+    overflow: auto;
+    padding: 1.25rem;
+    border-left: 1px solid hsl(var(--border));
+    overflow-wrap: anywhere;
+}
+#appPanel h2 {
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+#appPanel .field,
+#appPanel .row {
+    margin-bottom: 1rem;
+}
+#appPanel .row {
+    flex-wrap: wrap;
+}
+#appCanvas {
+    max-width: 1120px;
+    margin: auto;
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+#appStage[data-size='phone'] #appCanvas {
+    max-width: 375px;
+}
+[data-app-block] {
+    position: relative;
+    min-width: 0;
+}
+[data-app-block] > button {
+    position: absolute;
+    inset: -0.25rem;
+    width: calc(100% + 0.5rem);
+    min-height: 2rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    cursor: pointer;
+}
+[data-app-block] > button:hover {
+    background: rgb(0 120 90 / 5%);
+}
+[data-app-block] > button[aria-pressed='true'] {
+    outline: 2px solid #087759;
+}
+[data-app-block] > button:focus-visible {
+    outline: 2px dashed #075741;
+}
+#appCanvas .app-issue {
+    margin: 0;
+    color: #a8071a;
+    font-size: 0.8125rem;
+}
+#appCanvas .app-hint {
+    margin: 0;
+    color: #5b6270;
+}
+@media (max-width: 1023px) {
+    #appWorkspace {
+        display: block;
+        overflow: auto;
+    }
+    #appStage {
+        padding: 0.75rem;
+    }
+    #appSize {
+        display: none;
+    }
+    #appPanel {
+        border-left: 0;
+        border-top: 1px solid hsl(var(--border));
+    }
+    #appEditor :is(.btn, .seg-btn, .input) {
+        min-height: 2.75rem;
+    }
 }

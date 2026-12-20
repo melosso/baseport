@@ -15,9 +15,9 @@ internal sealed record FormDocument(
     FormContract? Contract = null,
     bool NeedsReview = false)
 {
-    internal static FormDocument Generate(TableDefinition table, string kind, string title)
+    internal static FormDocument Generate(TableDefinition table, string kind, string title, string? owner = null)
     {
-        var fields = table.Fields.Where(FormPlan.Readable)
+        var fields = table.Fields.Where(f => FormPlan.Readable(f) && f.Name != owner)
             .OrderBy(f => f.Position).ThenBy(f => f.Id);
         if (kind == FormKinds.List)
             return new(1, title, "", [], true, JsonSerializer.SerializeToElement(new { rows = Array.Empty<object>() }),

@@ -17,8 +17,9 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
         Guid.TryParseExact(value, "D", out var id) && id.Version == 4 && id.Variant is >= 8 and <= 11;
 
     internal static async Task<(SubmissionRequest? Request, IResult? Error)> ReadAsync(
-        HttpContext ctx, AccessCaller caller, string formId, CancellationToken ct, string? recordId = null)
+        HttpContext ctx, FormEndpoints.PublishedForm published, CancellationToken ct, string? recordId = null)
     {
+        var (caller, formId) = (published.Caller, published.Scope);
         (SubmissionRequest?, IResult) Bad(string message) => (null, ApiProblems.Write(ctx, ApiProblem.BadRequest, message));
         var key = ctx.Request.Headers["Idempotency-Key"].ToString();
         var session = ctx.Request.Headers["X-Form-Session"].ToString();
@@ -96,7 +97,8 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
                     return (null, ApiProblems.Write(ctx, ApiProblem.ServiceUnavailable, "Files cannot be checked right now. Try again later."));
             }
 
-        var document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root));
+        JsonNode? document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root));
+        if (published.Placement is { } placement) document = new JsonArray(placement.ReleaseId, document);
         // The retry key stays out of storage so a digest cannot be used to guess a password input offline.
         var digest = Convert.ToHexString(HMACSHA256.HashData(Guid.Parse(key).ToByteArray(), JsonSerializer.SerializeToUtf8Bytes(new
         {

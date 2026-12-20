@@ -27,6 +27,10 @@ public sealed class AppDbContext : DbContext
     internal DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormConfig> FormConfigs => Set<FormConfig>();
     public DbSet<ActionDef> Actions => Set<ActionDef>();
+    internal DbSet<PortalApp> PortalApps => Set<PortalApp>();
+    internal DbSet<PortalRelease> PortalReleases => Set<PortalRelease>();
+    internal DbSet<PortalPin> PortalPins => Set<PortalPin>();
+    internal DbSet<PortalMember> PortalMembers => Set<PortalMember>();
     internal DbSet<FormApproval> FormApprovals => Set<FormApproval>();
     public DbSet<PendingActionRun> PendingActionRuns => Set<PendingActionRun>();
     public DbSet<Record> Records => Set<Record>();
@@ -60,6 +64,11 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<FormRelease>().HasIndex(r => new { r.FormId, r.PublishedRevision }).IsUnique();
         modelBuilder.Entity<FormApproval>().ToTable("_form_approvals").HasIndex(a => new { a.FormId, a.EditRevision });
         modelBuilder.Entity<FormApproval>().Property(a => a.Status).IsConcurrencyToken();
+        modelBuilder.Entity<PortalApp>().ToTable("_apps").Property(a => a.EditRevision).IsConcurrencyToken();
+        modelBuilder.Entity<PortalRelease>().ToTable("_app_releases").HasIndex(r => new { r.AppId, r.Version }).IsUnique();
+        modelBuilder.Entity<PortalPin>().ToTable("_app_pins").HasIndex(p => new { p.ReleaseId, p.PlacementId }).IsUnique();
+        modelBuilder.Entity<PortalPin>().HasIndex(p => new { p.FormId, p.FormReleaseId });
+        modelBuilder.Entity<PortalMember>().ToTable("_app_members").HasIndex(m => new { m.AppId, m.UserId }).IsUnique();
         modelBuilder.Entity<FormAttachment>().ToTable("_form_attachments")
             .HasOne<Record>().WithMany().HasForeignKey(a => a.RecordId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<FormConfig>().ToTable("_forms");
@@ -122,6 +131,10 @@ public sealed class AppDbContext : DbContext
                      modelBuilder.Entity<FormConfig>().Metadata,
                      modelBuilder.Entity<FormRelease>().Metadata,
                      modelBuilder.Entity<FormApproval>().Metadata,
+                     modelBuilder.Entity<PortalApp>().Metadata,
+                     modelBuilder.Entity<PortalRelease>().Metadata,
+                     modelBuilder.Entity<PortalPin>().Metadata,
+                     modelBuilder.Entity<PortalMember>().Metadata,
                      modelBuilder.Entity<SubmissionReceipt>().Metadata,
                      modelBuilder.Entity<FormAttachment>().Metadata,
                      modelBuilder.Entity<OrderRevision>().Metadata,

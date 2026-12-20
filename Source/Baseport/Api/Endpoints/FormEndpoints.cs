@@ -144,14 +144,31 @@ $$"""
 """, "text/html");
         });
 
-        app.MapGet("/api/forms/{fpid}/schema", async (AppDbContext db, HttpContext ctx, string fpid) =>
+        MapOperations(app.MapGroup("/api/forms/{fpid}"), policy => policy);
+        MapOperations(app.MapGroup("/api/portal/apps/{appId}/screens/{screenId}/placements/{fpid}")
+            .AddEndpointFilter(PortalAccess.CheckAsync), _ => RateLimit.Portal);
+
+        static void MapOperations(RouteGroupBuilder group, Func<string, string> limit)
+        {
+            group.MapGet("/schema", SchemaAsync).RequireRateLimiting(limit(RateLimit.Schema));
+            group.MapGet("/reference/{fieldName}", ReferenceAsync).RequireRateLimiting(limit(RateLimit.Schema));
+            group.MapGet("/form/{recordId}", FormEdits.ViewAsync).RequireRateLimiting(limit(RateLimit.Lookup));
+            group.MapPatch("/form/{recordId}", FormEdits.UpdateAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(limit(RateLimit.Submit));
+            group.MapPost("/quote", QuoteAsync).RequireRateLimiting(limit(RateLimit.List));
+            group.MapPost("/form/{recordId}/quote", FormEdits.QuoteAsync).RequireRateLimiting(limit(RateLimit.List));
+            group.MapPost("/submissions", CompleteAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(limit(RateLimit.Submit));
+            group.MapGet("/attachments/{attachmentId}", AttachmentAsync).RequireRateLimiting(limit(RateLimit.Lookup));
+            group.MapGet("/list", ListAsync).RequireRateLimiting(limit(RateLimit.List));
+        }
+
+        static async Task<IResult> SchemaAsync(AppDbContext db, HttpContext ctx, string fpid)
         {
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (form, table, fields, plan) = loaded;
-            return await RenderSchemaAsync(db, form, table, fields, plan, ctx.RequestAborted);
-        }).RequireRateLimiting(RateLimit.Schema);
+            return await RenderSchemaAsync(db, form, table, fields, plan, ctx.RequestAborted, loaded.Placement != null);
+        }
 
-        app.MapGet("/api/forms/{fpid}/reference/{fieldName}", async (AppDbContext db, HttpContext ctx, string fpid, string fieldName, string? q, string? component) =>
+        static async Task<IResult> ReferenceAsync(AppDbContext db, HttpContext ctx, string fpid, string fieldName, string? q, string? component)
         {
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
             var (_, table, fields, plan) = loaded;
@@ -172,14 +189,8 @@ $$"""
             var label = contract?.LabelOf(field);
             if ((contract != null || component != null) && label == null) return Results.NotFound();
             return Results.Ok(new { rows = await ReferenceRowsAsync(db, targetId, q, ctx.RequestAborted, loaded.Caller, label) });
-        }).RequireRateLimiting(RateLimit.Schema);
+        }
 
-        app.MapGet("/api/forms/{fpid}/form/{recordId}", FormEdits.ViewAsync).RequireRateLimiting(RateLimit.Lookup);
-        app.MapPatch("/api/forms/{fpid}/form/{recordId}", FormEdits.UpdateAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
-        app.MapPost("/api/forms/{fpid}/quote", QuoteAsync).RequireRateLimiting(RateLimit.List);
-        app.MapPost("/api/forms/{fpid}/form/{recordId}/quote", FormEdits.QuoteAsync).RequireRateLimiting(RateLimit.List);
-        app.MapPost("/api/forms/{fpid}/submissions", CompleteAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
-        app.MapGet("/api/forms/{fpid}/attachments/{attachmentId}", AttachmentAsync).RequireRateLimiting(RateLimit.Lookup);
         app.MapGet("/api/_admin/attachments/{attachmentId}", DownloadAsync);
 
         app.MapPost("/api/forms/{fpid}/form", SubmitAsync).WithRequestTimeout(Timeouts.Long).RequireRateLimiting(RateLimit.Submit);
@@ -418,8 +429,6 @@ $$"""
                 : $"<table><thead>{head}</thead><tbody>{string.Concat(rows)}</tbody></table>";
         }
 
-        app.MapGet("/api/forms/{fpid}/list", ListAsync).RequireRateLimiting(RateLimit.List);
-
         static async Task<IResult> ListAsync(AppDbContext db, HttpClient http, HttpContext ctx, string fpid, string? q, int? page, int? pageSize)
         {
             if (await LoadAsync(db, fpid, ctx) is not { } loaded) return Results.NotFound();
@@ -495,7 +504,7 @@ $$"""
     }
 
     internal static async Task<IResult> RenderSchemaAsync(AppDbContext db, FormConfig form, TableDefinition table,
-        List<FieldDefinition> fields, FormPlan plan, CancellationToken ct)
+        List<FieldDefinition> fields, FormPlan plan, CancellationToken ct, bool placed = false)
     {
         IReadOnlyList<FieldDefinition> visible;
         if (form.Kind == FormKinds.List)
@@ -541,7 +550,7 @@ $$"""
 
         var settings = await db.SettingsAsync();
         return Results.Ok(ApiDtos.PublicFormSchema(form, table, visible, childTables,
-            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC", plan.ConditionInputs(), await FilePoliciesAsync(db, form, ct)));
+            settings?.Currency ?? "EUR", settings?.TimeZone ?? "UTC", plan.ConditionInputs(), await FilePoliciesAsync(db, form, ct), placed));
     }
 
     private static async Task<Dictionary<string, FilePolicy>> FilePoliciesAsync(AppDbContext db, FormConfig form, CancellationToken ct)
@@ -563,7 +572,7 @@ $$"""
     {
         if (await LoadAsync(db, fpid, ctx) is not { } initial || initial.Table.IsProxy) return Results.NotFound();
         if (!initial.Methods.Submit) return MethodRefused(ctx, initial.Methods);
-        var (request, error) = await SubmissionRequest.ReadAsync(ctx, initial.Caller, fpid, ct);
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, initial, ct);
         if (request is null) return error!;
 
         // SQLite's immediate transaction serializes the receipt check and the insert across connections.
@@ -573,7 +582,8 @@ $$"""
         try
         {
             if (await LoadAsync(db, fpid, ctx) is not { } current || current.Caller != initial.Caller) return Results.NotFound();
-            if (current.Form.PublishedRevision != request.Revision || current.Form.PublishedRevision != initial.Form.PublishedRevision)
+            if (current.Form.PublishedRevision != request.Revision || current.Form.PublishedRevision != initial.Form.PublishedRevision ||
+                current.Placement?.ReleaseId != initial.Placement?.ReleaseId)
                 return RevisionConflict(ctx);
             if (current.Table.IsProxy || !current.Methods.Submit) return Results.NotFound();
             var result = await FormSubmission.SaveAsync(db, ctx, current, request, installed, ct);
@@ -599,7 +609,7 @@ $$"""
     {
         if (await LoadAsync(db, fpid, ctx) is not { Methods.Submit: true, Pricing: { } pricing } loaded) return Results.NotFound();
         if (!ctx.Request.HasJsonContentType()) return ApiProblems.Write(ctx, ApiProblem.UnsupportedMediaType, "Request a quote without files.");
-        var (request, error) = await SubmissionRequest.ReadAsync(ctx, loaded.Caller, fpid, ct);
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, loaded, ct);
         if (request is null) return error!;
         if (loaded.Form.PublishedRevision != request.Revision) return RevisionConflict(ctx);
         var (amounts, problem) = await pricing.PriceAsync(db, loaded.Plan, loaded.Caller, pricing.Requests(request.Children), ct);
@@ -609,7 +619,7 @@ $$"""
     private static async Task<IResult> AttachmentAsync(AppDbContext db, HttpContext ctx, string fpid, string attachmentId, CancellationToken ct)
     {
         if (await LoadAsync(db, fpid, ctx) is not { } form || form.Caller.Id is null || form.Table.IsProxy) return Results.NotFound();
-        var file = await db.FormAttachments.AsNoTracking().Where(a => a.Id == attachmentId && a.FormId == fpid && a.OwnerId == form.Caller.Id)
+        var file = await db.FormAttachments.AsNoTracking().Where(a => a.Id == attachmentId && a.FormId == form.Form.Id && a.OwnerId == form.Caller.Id)
             .Select(a => new { a.RecordId, a.FieldId }).SingleOrDefaultAsync(ct);
         if (file is null || form.Fields.FirstOrDefault(f => f.Id == file.FieldId && form.Plan.Renders(f) &&
             FormPlan.Readable(f) && FieldValidation.NormalizeType(f.DataType) == "file") is not { } field) return Results.NotFound();
@@ -617,7 +627,7 @@ $$"""
         if (record is null || !await RecordAccess.AllowsAsync(db, form.Table, form.Fields, Permission.Read, form.Caller, record.Id))
             return Results.NotFound();
         var visible = await RecordAccess.RedactRowAsync(db, form.Table, form.Fields, form.Caller, JsonNode.Parse(record.JsonData)!.AsObject());
-        if (!form.Plan.ApplyConditions(visible, []) || visible[field.Name]?.ToString() != FormAttachment.PathFor(fpid, attachmentId)) return Results.NotFound();
+        if (!form.Plan.ApplyConditions(visible, []) || visible[field.Name]?.ToString() != FormAttachment.PathFor(form.Form.Id, attachmentId)) return Results.NotFound();
         return await DownloadAsync(db, ctx, attachmentId, ct);
     }
 
@@ -780,6 +790,8 @@ $$"""
     internal sealed record PublishedForm(FormConfig Form, TableDefinition Table, List<FieldDefinition> Fields, FormPlan Plan)
     {
         internal AccessCaller Caller { get; init; }
+        internal PortalAccess.Placement? Placement { get; init; }
+        internal string Scope => Placement?.Scope ?? Form.Id;
         internal FormMethods Methods { get; } = FormMethods.For(Form);
         internal RecordPolicy? Policy { get; } = RecordPolicy.For(Form);
         internal OrderPricing? Pricing { get; } = OrderPricing.For(Form);
@@ -790,7 +802,9 @@ $$"""
         var ct = ctx.RequestAborted;
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Items[AdminAuth.ResolvedKey] = "";
-        var form = await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid && f.IsPublished, ct);
+        var placed = ctx.Request.RouteValues.ContainsKey("appId");
+        var placement = placed ? await PortalAccess.PlacementAsync(db, ctx, fpid, ct) : null;
+        var form = placed ? placement?.Form : await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid && f.IsPublished, ct);
         if (form is null || FormPlan.Read(form.LayoutJson) is not { } plan) return null;
         var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == form.TableId, ct);
         if (table is null) return null;
@@ -809,8 +823,15 @@ $$"""
             }
             catch (JsonException) { return null; }
         }
-        else if (await db.FormReleases.AnyAsync(r => r.FormId == fpid && r.PublishedRevision == form.PublishedRevision, ct))
+        else if (placed || await db.FormReleases.AnyAsync(r => r.FormId == form.Id && r.PublishedRevision == form.PublishedRevision, ct))
             return null;
+        if (placement != null)
+        {
+            if (!authenticated || table.IsProxy) return null;
+            placement.Narrow(form);
+            loaded = new PublishedForm(form, table, fields, plan) { Placement = placement };
+            if (loaded.Methods == default) return null;
+        }
         if ((loaded.Methods.Submit || loaded.Methods.View) && (plan.Empty || fields.Count(plan.Renders) != plan.Bindings.Count)) return null;
         if (loaded.Methods.List)
         {

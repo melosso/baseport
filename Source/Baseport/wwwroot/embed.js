@@ -23,7 +23,12 @@
         return /"t"\s*:\s*"(line_items|child_table)"/.test(layoutJson || '');
     }
 
-    function mountBaseportForm(container, formId, apiBase, recordId = '', preview = null) {
+    function mountBaseportForm(container, formId, apiBase, recordId = '', preview = null, portal = null) {
+        const api =
+            apiBase +
+            (portal
+                ? `/api/portal/apps/${portal.app}/screens/${portal.screen}/placements/${formId}`
+                : `/api/forms/${formId}`);
         container.classList.add('baseport-embed');
 
         if (!document.getElementById('baseport-embed-style')) {
@@ -183,7 +188,7 @@
             .baseport-embed form[aria-busy] button { cursor: progress; opacity: .7; }
             .baseport-embed .baseport-ms.baseport-invalid { border: 1px solid #d63d3d; border-radius: .375rem; padding: .375rem .5rem; }
             .baseport-embed textarea { min-height: 4rem; resize: vertical; }
-            .baseport-embed input[type='checkbox'] { width: auto; margin: 0 .375rem 0 0; accent-color: #1a1a1a; }
+            .baseport-embed input[type='checkbox'] { width: auto; margin: 0 .375rem 0 0; accent-color: var(--baseport-accent); }
             .baseport-embed input[readonly] { background: #f4f4f4; color: #555; }
             .baseport-embed button {
                 font-family: inherit;
@@ -195,8 +200,8 @@
                 cursor: pointer;
                 margin: .25rem .5rem .25rem 0;
             }
-            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]) { background: #1a1a1a; color: #fff; }
-            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]):hover { background: #333; }
+            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]) { background: var(--baseport-accent); color: var(--baseport-accent-fg); }
+            .baseport-embed button:is([type='submit'], [data-check-answers], [data-next-step]):hover { background: color-mix(in srgb, var(--baseport-accent) 88%, #fff); }
             .baseport-embed .baseport-btn-custom { background: #fff; color: #1a1a1a; border-color: #c9c9c9; }
             .baseport-embed .baseport-btn-custom:hover { background: #f4f4f4; }
             .baseport-row, .baseport-group:has(> .baseport-col) { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .5rem; }
@@ -310,10 +315,14 @@
         let editing = null;
         let readOnlyData = null;
 
+        function recordHref(id) {
+            return `${portal ? portal.open : `${apiBase}/f/${encodeURIComponent(formId)}`}?record=${encodeURIComponent(id)}`;
+        }
+
         function recordLink(parent, id) {
             const link = document.createElement('a');
             link.textContent = 'Open record';
-            link.href = `${apiBase}/f/${encodeURIComponent(formId)}?record=${encodeURIComponent(id)}`;
+            link.href = recordHref(id);
             parent.appendChild(link);
         }
 
@@ -348,9 +357,7 @@
 
         const schema = preview
             ? Promise.resolve(preview.schema)
-            : fetch(`${apiBase}/api/forms/${formId}/schema`).then((res) =>
-                  res.ok ? res.json() : Promise.reject(res.status)
-              );
+            : fetch(`${api}/schema`).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
         const rendered = schema
             .then((data) =>
                 (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
@@ -370,9 +377,7 @@
                         renderForm(data.form, data.table, container);
                     } else if (recordId) {
                         if (!actions.includes('view')) throw 404;
-                        const response = await fetch(
-                            `${apiBase}/api/forms/${formId}/form/${encodeURIComponent(recordId)}`
-                        );
+                        const response = await fetch(`${api}/form/${encodeURIComponent(recordId)}`);
                         if (!response.ok) throw response.status;
                         editing = await response.json();
                         if (editing.publishedRevision !== data.form.publishedRevision) throw 409;
@@ -569,7 +574,7 @@
                     })
                 );
                 btn.setAttribute('aria-busy', 'true');
-                fetch(`${apiBase}/api/forms/${formId}/form?mode=lookup&q=${encodeURIComponent(term)}`)
+                fetch(`${api}/form?mode=lookup&q=${encodeURIComponent(term)}`)
                     .then((r) =>
                         r.json().then((body) => ({
                             ok: r.ok,
@@ -623,10 +628,9 @@
         function renderChildRows(table, headerId, childToken, parent) {
             ((table && table.childTables) || []).forEach((child) => {
                 if (!child.columns.length) return;
-                fetch(
-                    `${apiBase}/api/forms/${formId}/child/${encodeURIComponent(child.id)}?refId=${encodeURIComponent(headerId)}`,
-                    { headers: { 'X-Form-Parent': childToken } }
-                )
+                fetch(`${api}/child/${encodeURIComponent(child.id)}?refId=${encodeURIComponent(headerId)}`, {
+                    headers: { 'X-Form-Parent': childToken }
+                })
                     .then((r) => (r.ok ? r.json() : Promise.reject(r)))
                     .then((body) => parent.appendChild(childRowsTable(child, body.rows || [])))
                     .catch(() => toast(`Could not load ${child.name}.`, 'error'));
@@ -713,7 +717,8 @@
             const pager = document.createElement('div');
             pager.className = 'baseport-pager';
 
-            let page = 1;
+            const query = new URLSearchParams(window.location.search);
+            let page = Math.max(1, parseInt((!preview && portal && query.get('page')) || '1', 10) || 1);
             let timer = null;
             search.addEventListener('input', () => {
                 clearTimeout(timer);
@@ -746,14 +751,21 @@
                     return;
                 }
                 const q = search.value.trim();
+                // Back returns to the same search and page.
+                if (portal) {
+                    const next = new URLSearchParams();
+                    if (q) next.set('q', q);
+                    if (page > 1) next.set('page', page);
+                    const search = next.toString();
+                    window.history.replaceState(null, '', window.location.pathname + (search ? '?' + search : ''));
+                }
                 if (cfg.requireQuery && !q) {
                     body.innerHTML = '';
                     pager.innerHTML = '';
                     body.appendChild(emptyNote('Enter a value to search.'));
                     return;
                 }
-                const url =
-                    `${apiBase}/api/forms/${formId}/list?page=${page}` + (q ? `&q=${encodeURIComponent(q)}` : '');
+                const url = `${api}/list?page=${page}` + (q ? `&q=${encodeURIComponent(q)}` : '');
                 fetch(url)
                     .then((r) => r.json())
                     .then((data) => {
@@ -797,6 +809,14 @@
                         else td.innerText = displayValue(raw);
                         tr.appendChild(td);
                     });
+                    if (portal?.open && row.id) {
+                        const first = tr.firstChild;
+                        const link = document.createElement('a');
+                        link.href = recordHref(row.id);
+                        if (first.textContent.trim()) link.append(...first.childNodes);
+                        else link.textContent = 'Open';
+                        first.appendChild(link);
+                    }
                     if (actions.length) {
                         const td = document.createElement('td');
                         actions.forEach((a) => {
@@ -844,7 +864,7 @@
 
                 const status = document.createElement('span');
                 status.className = 'baseport-pager-status';
-                status.innerText = `Page ${data.page} of ${data.totalPages} · ${data.total} records`;
+                status.innerText = `Page ${data.page} of ${data.totalPages} · ${data.total} record${data.total === 1 ? '' : 's'}`;
 
                 pager.appendChild(status);
                 pager.appendChild(prev);
@@ -856,7 +876,7 @@
             wrap.appendChild(pager);
             parent.appendChild(wrap);
 
-            const qs = (new URLSearchParams(window.location.search).get('q') || '').trim();
+            const qs = (query.get('q') || '').trim();
             if (preview) search.disabled = true;
             else if (qs) search.value = qs;
             load();
@@ -1264,16 +1284,19 @@
                     }
                     if (typeof body === 'string') headers['Content-Type'] = 'application/json';
 
+                    if (portal) headers['X-App-Revision'] = portal.revision;
+                    const canOpen = portal ? portal.open : formConfig.actions?.includes('view');
                     const route = editing
                         ? 'form/' + encodeURIComponent(editing.recordId)
                         : linked
                           ? 'submissions'
                           : 'form';
                     const quote = async (json, changed) => {
-                        const reply = await fetch(
-                            `${apiBase}/api/forms/${formId}/${editing ? route + '/quote' : 'quote'}`,
-                            { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: json }
-                        );
+                        const reply = await fetch(`${api}/${editing ? route + '/quote' : 'quote'}`, {
+                            method: 'POST',
+                            headers: { ...headers, 'Content-Type': 'application/json' },
+                            body: json
+                        });
                         const result = await reply.json();
                         accepted = reply.ok ? { json, quote: result.quote } : undefined;
                         if (reply.ok) showQuote(result, changed);
@@ -1288,7 +1311,7 @@
                         if (accepted?.json !== order || !panel) return await quote(order);
                         headers['X-Order-Quote'] = accepted.quote;
                     }
-                    const response = await fetch(`${apiBase}/api/forms/${formId}/${route}`, {
+                    const response = await fetch(`${api}/${route}`, {
                         method: editing ? 'PATCH' : 'POST',
                         headers,
                         body
@@ -1300,7 +1323,7 @@
                         key = undefined;
                         if (editing) {
                             container.replaceChildren();
-                            mountBaseportForm(container, formId, apiBase, editing.recordId);
+                            mountBaseportForm(container, formId, apiBase, editing.recordId, null, portal);
                             toast('Changes saved.', 'success');
                             return;
                         }
@@ -1319,7 +1342,7 @@
                             const reference = document.createElement('p');
                             reference.textContent = 'Reference ' + res.order.reference;
                             receipt.children[0].after(reference);
-                            if (formConfig.actions?.includes('view')) recordLink(receipt, res.recordId);
+                            if (canOpen) recordLink(receipt, res.recordId);
                             receipt.dataset.receipt = '';
                             formEl.before(receipt);
                             const again = document.createElement('button');
@@ -1338,7 +1361,7 @@
                             formEl.reset();
                             return;
                         }
-                        if (res.recordId && formConfig.actions?.includes('view')) recordLink(formEl, res.recordId);
+                        if (res.recordId && canOpen) recordLink(formEl, res.recordId);
                         formEl.reset();
                     } else invalidInput = refused(res);
                 } catch {
@@ -1746,9 +1769,13 @@
             if (editing && !Object.hasOwn(readOnlyData, name)) return;
             const current = readOnlyData?.[name];
             let download;
-            if (editing && field.dataType === 'file' && current?.startsWith(`/api/forms/${formId}/attachments/`)) {
+            if (
+                editing &&
+                field.dataType === 'file' &&
+                /^\/api\/forms\/[\w-]+\/attachments\/[\w-]+$/.test(current || '')
+            ) {
                 download = document.createElement('a');
-                download.href = apiBase + current;
+                download.href = api + current.slice(current.indexOf('/attachments/'));
                 download.textContent = 'Download current file';
             }
             if (
@@ -2121,7 +2148,7 @@
                     if (controller) controller.abort();
                     controller = new AbortController();
                     fetch(
-                        `${apiBase}/api/forms/${formId}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}${cell ? '&component=' + encodeURIComponent(cell.component) : ''}`,
+                        `${api}/reference/${encodeURIComponent(field.name)}?q=${encodeURIComponent(query)}${cell ? '&component=' + encodeURIComponent(cell.component) : ''}`,
                         {
                             signal: controller.signal
                         }
@@ -2496,6 +2523,14 @@
         const apiBase = urlParams.origin;
         const container = document.createElement('div');
         script.parentNode.insertBefore(container, script.nextSibling);
-        mountBaseportForm(container, formId, apiBase, script.dataset.record);
+        const { app, screen, revision, open } = script.dataset;
+        mountBaseportForm(
+            container,
+            formId,
+            apiBase,
+            script.dataset.record,
+            null,
+            app ? { app, screen, revision, open } : null
+        );
     }
 })();

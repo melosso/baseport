@@ -34,7 +34,8 @@ public partial class ApiContractTests
     private static readonly string[] ExcludedPrefixes =
     [
         "/api/_admin/",
-        "/api/forms/"
+        "/api/forms/",
+        "/api/portal/"
     ];
 
     private static string RepoSource()

@@ -1,0 +1,60 @@
+<div id="appsView" class="view">
+    <div id="appsOverview" class="grid-view">
+        <div class="toolbar">
+            <span class="spacer"></span>
+            <button class="btn" data-click="newApp">New app</button>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr id="appsHead">
+                        <th data-sort="title">Title</th>
+                        <th data-sort="status">Status</th>
+                        <th data-sort="members" class="r">Members</th>
+                        <th data-sort="updated">Last saved</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="appsRows"></tbody>
+            </table>
+        </div>
+        <p id="appsEmpty" class="muted empty-hint hidden">No apps yet. Create one to get started.</p>
+    </div>
+
+    <div class="hidden" id="appEditor">
+        <div class="toolbar">
+            <span id="appState" class="muted" role="status"></span>
+            <span class="spacer"></span>
+            <button class="btn btn-ghost" id="appMembersBtn" data-click="appMembers">
+                <i class="ph ph-users" aria-hidden="true"></i>Members
+            </button>
+            <button
+                class="btn btn-ghost"
+                id="appMoreBtn"
+                data-click="appMore"
+                data-args='["$event"]'
+                aria-haspopup="menu"
+            >
+                More<i class="ph ph-caret-down" aria-hidden="true"></i>
+            </button>
+            <button class="btn btn-outline" id="appDiscardBtn" data-click="discardApp">Discard</button>
+            <button class="btn btn-outline" id="appSaveBtn" data-click="saveApp">Save</button>
+            <button class="btn" id="appPublishBtn" data-click="publishApp">Publish</button>
+        </div>
+        <div class="toolbar">
+            <div id="appScreens" role="group" aria-label="Screens"></div>
+            <button class="btn btn-ghost" data-click="addAppScreen">
+                <i class="ph ph-plus" aria-hidden="true"></i>Add screen
+            </button>
+            <span class="spacer"></span>
+            <select id="appSize" class="input" aria-label="Preview size" data-change="resizeApp">
+                <option value="desktop">Desktop</option>
+                <option value="phone">Phone</option>
+            </select>
+        </div>
+        <div id="appWorkspace">
+            <div id="appStage"><div id="appCanvas" class="portal"></div></div>
+            <aside id="appPanel" aria-label="Properties"></aside>
+        </div>
+    </div>
+</div>

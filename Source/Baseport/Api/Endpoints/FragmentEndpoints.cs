@@ -222,6 +222,47 @@ public static class FragmentEndpoints
             return Results.Text(html.ToString(), Fragment);
         });
 
+        app.MapGet("/api/_admin/fragments/apps", async (AppDbContext db, string? sort, string? order, CancellationToken ct) =>
+        {
+            var query = db.PortalApps.AsNoTracking().Select(a => new
+            {
+                a.Id,
+                a.Title,
+                a.UpdatedAt,
+                Members = db.PortalMembers.Count(m => m.AppId == a.Id && db.UserAccounts.Any(u => u.Id == m.UserId)),
+                Live = db.PortalReleases.Where(r => r.Id == a.ActiveReleaseId).Select(r => new { r.Version, r.DocumentJson }).FirstOrDefault(),
+                a.DraftJson
+            });
+            var rows = (await query.ToListAsync(ct)).Select(a => new
+            {
+                a.Id,
+                a.Title,
+                a.UpdatedAt,
+                a.Members,
+                IsLive = a.Live != null,
+                Status = a.Live == null ? "Draft" : a.Live.DocumentJson == a.DraftJson ? $"Published v{a.Live.Version}" : "Unpublished changes"
+            });
+            rows = sort switch
+            {
+                "members" => rows.OrderBy(a => a.Members),
+                "status" => rows.OrderBy(a => a.Status, StringComparer.Ordinal),
+                "updated" => rows.OrderBy(a => a.UpdatedAt),
+                _ => rows.OrderBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
+            };
+            if (string.Equals(order, "desc", StringComparison.OrdinalIgnoreCase)) rows = rows.Reverse();
+            var zone = await ZoneAsync(db);
+            var html = new StringBuilder();
+            foreach (var app in rows)
+                html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/apps/{app.Id}")}>")
+                    .Append(Html.RawCell(Html.Object("layout", "blue", app.Title)))
+                    .Append(Html.RawCell(Status(app.Status, app.IsLive)))
+                    .Append(Html.Cell(app.Members, "r"))
+                    .Append(Html.Cell(Html.When(app.UpdatedAt, zone)))
+                    .Append(Open($"/apps/{app.Id}"))
+                    .Append("</tr>");
+            return Results.Text(html.ToString(), Fragment);
+        });
+
         app.MapGet("/api/_admin/fragments/accounts", async (AppDbContext db, HttpContext ctx, string? q, int? page, int? pageSize) =>
         {
             var accounts = await db.UserAccounts.OrderBy(u => u.Username).ToListAsync();

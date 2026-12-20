@@ -171,6 +171,8 @@ internal static class FormSubmission
             PublishedRevision = request.Revision,
             RecordId = parentId,
             ActorId = caller.Id,
+            AppReleaseId = published.Placement?.ReleaseId,
+            PlacementId = published.Placement?.Id,
             KeyHash = request.KeyHash,
             Digest = request.Digest,
             RowIdsJson = JsonSerializer.Serialize(rowIds)

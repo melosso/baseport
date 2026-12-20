@@ -46,7 +46,7 @@ internal static class FormEdits
             foreach (var name in readableNames) parent.TryAdd(name, null);
         var labels = await FormEndpoints.ReferenceLabelsAsync(db, FormContract.Read(loaded.Form.ContractJson)!, loaded.Caller,
             references.Where(r => r.Id.Length > 0 && FieldValidation.NormalizeType(r.Field.DataType) == "reference"), ct);
-        var order = loaded.Pricing == null ? null : await OrderPricing.LatestAsync(db, fpid, recordId, ct);
+        var order = loaded.Pricing == null ? null : await OrderPricing.LatestAsync(db, loaded.Form.Id, recordId, ct);
         await tx.CommitAsync(ct);
         ctx.Response.Headers.ETag = state.Tag;
         return Results.Ok(new { recordId, loaded.Form.PublishedRevision, state.CanUpdate, parent, children, labels, order });
@@ -150,7 +150,7 @@ internal static class FormEdits
     {
         if (await FormEndpoints.LoadAsync(db, fpid, ctx) is not { Methods.Update: true, Policy: not null, Pricing: { } pricing } loaded) return Results.NotFound();
         if (!ctx.Request.HasJsonContentType()) return ApiProblems.Write(ctx, ApiProblem.UnsupportedMediaType, "Request a quote without files.");
-        var (request, error) = await SubmissionRequest.ReadAsync(ctx, loaded.Caller, fpid, ct, recordId);
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, loaded, ct, recordId);
         if (request == null) return error!;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await ReadAsync(db, loaded, recordId, ct) is not { } state) return Results.NotFound();
@@ -170,7 +170,7 @@ internal static class FormEdits
         var tag = ctx.Request.Headers.IfMatch.ToString();
         if (!Microsoft.Net.Http.Headers.EntityTagHeaderValue.TryParse(tag, out var supplied) || supplied.IsWeak || supplied.Tag == "*")
             return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Send one strong record ETag in If-Match.");
-        var (request, error) = await SubmissionRequest.ReadAsync(ctx, initial.Caller, fpid, ct, recordId);
+        var (request, error) = await SubmissionRequest.ReadAsync(ctx, initial, ct, recordId);
         if (request == null) return error!;
 
         db.ChangeTracker.Clear();
@@ -180,7 +180,8 @@ internal static class FormEdits
         {
             if (await FormEndpoints.LoadAsync(db, fpid, ctx) is not { } loaded || initial.Caller != loaded.Caller)
                 return Results.NotFound();
-            if (request.Revision != loaded.Form.PublishedRevision || initial.Form.PublishedRevision != request.Revision)
+            if (request.Revision != loaded.Form.PublishedRevision || initial.Form.PublishedRevision != request.Revision ||
+                loaded.Placement?.ReleaseId != initial.Placement?.ReleaseId)
                 return FormEndpoints.RevisionConflict(ctx);
             if (!loaded.Methods.Update || loaded.Policy == null || await ReadAsync(db, loaded, recordId, ct) is not { } state)
                 return Results.NotFound();
@@ -216,7 +217,7 @@ internal static class FormEdits
                     if (FormFiles.Problem(policy, upload.Name, upload.Content) is { } invalid)
                         return ApiProblems.Write(ctx, ApiProblem.Unprocessable, invalid, [invalid], [field.Name]);
                 }
-                var old = await db.FormAttachments.SingleOrDefaultAsync(a => a.FormId == fpid && a.RecordId == recordId && a.FieldId == field.Id, ct);
+                var old = await db.FormAttachments.SingleOrDefaultAsync(a => a.FormId == loaded.Form.Id && a.RecordId == recordId && a.FieldId == field.Id, ct);
                 if (old != null)
                 {
                     if (old.OwnerId != loaded.Caller.Id) return Forbidden(ctx);
@@ -225,7 +226,7 @@ internal static class FormEdits
                 }
                 var file = new FormAttachment
                 {
-                    FormId = fpid,
+                    FormId = loaded.Form.Id,
                     FieldId = field.Id,
                     RecordId = recordId,
                     OwnerId = loaded.Caller.Id,
@@ -272,9 +273,11 @@ internal static class FormEdits
             if (after == null) return Forbidden(ctx);
             var receipt = new SubmissionReceipt
             {
-                FormId = fpid,
+                FormId = loaded.Form.Id,
                 RecordId = recordId,
                 ActorId = loaded.Caller.Id,
+                AppReleaseId = loaded.Placement?.ReleaseId,
+                PlacementId = loaded.Placement?.Id,
                 PublishedRevision = request.Revision,
                 KeyHash = request.KeyHash,
                 Digest = request.Digest,

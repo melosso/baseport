@@ -14,6 +14,9 @@ public static class SecurityHeaders
         "base-uri 'self'; " +
         "form-action 'self'";
 
+    // Published forms evaluate calculations that the server validated when the form was saved.
+    private static readonly string PortalPolicy = ConsolePolicy.Replace("script-src 'self'", "script-src 'self' 'unsafe-eval'", StringComparison.Ordinal);
+
     private const string TrustedTypes = "; require-trusted-types-for 'script'; trusted-types default dompurify";
 
     private const string UploadPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
@@ -33,6 +36,10 @@ public static class SecurityHeaders
     private static bool IsConsolePage(string path) =>
         path.StartsWith("/_/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/auth/", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPortalPage(string path) =>
+        path.Equals("/portal", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/portal/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsUpload(string path) =>
         path.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)
@@ -68,6 +75,7 @@ public static class SecurityHeaders
             {
                 headers["Content-Security-Policy"] = IsUpload(path) ? UploadPolicy
                     : IsConsolePage(path) ? ConsolePolicy + TrustedTypes
+                    : IsPortalPage(path) ? PortalPolicy
                     : ConsolePolicy;
                 headers["X-Frame-Options"] = "DENY";
             }

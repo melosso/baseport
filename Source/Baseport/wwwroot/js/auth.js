@@ -60,6 +60,7 @@ async function boot() {
     if (me.user) currentAccount = me.user;
     if (me.tables) currentTables = me.tables;
     if (me.forms) formsAll = me.forms;
+    if (me.apps) appsAll = me.apps;
     if (me.actions) actionsAll = me.actions;
     if (me.sql) savedQueries = me.sql;
     if (me.settings)

@@ -193,6 +193,13 @@ const ROUTES = [
         })
     ],
     [
+        /^\/apps(?:\/([\w-]+))?$/,
+        (m) => ({
+            section: 'apps',
+            id: m[1]
+        })
+    ],
+    [
         /^\/actions(?:\/([\w-]+))?$/,
         (m) => ({
             section: 'actions',
@@ -234,6 +241,7 @@ function parseRoute() {
 
 function hasUnsavedChanges() {
     if (tableDirty || fieldsDirty) return true;
+    if (typeof appChanged === 'function' && appChanged()) return true;
     return typeof hasUnsavedFormChanges === 'function' && hasUnsavedFormChanges();
 }
 
@@ -292,6 +300,13 @@ const SECTION_ROUTES = {
         }
         await editForm(id);
     },
+    apps: async (id) => {
+        document.getElementById('appsOverview').classList.toggle('hidden', !!id);
+        document.getElementById('appEditor').classList.toggle('hidden', !id);
+        if (!id) return loadApps();
+        if (!appsAll.length) await loadApps();
+        await editApp(id);
+    },
     actions: async (id) => {
         if (!currentTables.length) await loadTables(); // the table picker needs the catalogue loaded
         if (!actionsAll.length) await loadActions();
@@ -335,11 +350,12 @@ async function render() {
     closeNavDrawer();
     const route = parseRoute();
     if (currentSection === 'forms') closeFormEditor();
+    closeAppEditor();
     currentSection = route.section;
 
     const isTables = route.section === 'tables';
     document.getElementById('tablesArea').classList.toggle('hidden', !isTables);
-    ['forms', 'actions', 'sql', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
+    ['forms', 'apps', 'actions', 'sql', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
         document.getElementById(v + 'View').classList.toggle('active', v === route.section)
     );
 

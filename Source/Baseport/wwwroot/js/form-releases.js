@@ -342,10 +342,14 @@ function approvalControls(session, body, actions) {
 
 async function withdrawForm() {
     const session = formSession;
+    const apps = session.editor.apps || [];
+    const affected = apps.length
+        ? ` It also closes in these apps until you choose a new version: ${apps.join(', ')}.`
+        : '';
     if (
         await ui.confirm({
             title: 'Withdraw live form?',
-            message: 'Visitors lose access immediately. The draft, history and records stay available.',
+            message: `Visitors lose access immediately. The draft, history and records stay available.${affected}`,
             confirmLabel: 'Withdraw',
             danger: true
         })

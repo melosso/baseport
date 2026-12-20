@@ -17,25 +17,10 @@ public static class FormDraftEndpoints
                 return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Choose form or list.");
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == body.TableId, ct);
             if (table is null) return Results.NotFound();
-            var now = DateTime.UtcNow;
-            var form = new FormConfig
-            {
-                Id = Ids.NewShortId(12),
-                TableId = table.Id,
-                Kind = body.Kind ?? FormKinds.Form,
-                Title = body.Title?.Trim() ?? table.Name,
-                IsPublished = false,
-                DraftAuthorId = AdminAuth.UserIdFor(ctx),
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            var document = body.Document ?? FormDocument.Generate(table, form.Kind, form.Title);
-            if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            var review = await CheckAsync(db, form, table, document with { Contract = null, NeedsReview = false }, ct);
-            document = review.Document;
-            form.Title = document.Title.Trim();
-            form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
-            db.FormConfigs.Add(form);
+            var kind = body.Kind ?? FormKinds.Form;
+            var document = body.Document ?? FormDocument.Generate(table, kind, body.Title?.Trim() ?? table.Name);
+            if (!document.IsWellFormed(kind)) return InvalidDocument(ctx);
+            var (form, review) = await AddDraftAsync(db, ctx, table, kind, document, ct);
             await db.SaveChangesAsync(ct);
             return await EditorAsync(db, ctx, form, review, 0, ct, StatusCodes.Status201Created);
         });
@@ -216,6 +201,27 @@ public static class FormDraftEndpoints
         });
     }
 
+    internal static async Task<(FormConfig Form, FormReview Review)> AddDraftAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
+        string kind, FormDocument document, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var form = new FormConfig
+        {
+            Id = Ids.NewShortId(12),
+            TableId = table.Id,
+            Kind = kind,
+            Title = document.Title.Trim(),
+            IsPublished = false,
+            DraftAuthorId = AdminAuth.UserIdFor(ctx),
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        var review = await CheckAsync(db, form, table, document with { Contract = null, NeedsReview = false }, ct);
+        form.DraftJson = JsonSerializer.Serialize(review.Document, JsonSerializerOptions.Web);
+        db.FormConfigs.Add(form);
+        return (form, review);
+    }
+
     private static async Task<(FormConfig? Form, FormReview? Review, IResult? Problem)> LoadForReviewAsync(
         AppDbContext db, HttpContext ctx, string id, CancellationToken ct)
     {
@@ -334,6 +340,7 @@ public static class FormDraftEndpoints
             ReviewHash = ActionRunner.Hash(review.Proposed.Json()),
             review.Document,
             review.Diagnostics,
+            Apps = await PortalAccess.UsedByAsync(db, form.Id, ct),
             Approval = await FormApprovals.ViewAsync(db, ctx, form, review, ct),
             Comparison = new { Changes = review.Proposed.Changes(live), Previous = live, review.Proposed }
         }, statusCode: status);
@@ -365,8 +372,13 @@ public static class FormDraftEndpoints
         form.EditRevision = Ids.NewShortId(12);
         if (publicationChanged) form.PublishedRevision = Ids.NewShortId(12);
         if (publicationChanged && form.IsPublished) await RecordReleaseAsync(db, form, ctx, ct);
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Stale(ctx); }
+        if (publicationChanged && !form.IsPublished)
+            await db.FormReleases.Where(r => r.FormId == form.Id && r.RevokedAt == null)
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.RevokedAt, form.UpdatedAt), ct);
+        if (tx != null) await tx.CommitAsync(ct);
         SetHeaders(ctx, form);
         return null;
     }

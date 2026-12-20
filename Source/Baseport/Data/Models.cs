@@ -174,6 +174,48 @@ internal sealed class FormRelease
     public required string Summary { get; init; }
     public required string DocumentJson { get; init; }
     public string? ContractJson { get; set; }
+    // Set when the form is withdrawn. Publishing again never reopens an app that uses this release.
+    public DateTime? RevokedAt { get; set; }
+}
+
+internal sealed class PortalApp
+{
+    public string Id { get; set; } = Ids.NewShortId(12);
+    public required string Title { get; set; }
+    public required string DraftJson { get; set; }
+    public string? ActiveReleaseId { get; set; }
+    public string EditRevision { get; set; } = Ids.NewShortId(12);
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+internal sealed class PortalRelease
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required int Version { get; init; }
+    public required string DocumentJson { get; init; }
+    public string? PublisherId { get; init; }
+    public DateTime PublishedAt { get; init; } = DateTime.UtcNow;
+}
+
+// One edge per placement, so a form can list the apps that use each of its releases.
+internal sealed class PortalPin
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required string ReleaseId { get; init; }
+    public required string PlacementId { get; init; }
+    public required string FormId { get; init; }
+    public required string FormReleaseId { get; init; }
+}
+
+internal sealed class PortalMember
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string AppId { get; init; }
+    public required string UserId { get; init; }
+    public required string ScreensJson { get; set; }
 }
 
 internal sealed class FormApproval
@@ -208,6 +250,8 @@ internal sealed class SubmissionReceipt
     public required string PublishedRevision { get; set; }
     public required string RecordId { get; set; }
     public string? ActorId { get; set; }
+    public string? AppReleaseId { get; set; }
+    public string? PlacementId { get; set; }
     public string? ResultTag { get; set; }
     public required string KeyHash { get; set; }
     public required string Digest { get; set; }

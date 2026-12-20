@@ -27,6 +27,7 @@ const ADMIN_SCRIPTS = [
     'forms.js',
     'js/form-pricing.js',
     'js/form-releases.js',
+    'js/apps.js',
     'js/auth.js'
 ];
 const readAll = () => ADMIN_SCRIPTS.map(read).join('\n');
@@ -40,6 +41,7 @@ const HTML_PARTS = [
     'admin/views/auth.html',
     'admin/views/logs.html',
     'admin/views/settings.html',
+    'admin/views/apps.html',
     'admin/views/actions.html',
     'admin/_footer.html'
 ];
@@ -2292,54 +2294,64 @@ test('StepValidationUsesActiveControlsAndArraySchema', () => {
     assert.deepEqual(check(['Chair', 2]), []);
 });
 
-test('LinkedSubmissionRetriesAfterLostResponse', async () => {
-    const src = read('embed.js');
-    const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
-    let resets = 0;
-    const calls = [];
-    const control = { disabled: false };
-    const formEl = {
-        querySelectorAll: (selector) => (selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control]),
-        setAttribute() {},
-        removeAttribute() {},
-        reset: () => resets++
-    };
-    const fetch = async (url, options) => {
-        calls.push({ url, ...options });
-        assert.ok(control.disabled);
-        if (calls.length === 1) throw new Error('lost response');
-        return { ok: true, json: async () => ({ success: true, receiptId: 'receipt' }) };
-    };
-    const submit = new Function(
-        'formEl',
-        'fetch',
-        'File',
-        `const navigation = null, preview = null, editing = null, formIsReadOnly = false, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[{}]},
+for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release1' }])
+    test(portal ? 'PortalSubmissionSendsAppRevision' : 'LinkedSubmissionRetriesAfterLostResponse', async () => {
+        const src = read('embed.js');
+        const handler = src.slice(src.indexOf('let pending = false;'), src.indexOf('parent.appendChild(formEl)'));
+        let resets = 0;
+        const calls = [];
+        const control = { disabled: false };
+        const formEl = {
+            querySelectorAll: (selector) =>
+                selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control],
+            setAttribute() {},
+            removeAttribute() {},
+            reset: () => resets++
+        };
+        const fetch = async (url, options) => {
+            calls.push({ url, ...options });
+            assert.ok(control.disabled);
+            if (calls.length === 1) throw new Error('lost response');
+            return { ok: true, json: async () => ({ success: true, receiptId: 'receipt' }) };
+        };
+        const submit = new Function(
+            'formEl',
+            'fetch',
+            'File',
+            'portal',
+            `const formId = 'orders', api = ${src.slice(src.indexOf('apiBase +\n'), src.indexOf(';', src.indexOf('apiBase +\n'))).replace('apiBase', "''")};
+        const navigation = null, preview = null, editing = null, formIsReadOnly = false, cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
         checkAnswers = () => true, extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
         toast = () => {}, triggerReactiveUpdate = () => {};
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
-    )(formEl, fetch, class {});
-    await Promise.all([submit(), submit()]);
-    assert.equal(calls.length, 1);
-    assert.equal(resets, 0);
-    assert.equal(control.disabled, false);
-    await submit();
-    assert.equal(resets, 1);
-    assert.deepStrictEqual(calls[0], calls[1]);
-    assert.ok(calls[0].headers['Idempotency-Key']);
-    assert.ok(calls[0].headers['X-Form-Session']);
-    assert.equal(calls[0].url, '/api/forms/orders/submissions');
-    assert.deepStrictEqual(JSON.parse(calls[0].body), {
-        publishedRevision: 'revision',
-        parent: { Reference: 'X' },
-        children: { lines: [{ Sku: 'A' }] }
+        )(formEl, fetch, class {}, portal);
+        await Promise.all([submit(), submit()]);
+        assert.equal(calls.length, 1);
+        assert.equal(resets, 0);
+        assert.equal(control.disabled, false);
+        await submit();
+        assert.equal(resets, 1);
+        assert.deepStrictEqual(calls[0], calls[1]);
+        assert.ok(calls[0].headers['Idempotency-Key']);
+        assert.ok(calls[0].headers['X-Form-Session']);
+        assert.equal(calls[0].headers['X-App-Revision'], portal?.revision);
+        assert.equal(
+            calls[0].url,
+            portal
+                ? '/api/portal/apps/app1/screens/screen1/placements/orders/submissions'
+                : '/api/forms/orders/submissions'
+        );
+        assert.deepStrictEqual(JSON.parse(calls[0].body), {
+            publishedRevision: 'revision',
+            parent: { Reference: 'X' },
+            children: { lines: [{ Sku: 'A' }] }
+        });
+        await submit();
+        assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
     });
-    await submit();
-    assert.notEqual(calls[2].headers['Idempotency-Key'], calls[1].headers['Idempotency-Key']);
-});
 
 test('PricedOrderIsReviewedBeforeSubmission', async () => {
     const src = read('embed.js');
@@ -2373,7 +2385,7 @@ test('PricedOrderIsReviewedBeforeSubmission', async () => {
         'File',
         'document',
         'values',
-        `const navigation = null, preview = null, editing = null, apiBase = '', formId = 'orders', cfg = {}, table = {childTables:[]},
+        `const navigation = null, preview = null, editing = null, portal = null, api = '/api/forms/orders', formId = 'orders', cfg = {}, table = {childTables:[]},
         formConfig = {publishedRevision:'revision', requiresQuote:true, requiresSubmission:true}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [], checkAnswers = () => true, extractFormData = () => ({...values}),
         orderSummary = () => ({ dataset: {}, append() {}, remove() {} }), toast = () => {}, triggerReactiveUpdate = () => {};
@@ -2393,6 +2405,29 @@ test('PricedOrderIsReviewedBeforeSubmission', async () => {
     await submit();
     assert.equal(routes().at(-1), 'submissions');
     assert.equal(calls.at(-1).headers['X-Order-Quote'], 'q3');
+});
+
+test('AppEditorTracksChangesAndVersions', () => {
+    const apps = new Function(
+        'window',
+        read('js/apps.js') +
+            `;return { readableOn, newerSource, appChanged, appPlacements, openAppDocument,
+                set: (s) => { appSession = s; }, doc: () => appSession.doc };`
+    )({ addEventListener() {} });
+    const block = { id: 'b1', type: 'form', form: 'f1', release: 'r1' };
+    const document = { title: 'App', screens: [{ id: 's1', title: 'Home', columns: [[block]] }] };
+    const session = { id: 'a1', sources: [{ formId: 'f1', releaseId: 'r2', version: 2 }] };
+    apps.set(session);
+    apps.openAppDocument(session, { document }, 'tag');
+
+    assert.equal(session.screen, 's1');
+    assert.equal(apps.appChanged(), false);
+    assert.equal(apps.newerSource(apps.appPlacements(apps.doc())[0]).version, 2);
+
+    apps.doc().screens[0].title = 'Start';
+    assert.equal(apps.appChanged(), true);
+    assert.equal(document.screens[0].title, 'Home', 'editing must not change the saved draft');
+    assert.deepStrictEqual(['#ffffff', '#1a1a1a', '#ffd400'].map(apps.readableOn), ['#000000', '#ffffff', '#000000']);
 });
 
 test('StatusChangesRoundTrip', () => {
@@ -3238,6 +3273,7 @@ function loadSidebar() {
     global.routePath = () => '/';
     global.currentTables = [];
     global.currentTablePublicId = null;
+    global.appSession = null;
     global.formsAll = [];
     global.formEditingId = null;
     global.actionsAll = [];

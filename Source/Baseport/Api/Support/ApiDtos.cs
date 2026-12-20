@@ -162,7 +162,7 @@ public static class ApiDtos
 
     internal static object PublicFormSchema(FormConfig form, TableDefinition table, IEnumerable<FieldDefinition> visibleFields,
         IEnumerable<object>? childTables, string currency, string timeZone, IReadOnlyDictionary<string, List<string>>? conditionInputs,
-        IReadOnlyDictionary<string, FilePolicy>? files = null)
+        IReadOnlyDictionary<string, FilePolicy>? files = null, bool placed = false)
     => new
     {
 
@@ -181,7 +181,7 @@ public static class ApiDtos
             LayoutJson = PublicLayout(form.LayoutJson),
             ConfigJson = RecordPolicy.PublicConfig(form),
             ConditionInputs = conditionInputs,
-            RequiresSubmission = RecordPolicy.NeedsSubmission(form, visibleFields),
+            RequiresSubmission = placed || RecordPolicy.NeedsSubmission(form, visibleFields),
             RequiresQuote = OrderPricing.For(form) != null
         },
         Table = new
