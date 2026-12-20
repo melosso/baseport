@@ -520,6 +520,12 @@ body:has(.sheet.open) .toasts {
     }
 }
 
+@media (hover: none) {
+    .copy-btn {
+        opacity: 1;
+    }
+}
+
 /* switch: a checkbox rendered as a track and thumb (ui.switch) */
 .switch {
     position: relative;

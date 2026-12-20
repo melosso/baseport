@@ -3161,13 +3161,15 @@ td.cell-actions > * {
     height: auto;
 }
 
-#appWorkspace {
+#appWorkspace,
+#actionWorkspace:not(.hidden) {
     flex: 1;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 320px;
     min-height: 0;
 }
-#appEditor:not(.hidden) {
+#appEditor:not(.hidden),
+#actionEditor:not(.hidden) {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -3186,22 +3188,27 @@ td.cell-actions > * {
     padding: 1.5rem;
     background: hsl(var(--muted) / 55%);
 }
-#appPanel {
+#appPanel,
+#actionPanel {
     overflow: auto;
     padding: 1.25rem;
     border-left: 1px solid hsl(var(--border));
     overflow-wrap: anywhere;
 }
-#appPanel h2 {
+#appPanel h2,
+#actionPanel h2 {
     margin: 0 0 0.75rem;
     font-size: 0.8125rem;
     font-weight: 600;
 }
 #appPanel .field,
-#appPanel .row {
+#appPanel .row,
+#actionPanel .field,
+#actionPanel .row {
     margin-bottom: 1rem;
 }
-#appPanel .row {
+#appPanel .row,
+#actionPanel .row {
     flex-wrap: wrap;
 }
 #appCanvas {
@@ -3249,7 +3256,8 @@ td.cell-actions > * {
     color: #5b6270;
 }
 @media (max-width: 1023px) {
-    #appWorkspace {
+    #appWorkspace,
+    #actionWorkspace:not(.hidden) {
         display: block;
         overflow: auto;
     }
@@ -3259,11 +3267,161 @@ td.cell-actions > * {
     #appSize {
         display: none;
     }
-    #appPanel {
+    #appPanel,
+    #actionPanel {
         border-left: 0;
         border-top: 1px solid hsl(var(--border));
     }
-    #appEditor :is(.btn, .seg-btn, .input) {
+    :is(#appEditor, #actionEditor) :is(.btn, .seg-btn, .input) {
         min-height: 2.75rem;
+    }
+}
+
+#actionSteps {
+    overflow: auto;
+    padding: 1.5rem;
+    background: hsl(var(--muted) / 55%);
+}
+#actionSteps,
+.flow-path {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+}
+#actionSteps > * {
+    width: min(100%, 44rem);
+    margin-inline: auto;
+}
+#actionSteps .btn {
+    width: fit-content;
+    flex-shrink: 0;
+}
+#actionRunsPanel:not(.hidden) {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+}
+.flow-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    width: 100%;
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius);
+    background: hsl(var(--background));
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.flow-card:hover {
+    border-color: hsl(var(--muted-foreground) / 50%);
+}
+.flow-card[aria-pressed='true'],
+.flow-card:focus-visible {
+    border-color: var(--brand);
+    outline: 1px solid var(--brand);
+}
+.flow-card .ph {
+    flex-shrink: 0;
+    margin-top: 0.125rem;
+    color: hsl(var(--muted-foreground));
+}
+.flow-card-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.flow-card strong {
+    font-weight: 500;
+}
+.flow-paths {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0.5rem 0 0.25rem 1.125rem;
+    padding-left: 1.125rem;
+    border-left: 1px solid hsl(var(--border));
+}
+.flow-path-label {
+    margin: 0;
+    color: hsl(var(--muted-foreground));
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}
+.flow-pair {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+.flow-pair > :is(.input, .field) {
+    flex: 1;
+    min-width: 0;
+}
+.flow-entry,
+.flow-value,
+#actionPanel .field:has(> .flow-pair),
+#actionPanel .field:has(> select + select) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+.flow-entry {
+    margin: 0.375rem 0 0.875rem;
+}
+.flow-group {
+    margin: 0 0 1rem;
+    padding: 0 0 1rem;
+    border: 0;
+    border-bottom: 1px solid hsl(var(--border));
+}
+.flow-group legend {
+    padding: 0 0 0.5rem;
+    font-weight: 500;
+}
+#actionPanel .muted {
+    margin: 0 0 1rem;
+}
+.flow-trace {
+    border-bottom: 1px solid hsl(var(--border));
+}
+.flow-trace summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0;
+    cursor: pointer;
+}
+.flow-trace pre {
+    max-height: 16rem;
+    margin: 0.25rem 0 0.75rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.75rem;
+}
+#actionPanel .field > .btn-ghost {
+    align-self: flex-start;
+}
+.table td.run-detail {
+    min-width: 16rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#actionPanel pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+#actionPanel .copy-wrap {
+    padding-right: 2.25rem;
+}
+@media (max-width: 48rem) {
+    :is(#appState, #actionState) {
+        flex-basis: 100%;
     }
 }

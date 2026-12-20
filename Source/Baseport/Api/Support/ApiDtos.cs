@@ -121,7 +121,7 @@ public static class ApiDtos
         Step = Math.Min(r.NextStep + 1, steps),
         Steps = steps,
         pinned?.Version,
-        NextStep = pinned?.Flow.StepAt(r.NextStep) is { } next ? (next.Name is { Length: > 0 } ? next.Name : next.Id) : null,
+        NextStep = pinned?.Flow.StepAt(r.NextStep) is { } next ? new { next.Name, next.Type } : null,
         r.FormId,
         r.PublishedRevision,
         r.ReceiptId,

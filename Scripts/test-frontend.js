@@ -22,6 +22,7 @@ const ADMIN_SCRIPTS = [
     'js/schema.js',
     'js/sql.js',
     'js/accounts.js',
+    'js/flow.js',
     'js/actions.js',
     'js/settings.js',
     'forms.js',
@@ -3280,7 +3281,7 @@ function loadSidebar() {
     global.formsAll = [];
     global.formEditingId = null;
     global.actionsAll = [];
-    global.actionEditingId = null;
+    global.actionSession = null;
     global.savedQueries = [];
     global.currentQueryId = null;
     global.settingsCurrentPage = 'host';
@@ -3655,48 +3656,6 @@ test('NewRecordDropdownIsDefined', () => {
 });
 
 /* httpRequest action step */
-test('ActionEditorOffersHttp', () => {
-    const html = read('admin/views/actions.html');
-    assert.ok(
-        /data-click='addActionStep' data-args='\["httpRequest"\]'/.test(html),
-        'no button adds an httpRequest step'
-    );
-});
-
-test('AddActionStepCreatesHttpStep', () => {
-    const js = read('js/actions.js');
-    const addStep = js.slice(js.indexOf('function addActionStep('), js.indexOf('const STEP_LABELS'));
-    assert.ok(
-        /type:\s*'httpRequest'.*url:\s*''.*method:\s*'POST'.*headers:\s*\{\}.*bodyTemplate:\s*\{\}/.test(addStep),
-        'httpRequest is not created with url/method/headers/bodyTemplate'
-    );
-});
-
-test('HttpStepEditorUsesKeyValueLists', () => {
-    const js = read('js/actions.js');
-    assert.ok(js.includes('function actionHttpRequestEditor('), 'actionHttpRequestEditor is missing');
-    assert.ok(js.includes('function actionKeyValueList('), 'actionKeyValueList is missing');
-    assert.ok(
-        /actionKeyValueList\('Headers', step\.headers/.test(js),
-        'headers is not rendered through the key/value list'
-    );
-    assert.ok(
-        /actionKeyValueList\('Body', step\.bodyTemplate/.test(js),
-        'bodyTemplate is not rendered through the key/value list'
-    );
-});
-
-test('KeyRenameKeepsRow', () => {
-    const js = read('js/actions.js');
-    const list = js.slice(js.indexOf('function actionKeyValueList('), js.indexOf('async function saveAction('));
-    const onchange = list.slice(list.indexOf('keyInp.onchange'), list.indexOf('row.appendChild(keyInp)'));
-    assert.ok(!onchange.includes('renderRows()'), 'renaming a key still rebuilds every row in the list');
-    assert.ok(
-        /let currentKey = initialKey/.test(list),
-        'each row no longer tracks its own current key across a rename'
-    );
-});
-
 // runs embed.js functions by name
 function embedFunctions(...names) {
     const src = read('embed.js');
@@ -3714,6 +3673,54 @@ function embedFunctions(...names) {
         `const displayValue = (v) => String(v); ${bodies.join('\n')} return { ${names.join(', ')} };`
     )();
 }
+
+function flowModule() {
+    install([]);
+    return new Function(
+        `${read('js/flow.js')}; return { flowScope, flowLists, flowCondition, quoteText, readText, flowRef };`
+    )();
+}
+
+test('FlowOffersOnlyEarlierResults', () => {
+    const flow = flowModule();
+    global.currentTables = [
+        { id: 't1', name: 'Orders', fields: [{ name: 'Total' }, { name: 'Pin', dataType: 'password' }] }
+    ];
+    const doc = {
+        trigger: { type: 'onCreate' },
+        steps: [
+            { id: 'a', type: 'query', table: 't1' },
+            {
+                id: 'b',
+                type: 'branch',
+                branches: [{ id: 'p', when: '', steps: [{ id: 'inner', type: 'create' }] }],
+                otherwise: [{ id: 'other', type: 'wait' }]
+            },
+            { id: 'each', type: 'forEach', source: 'a', steps: [{ id: 'body', type: 'wait' }] },
+            { id: 'late', type: 'compute' }
+        ]
+    };
+    const refs = (id) => flow.flowScope(doc, currentTables[0], id).map(([ref]) => ref);
+
+    assert.deepEqual(refs('a'), ['data.Total', 'event.recordId']);
+    assert.ok(!refs('other').includes('steps.inner.id'), 'a result of another path is offered');
+    assert.ok(refs('body').includes('item.Total'));
+    assert.ok(refs('late').includes('steps.each.count') && !refs('late').includes('item.Total'));
+    assert.deepEqual(
+        flow.flowLists(doc, 'each').map((s) => s.id),
+        ['a']
+    );
+});
+
+test('FlowValuesRoundTrip', () => {
+    const flow = flowModule();
+    for (const text of ['', "it's", 'a\\b', 'x" y', '007']) assert.equal(flow.readText(flow.quoteText(text)), text);
+    assert.equal(flow.readText("'a' + 'b'"), null);
+    assert.equal(flow.flowRef(['data', 'Unit price']), 'data["Unit price"]');
+    assert.deepEqual(flow.flowCondition('data["Unit price"] >= 5000'), ['data["Unit price"]', '>=', '5000']);
+    assert.deepEqual(flow.flowCondition("item.sku !== ''"), ['item.sku', '!==', "''"]);
+    assert.equal(flow.flowCondition('data.A > 1 && data.B > 2'), null);
+});
 
 test('MultiselectCannotInject', () => {
     const { renderCell } = embedFunctions('renderCell', 'escapeDeep', 'escapeHtml');

@@ -29,7 +29,7 @@ The owner field is a text field on the table. The server stores the account ID i
 | ------------ | ------------------------------------------------------------------------------------------- |
 | Heading      | Text                                                                                        |
 | Text         | Up to 4,000 characters, line breaks are kept                                                |
-| Button       | Label and the screen it opens                                                               |
+| Button       | Label, and the screen it opens or the action it runs                                        |
 | Form or list | A published form that requires sign-in, the operations allowed here, and the screen to open |
 
 A screen has one or two columns. Two columns stack on narrow screens, left column first. A screen that is not in the menu remains reachable from a list, a button or a saved form.
@@ -82,6 +82,14 @@ Each form or list keeps the version that the app was published with. A newer for
 | Delete the app       | Removes the app, its history and its members. Forms and records remain                       |
 
 Changing or deleting a table field is refused while a live app uses a form version that depends on it.
+
+## Run an action from a row
+
+1. Publish an action that starts from a button and uses the table of the list.
+2. Add a button to the screen that contains the list.
+3. Under **When pressed**, choose the list. Then choose the action.
+
+Every row of the list gets the button. Somebody can press it only for rows that their list shows. The action runs in the background, usually within 30 seconds.
 
 ## Access
 

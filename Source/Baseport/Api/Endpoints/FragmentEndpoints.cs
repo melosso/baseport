@@ -130,6 +130,9 @@ public static class FragmentEndpoints
                     ActionTriggers.OnCreate => "On create",
                     ActionTriggers.OnUpdate => "On update",
                     ActionTriggers.OnDelete => "On delete",
+                    ActionTriggers.Schedule => "Schedule",
+                    ActionTriggers.Webhook => "Webhook",
+                    ActionTriggers.Button => "App button",
                     _ => action.TriggerKind
                 };
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", path)}>")

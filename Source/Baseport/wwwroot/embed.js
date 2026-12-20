@@ -368,6 +368,7 @@
 
         // A separate form. It saves its own record and never the answers behind the dialog.
         async function launchForm(launch, record) {
+            if (launch.action) return runAction(launch, record);
             const target = { ...portal, launch: null, button: null, synced: false };
             if (record) {
                 target.select = { source: formId, record };
@@ -380,6 +381,38 @@
             await mountBaseportForm(body, launch.id, apiBase, '', null, target);
             dialog.showModal();
             body.querySelector('input:not([type=hidden]), select, textarea, button')?.focus();
+        }
+
+        // A repeated press with the same key starts the action once.
+        async function runAction(launch, record) {
+            const pressed = (portal.pressed ||= new Map());
+            const id = `${launch.id}/${record}`;
+            if (!pressed.has(id)) pressed.set(id, crypto.randomUUID());
+            try {
+                const response = await fetch(
+                    `${apiBase}/api/portal/apps/${portal.app}/screens/${portal.screen}/actions/${launch.id}`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-App-Revision': portal.revision,
+                            'Idempotency-Key': pressed.get(id)
+                        },
+                        body: JSON.stringify({ record })
+                    }
+                );
+                pressed.delete(id);
+                if (response.ok) return toast('Started. The result appears within a minute.', 'success');
+                const problem = await response.json().catch(() => null);
+                toast(
+                    response.status === 404
+                        ? 'This action is not available for this row.'
+                        : problem?.detail || 'Could not start the action.',
+                    'error'
+                );
+            } catch {
+                toast('Could not reach the server. Try again.', 'error');
+            }
         }
 
         // The server checks the row again on submit. Its proof is short-lived, so each submission asks for a new one.

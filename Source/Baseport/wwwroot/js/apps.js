@@ -98,6 +98,7 @@ function openAppDocument(session, editor, tag) {
 async function editApp(id) {
     const session = (appSession = { id, schemas: new Map() });
     if (!formsAll.length) await loadForms();
+    await loadActions();
     if (session !== appSession) return;
     const [res, sources] = await Promise.all([
         fetch(`/api/_admin/apps/${encodeURIComponent(id)}`),
@@ -570,7 +571,7 @@ function appBlockPreview(block) {
     content.inert = true;
     if (block.type === 'heading') content.append(ui.el('h2', '', { textContent: block.text || 'Heading' }));
     else if (block.type === 'text') content.append(ui.el('p', 'portal-text', { textContent: block.text || 'Text' }));
-    else if (block.type === 'button' || block.openFrom === 'button')
+    else if ((block.type === 'button' && !block.openFrom) || block.openFrom === 'button')
         content.append(ui.el('span', 'portal-button', { textContent: block.text || 'Button' }));
     else if (block.openFrom) {
         const list = appSource(appLists().find((b) => b.id === block.openFrom) || {});
@@ -754,7 +755,7 @@ function appBlockPanel(block) {
                 block.type === 'text' ? { type: 'textarea', rows: 6 } : {}
             )
         );
-    if (block.type === 'button') parts.push(appTarget(block, 'Opens screen'));
+    if (block.type === 'button') parts.push(...appButtonPanel(block));
     parts.push(
         appActions(appBlockActions()),
         ui.button('Back to screen', () => selectApp({ block: null }), { variant: 'btn-ghost', size: 'btn-sm' })
@@ -835,6 +836,42 @@ function appLists() {
     return appScreen()
         .columns.flat()
         .filter((b) => b.type === 'form' && b.operations?.includes('list'));
+}
+
+// A button opens a screen, or starts a published action for a row of a list.
+function appButtonPanel(block) {
+    const lists = appLists().map((b) => ({ id: b.id, source: appSource(b) }));
+    const tableOf = (id) => lists.find((l) => l.id === id)?.source?.tableId;
+    const actions = actionsAll.filter((a) => a.triggerKind === 'button' && a.isEnabled);
+    const usable = lists.filter((l) => l.source && actions.some((a) => a.tableId === l.source.tableId));
+    const kind = ui.field('When pressed', {
+        type: 'select',
+        value: block.openFrom || '',
+        options: [
+            ['', 'Open a screen'],
+            ...usable.map((l) => [l.id, `Run an action for a row of ${l.source.title}`]),
+            ...(block.openFrom && !usable.some((l) => l.id === block.openFrom)
+                ? [[block.openFrom, 'Run an action that is not available']]
+                : [])
+        ],
+        help: usable.length
+            ? ''
+            : 'To run an action, publish one that starts from a button and add its list to this screen.'
+    });
+    kind.ctrl.onchange = () => {
+        block.openFrom = kind.ctrl.value || null;
+        block.target = null;
+        block.action = actions.find((a) => a.tableId === tableOf(block.openFrom))?.id || null;
+        renderApp();
+    };
+    if (!block.openFrom) return [kind, appTarget(block, 'Opens screen')];
+    return [
+        kind,
+        appField('Action', block, 'action', {
+            type: 'select',
+            options: actions.filter((a) => a.tableId === tableOf(block.openFrom)).map((a) => [a.id, a.name])
+        })
+    ];
 }
 
 // A dialog saves its own record. From a list, the server fills one reference field with the selected row.

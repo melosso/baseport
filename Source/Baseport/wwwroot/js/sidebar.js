@@ -21,7 +21,7 @@ const OBJECT_ICONS = {
 const SECTION_HINTS = {
     forms: 'Embed your data through forms, anywhere.',
     apps: 'Combine forms and lists into an app for signed-in people.',
-    actions: 'Run steps automatically when a record is created, updated or deleted.',
+    actions: 'Run steps after a change, on a schedule or on request.',
     sql: 'Run your read-only queries.',
     schema: 'Shows your tables, fields and their relations.',
     auth: 'User accounts and authentication settings.',
@@ -186,10 +186,10 @@ const SIDEBARS = {
                     label: a.name || 'Untitled action',
                     icon: SECTION_ICONS.actions,
                     createdAt: a.createdAt,
-                    active: a.id === actionEditingId,
+                    active: a.id === actionSession?.id,
                     onSelect: () => navigate(`/actions/${a.id}`)
                 })),
-                !actionEditingId,
+                !actionSession,
                 '/actions'
             )
     },

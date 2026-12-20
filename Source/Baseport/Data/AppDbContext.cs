@@ -52,6 +52,13 @@ public sealed class AppDbContext : DbContext
     public Task<AppSettings?> SettingsAsync() =>
         AppSettings.OrderBy(s => s.Id).FirstOrDefaultAsync();
 
+    // SQLite stores no zone. Without one, JSON readers take a UTC time for their own.
+    private sealed class UtcConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime, DateTime>(
+        v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
 

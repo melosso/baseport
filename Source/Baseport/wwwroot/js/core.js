@@ -242,6 +242,7 @@ function parseRoute() {
 function hasUnsavedChanges() {
     if (tableDirty || fieldsDirty) return true;
     if (typeof appChanged === 'function' && appChanged()) return true;
+    if (typeof actionChanged === 'function' && actionChanged()) return true;
     return typeof hasUnsavedFormChanges === 'function' && hasUnsavedFormChanges();
 }
 
@@ -318,10 +319,6 @@ const SECTION_ROUTES = {
             closeActionEditor();
             return;
         }
-        if (id === 'new') {
-            newAction();
-            return;
-        }
         await editAction(id);
     },
     sql: async (id) => {
@@ -351,6 +348,7 @@ async function render() {
     const route = parseRoute();
     if (currentSection === 'forms') closeFormEditor();
     closeAppEditor();
+    closeActionEditor();
     currentSection = route.section;
 
     const isTables = route.section === 'tables';

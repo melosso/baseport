@@ -118,16 +118,16 @@ public static class PortalEndpoints
                 var target = view.Targets.GetValueOrDefault(block.Id);
                 if (block.Type == PortalBlock.Heading) body.Append($"<h2>{Html.Text(block.Text)}</h2>");
                 else if (block.Type == PortalBlock.Paragraph) body.Append($"<p class=\"portal-text\">{Html.Text(block.Text)}</p>");
-                else if (block.Type == PortalBlock.Button)
+                else if (block.Type == PortalBlock.Button && block.OpenFrom == null)
                 {
                     if (target != null) body.Append($"<p><a class=\"portal-button\" href=\"{root}/{target}\">{Html.Text(block.Text)}</a></p>");
                 }
-                else if (block.OpenFrom is null or PortalBlock.FromButton)
+                else if (block.Type == PortalBlock.Placement && block.OpenFrom is null or PortalBlock.FromButton)
                 {
                     // A screen without a selected record shows the form as a new entry when that is allowed.
                     var open = record != null && block.Allows(FormActions.View) ? record : "";
                     var link = target ?? (block.Allows(FormActions.View) ? view.Screen.Id : null);
-                    var launches = view.Screen.Blocks.Where(b => b.OpenFrom == block.Id).Select(b => new { b.Id, Label = b.Text });
+                    var launches = view.Screen.Blocks.Where(b => b.OpenFrom == block.Id).Select(b => new { b.Id, Label = b.Text, Action = b.Action != null });
                     var dialog = block.OpenFrom == null ? $"data-launch=\"{Html.Text(JsonSerializer.Serialize(launches, JsonSerializerOptions.Web))}\"" : $"data-button=\"{Html.Text(block.Text)}\"";
                     // One list keeps its search and page in the address.
                     var synced = view.Screen.Blocks.FirstOrDefault(b => b.Allows(PortalBlock.ListRecords))?.Id == block.Id ? " data-synced" : "";
