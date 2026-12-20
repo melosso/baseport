@@ -46,7 +46,8 @@ public static class ActionTriggerGuard
 
 public static class ActionEngine
 {
-    internal static void Enqueue(AppDbContext db, string tableId, string recordId, string trigger, string actionId, string version, string? actorId = null)
+    internal static void Enqueue(AppDbContext db, string tableId, string recordId, string trigger, string actionId, string version, string? actorId = null,
+        FlowState? state = null, string? key = null, string? digest = null)
     {
         db.PendingActionRuns.Add(new PendingActionRun
         {
@@ -58,6 +59,9 @@ public static class ActionEngine
             TriggerKind = trigger,
             Status = ActionRunStatus.Pending,
             StepsHash = version,
+            StateJson = state?.Json() ?? "",
+            TriggerKey = key,
+            TriggerDigest = digest,
             NextAttemptAt = DateTime.UtcNow,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -70,8 +74,60 @@ public static class ActionEngine
             (run.ReceiptId, run.FormId, run.PublishedRevision) = (receipt.Id, receipt.FormId, receipt.PublishedRevision);
     }
 
+    // A run keeps the version it was queued with, also after a newer one is published.
+    internal static async Task<ActionFlow?> PinnedAsync(AppDbContext db, PendingActionRun run, CancellationToken ct) =>
+        run.StepsHash == null ? null : ActionFlow.Read(await db.ActionVersions.AsNoTracking().Where(v => v.ActionId == run.ActionDefId && v.Hash == run.StepsHash)
+            .Select(v => v.DefinitionJson).FirstOrDefaultAsync(ct));
+
+    // After downtime only the latest missed occurrence runs.
+    internal static async Task QueueSchedulesAsync(AppDbContext db, DateTime now, CancellationToken ct)
+    {
+        var due = await db.Actions.Where(a => a.IsEnabled && a.TriggerKind == ActionTriggers.Schedule && a.NextRunAt != null && a.NextRunAt <= now).ToListAsync(ct);
+        foreach (var def in due)
+        {
+            if (ActionFlow.Read(def.StepsJson)?.Trigger is not { } trigger) { def.NextRunAt = null; continue; }
+            var occurrence = DateTime.SpecifyKind(def.NextRunAt!.Value, DateTimeKind.Utc);
+            var next = trigger.NextAfter(occurrence);
+            while (next <= now) (occurrence, next) = (next.Value, trigger.NextAfter(next.Value));
+            def.NextRunAt = next;
+            var key = $"schedule:{occurrence:O}";
+            if (await db.PendingActionRuns.AnyAsync(r => r.ActionDefId == def.Id && r.TriggerKey == key, ct)) continue;
+            var local = TimeZoneInfo.ConvertTimeFromUtc(occurrence, TimeZoneInfo.FindSystemTimeZoneById(trigger.Zone!));
+            Enqueue(db, def.TableId, "", def.TriggerKind, def.Id, ActionRunner.Hash(def.StepsJson), key: key,
+                state: new() { Event = new() { ["occurrence"] = local.ToString("s"), ["date"] = local.ToString("yyyy-MM-dd") } });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    // Published automations that a schema change would break. The caller saved the change in its transaction.
+    internal static async Task<string?> ConflictAsync(AppDbContext db, string tableId, CancellationToken ct)
+    {
+        var actions = await db.Actions.AsNoTracking().Where(a => a.IsEnabled && a.StepsJson.StartsWith("{") &&
+            (a.TableId == tableId || a.StepsJson.Contains(tableId))).ToListAsync(ct);
+        foreach (var action in actions)
+            if ((await CheckAsync(db, action, ActionFlow.Read(action.StepsJson), ct)).Count > 0)
+                return $"Automation '{action.Name}' depends on this configuration. Turn it off or change it first.";
+        return null;
+    }
+
+    internal static async Task<IReadOnlyList<FlowIssue>> CheckAsync(AppDbContext db, ActionDef action, ActionFlow? flow, CancellationToken ct)
+    {
+        if (flow == null) return [new(FlowTrigger.Id, "This definition cannot be read.")];
+        var ids = flow.All().Select(s => s.Table).OfType<string>().Append(action.TableId).Distinct().ToArray();
+        var tables = await db.Tables.AsNoTracking().Include(t => t.Fields).Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        if (!tables.TryGetValue(action.TableId, out var table)) return [new(FlowTrigger.Id, "The table no longer exists.")];
+        var used = flow.All().Select(s => s.Connection).OfType<string>().Distinct().ToArray();
+        var connections = await db.Connections.AsNoTracking().Where(c => used.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var issues = flow.Check(table, tables, connections);
+        return flow.Trigger.Type == ActionTriggers.Webhook && action.SecretHash == null
+            ? [.. issues, new(FlowTrigger.Id, KeyMissing)] : issues;
+    }
+
+    internal const string KeyMissing = "Create the webhook key.";
+
     internal static int StepCount(string stepsJson)
     {
+        if (ActionFlow.Read(stepsJson) is { } flow) return flow.Compile().Count;
         using var steps = JsonDocument.Parse(string.IsNullOrWhiteSpace(stepsJson) ? "[]" : stepsJson);
         return steps.RootElement.GetArrayLength();
     }
@@ -88,9 +144,17 @@ public static class ActionEngine
         else
         {
             var def = await db.Actions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == run.ActionDefId, ct);
-            var steps = def == null ? 0 : StepCount(def.StepsJson);
+            var flow = await PinnedAsync(db, run, ct);
+            var steps = flow?.Compile().Count ?? (def == null ? 0 : StepCount(def.StepsJson));
             if (decision == Delivered)
             {
+                if (flow?.StepAt(run.NextStep) is { } step)
+                {
+                    if (step.Fields is { Count: > 0 }) return "Later steps need the response of this request. Retry or close the run.";
+                    var state = FlowState.Read(run.StateJson);
+                    state.Out[step.Id] = new System.Text.Json.Nodes.JsonObject { ["status"] = 0 };
+                    run.StateJson = state.Json();
+                }
                 run.NextStep++;
                 run.RequestHash = null;
             }
@@ -98,8 +162,8 @@ public static class ActionEngine
             else
             {
                 if (def is not { IsEnabled: true }) return "The action is off or deleted. Turn it on or close the run.";
-                if (run.StepsHash is { } hash && hash != ActionRunner.Hash(def.StepsJson)) return "The action changed after this run was queued. Close the run.";
-                if (!await db.Records.AnyAsync(r => r.Id == run.RecordId && r.TableId == run.TableId, ct)) return "The record no longer exists. Close the run.";
+                if (flow == null && run.StepsHash is { } hash && hash != ActionRunner.Hash(def.StepsJson)) return "The action changed after this run was queued. Close the run.";
+                if (flow == null && !await db.Records.AnyAsync(r => r.Id == run.RecordId && r.TableId == run.TableId, ct)) return "The record no longer exists. Close the run.";
                 run.Status = ActionRunStatus.Pending;
             }
             run.Attempts = 0;
@@ -129,10 +193,15 @@ public static class ActionEngine
 
             foreach (var def in ActionDefCache.For(e.TableId, trigger))
             {
-                Enqueue(db, e.TableId, e.RecordId, trigger, def.Id, ActionRunner.Hash(def.StepsJson));
+                Enqueue(db, e.TableId, e.RecordId, trigger, def.Id, ActionRunner.Hash(def.StepsJson), state: Removed(e, def));
                 added = true;
             }
         }
         if (added) await db.SaveChangesAsync(ct);
     }
+
+    // The record is gone when the run starts, so its last values travel with the run.
+    private static FlowState? Removed(RecordEvent e, ActionDef def) =>
+        e.Removed == null || !ActionFlow.IsFlow(def.StepsJson) ? null
+            : new() { Data = System.Text.Json.Nodes.JsonNode.Parse(e.Removed) as System.Text.Json.Nodes.JsonObject ?? [] };
 }

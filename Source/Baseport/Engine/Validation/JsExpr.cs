@@ -213,6 +213,33 @@ public static class JsExpr
         }
     }
 
+    // Results of automation steps: steps.lookup.count, item.sku, event.id or item["Unit price"].
+    private static string? Path(Node n) => n switch
+    {
+        MemberN { Base: IdN { Name: "steps" or "item" or "event" } root } m => $"{root.Name}.{m.Prop}",
+        MemberN m when Path(m.Base) is { } path => $"{path}.{m.Prop}",
+        IndexN { Base: IdN { Name: "steps" or "item" or "event" } root, Idx: StrN name } => $"{root.Name}.{name.V}",
+        IndexN { Idx: StrN name } ix when Path(ix.Base) is { } path => $"{path}.{name.V}",
+        _ => null
+    };
+
+    // The single value an expression names, or null when it calculates one.
+    internal static string? Reference(string expression)
+    {
+        try
+        {
+            return ParseTree(expression) switch
+            {
+                IdN { Name: not "data" } id => id.Name,
+                MemberN { Base: IdN { Name: "data" } } m => m.Prop,
+                IndexN { Base: IdN { Name: "data" }, Idx: StrN name } => name.V,
+                { } node => Path(node),
+                null => null
+            };
+        }
+        catch (FormatException) { return null; }
+    }
+
     private static Node? ParseTree(string src)
     {
         src = (src ?? "").Trim();
@@ -256,6 +283,10 @@ public static class JsExpr
                 }
                 if (parent is CallN c && ReferenceEquals(c.Callee, n) && Builtins.Contains(id.Name)) return;
                 r.Errors.Add($"Unknown identifier '{id.Name}'.");
+                return;
+            case MemberN or IndexN when Path(n) is { } path && !(parent is CallN called && ReferenceEquals(called.Callee, n)):
+                if (!fieldNames.Contains(path)) r.Errors.Add($"'{path}' is not available here.");
+                else if (!r.ReferencedFields.Contains(path)) r.ReferencedFields.Add(path);
                 return;
             case MemberN m:
                 if (r.Condition && m.Base is not IdN { Name: "data" } &&
@@ -321,6 +352,8 @@ public static class JsExpr
             case IdN id:
                 if (id.Name == "data") throw new FormatException("'data' must be accessed as data.Field");
                 return Coerce(get(id.Name));
+            case MemberN or IndexN when Path(n) is { } path:
+                return Coerce(get(path));
             case MemberN m:
                 if (m.Base is IdN db && db.Name == "data") return Coerce(get(m.Prop));
                 return new MethodVal { Target = Eval(m.Base, get), Name = m.Prop };
@@ -335,7 +368,9 @@ public static class JsExpr
                         return SumArrayColumn(get(sumField.Name), sumCol.V);
                     return Builtin(idc.Name, call.Args.Select(a => Eval(a, get)).ToList());
                 }
-                return InvokeMethod(Eval(call.Callee, get), call.Args.Select(a => Eval(a, get)).ToList());
+                var method = call.Callee is MemberN callee && Path(callee) != null
+                    ? new MethodVal { Target = Eval(callee.Base, get), Name = callee.Prop } : Eval(call.Callee, get);
+                return InvokeMethod(method, call.Args.Select(a => Eval(a, get)).ToList());
             case UnaryN u:
                 var v = Eval(u.Operand, get);
                 return u.Op == "!" ? !AsBool(v) : -AsNum(v);

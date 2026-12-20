@@ -12,6 +12,7 @@ public static class BodyLimits
         path.StartsWithSegments("/api/auth") ? AuthBytes
         : path.StartsWithSegments("/api/_admin/forms") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/_admin/apps") ? FormDefinitionBytes
+        : path.StartsWithSegments("/api/hooks") ? AutomationEndpoints.HookBytes
         : path.StartsWithSegments("/api/transaction") ? TransactionBytes
         : null;
 

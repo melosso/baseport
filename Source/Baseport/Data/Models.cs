@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -339,6 +340,9 @@ public sealed class ActionDef
     public string Name { get; set; } = string.Empty;
     public string TriggerKind { get; set; } = ActionTriggers.OnCreate;
     public string StepsJson { get; set; } = "[]";
+    public string? DraftJson { get; set; }
+    public string? SecretHash { get; set; }
+    public DateTime? NextRunAt { get; set; }
     public bool IsEnabled { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -350,7 +354,11 @@ public static class ActionTriggers
     public const string OnUpdate = "onUpdate";
     public const string OnDelete = "onDelete";
 
-    public static readonly string[] All = { OnCreate, OnUpdate, OnDelete };
+    public const string Schedule = "schedule";
+    public const string Webhook = "webhook";
+    public const string Button = "button";
+
+    public static readonly string[] Records = [OnCreate, OnUpdate, OnDelete];
 
     public static string? ForRecordAction(string action) => action switch
     {
@@ -359,6 +367,42 @@ public static class ActionTriggers
         "delete" => OnDelete,
         _ => null
     };
+}
+
+// A published definition never changes. Queued runs find theirs by its hash.
+public sealed class ActionVersion
+{
+    public string Id { get; set; } = "";
+    public string ActionId { get; set; } = "";
+    public int Version { get; set; }
+    public string Hash { get; set; } = "";
+    public string DefinitionJson { get; set; } = "";
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public sealed class ActionTrace
+{
+    public string Id { get; set; } = "";
+    public string RunId { get; set; } = "";
+    public string StepId { get; set; } = "";
+    public int? Item { get; set; }
+    public int Attempt { get; set; }
+    public string Result { get; set; } = "";
+    public string InputJson { get; set; } = "";
+    public string OutputJson { get; set; } = "";
+    public string Error { get; set; } = "";
+    public int DurationMs { get; set; }
+    public DateTime CreatedAt { get; set; }
+
+    [NotMapped] public bool Continued { get; set; }
+    [NotMapped] public bool Final { get; set; }
+}
+
+public static class TraceResult
+{
+    public const string Done = "done";
+    public const string Failed = "failed";
 }
 
 public sealed class PendingActionRun
@@ -371,6 +415,9 @@ public sealed class PendingActionRun
     public string TriggerKind { get; set; } = ActionTriggers.OnCreate;
     public string Status { get; set; } = ActionRunStatus.Pending;
     public int NextStep { get; set; }
+    public string StateJson { get; set; } = "";
+    public string? TriggerKey { get; set; }
+    public string? TriggerDigest { get; set; }
     public string? StepsHash { get; set; }
     public string? RequestHash { get; set; }
     public int Attempts { get; set; } = 0;

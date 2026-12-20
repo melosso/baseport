@@ -93,23 +93,45 @@ public sealed class JobScheduler : BackgroundService
         foreach (var runId in await Clones.QueueDueAsync(db, now, ct)) runner.Enqueue(runId);
 
         await RunScheduledQueriesAsync(scope, db, now, ct);
-        await RunDueActionRunsAsync(scope, db, now, ct);
+        await ActionEngine.QueueSchedulesAsync(db, now, ct);
+        await RunDueActionRunsAsync(db, now, ct);
     }
 
     private const int ActionRunBatchSize = 50;
 
-    private async Task RunDueActionRunsAsync(IServiceScope scope, AppDbContext db, DateTime now, CancellationToken ct)
+    private async Task RunDueActionRunsAsync(AppDbContext db, DateTime now, CancellationToken ct)
     {
-        var http = scope.ServiceProvider.GetRequiredService<IHttpClientFactory>();
         var due = await db.PendingActionRuns
             .Where(r => r.Status == ActionRunStatus.Pending && r.NextAttemptAt <= now)
             .OrderBy(r => r.NextAttemptAt)
             .Take(ActionRunBatchSize)
+            .Select(r => r.Id)
             .ToListAsync(ct);
 
-        // A failed checkpoint must discard the scope, including any uncommitted record changes.
-        foreach (var run in due)
-            await ActionRunner.RunAsync(db, run, http, _log, ct);
+        foreach (var id in due) await RunActionAsync(_scopes, id, _log, ct);
+    }
+
+    // A failed checkpoint must discard the scope, including any uncommitted record changes.
+    internal static async Task RunActionAsync(IServiceScopeFactory scopes, string id, Serilog.ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await db.PendingActionRuns.FirstOrDefaultAsync(r => r.Id == id, ct) is { } run)
+                await ActionRunner.RunAsync(db, run, scope.ServiceProvider.GetRequiredService<IHttpClientFactory>(), log, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.Error(ex, "Action run {RunId} stopped before its checkpoint was saved", id);
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (await db.PendingActionRuns.FirstOrDefaultAsync(r => r.Id == id && r.Status == ActionRunStatus.Pending, ct) is not { } run) return;
+            run.LastError = "The step could not be saved.";
+            run.UpdatedAt = DateTime.UtcNow;
+            FlowRunner.Failed(run);
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private async Task RunScheduledQueriesAsync(IServiceScope scope, AppDbContext db, DateTime now, CancellationToken ct)

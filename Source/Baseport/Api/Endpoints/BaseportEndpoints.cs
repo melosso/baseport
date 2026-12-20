@@ -20,6 +20,7 @@ public static class BaseportEndpoints
         app.MapPortalEndpoints();
         app.MapPortalAdminEndpoints();
         app.MapActionEndpoints();
+        app.MapAutomationEndpoints();
         app.MapAdminEndpoints();
         app.MapPublicApiEndpoints();
         app.MapTransactionEndpoints();

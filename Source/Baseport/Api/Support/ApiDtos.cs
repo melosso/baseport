@@ -108,7 +108,7 @@ public static class ApiDtos
         a.UpdatedAt
     };
 
-    public static object ActionRunDto(PendingActionRun r, int steps) => new
+    internal static object ActionRunDto(PendingActionRun r, int steps, (ActionFlow Flow, int Version)? pinned = null) => new
     {
         r.Id,
         r.RecordId,
@@ -120,6 +120,8 @@ public static class ApiDtos
         r.LastError,
         Step = Math.Min(r.NextStep + 1, steps),
         Steps = steps,
+        pinned?.Version,
+        NextStep = pinned?.Flow.StepAt(r.NextStep) is { } next ? (next.Name is { Length: > 0 } ? next.Name : next.Id) : null,
         r.FormId,
         r.PublishedRevision,
         r.ReceiptId,

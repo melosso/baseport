@@ -108,6 +108,6 @@ internal sealed record FormContract(
                 (await FormEndpoints.ValidateDefinitionAsync(db, form, root, ct)).Count != 0)
                 return $"Published form '{form.Title}' depends on this configuration. Change or unpublish the form first.";
         }
-        return await PortalAccess.ConflictAsync(db, tableId, ct);
+        return await PortalAccess.ConflictAsync(db, tableId, ct) ?? await ActionEngine.ConflictAsync(db, tableId, ct);
     }
 }

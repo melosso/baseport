@@ -4,7 +4,11 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Baseport;
 
-public sealed record RecordEvent(string Action, string TableId, string RecordId, string? Json);
+public sealed record RecordEvent(string Action, string TableId, string RecordId, string? Json)
+{
+    // For automations only. Subscribers learn that a record is gone, not what it held.
+    internal string? Removed { get; init; }
+}
 
 public static class RecordEvents
 {
@@ -115,7 +119,7 @@ public sealed class RecordChangeInterceptor : SaveChangesInterceptor, IDbTransac
                         : DateTime.UtcNow;
 
             pending.Add(new RecordEvent(action, entry.Entity.TableId, entry.Entity.Id,
-                action == "delete" ? null : entry.Entity.JsonData));
+                action == "delete" ? null : entry.Entity.JsonData) { Removed = action == "delete" ? entry.Entity.JsonData : null });
         }
 
         if (pending.Count > 0)

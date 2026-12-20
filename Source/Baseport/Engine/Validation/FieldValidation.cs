@@ -524,8 +524,8 @@ public static class FieldValidation
         if (string.IsNullOrWhiteSpace(action.Name)) errs.Add("Action name is required.");
         else if (action.Name.Length > 128) errs.Add("Action name is too long (max 128 characters).");
 
-        if (!ActionTriggers.All.Contains(action.TriggerKind))
-            errs.Add($"Unknown trigger '{action.TriggerKind}'. Must be one of {string.Join(", ", ActionTriggers.All)}.");
+        if (!ActionTriggers.Records.Contains(action.TriggerKind))
+            errs.Add($"Unknown trigger '{action.TriggerKind}'. Must be one of {string.Join(", ", ActionTriggers.Records)}.");
 
         var fieldNames = fields.Select(f => f.Name).ToList();
         var settableNames = fields.Where(f => !FieldTypes.Of(f).Computed).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
@@ -768,7 +768,7 @@ public static class FieldValidation
         return errs;
     }
 
-    private static readonly string[] ProxyMethods = { "GET", "POST", "PUT", "PATCH", "DELETE" };
+    internal static readonly string[] ProxyMethods = { "GET", "POST", "PUT", "PATCH", "DELETE" };
 
     private static readonly Regex ApiNamePattern = new(@"^[a-z][a-z0-9-]{1,62}$", RegexOptions.Compiled);
 

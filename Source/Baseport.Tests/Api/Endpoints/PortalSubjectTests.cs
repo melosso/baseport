@@ -10,7 +10,7 @@ public sealed class PortalSubjectTests : FormTestHost
     private const string AppRoute = AppsRoute + "/{appId}";
     private const string PlacementRoute = "/api/portal/apps/{appId}/screens/{screenId}/placements/{fpid}";
 
-    private readonly string _list = Ids.NewShortId(12), _feedback = Ids.NewShortId(12), _screen = Ids.NewShortId(12);
+    private readonly string _list = Ids.NewShortId(12), _feedback = Ids.NewShortId(12), _screen = Ids.NewShortId(12), _button = Ids.NewShortId(12);
     private string _jane = "", _sam = "", _employees = "", _table = "", _ben = "", _eva = "", _left = "", _app = "", _revision = "";
 
     private static FieldDefinition Field(string name, string type = "text", string options = "") =>
@@ -238,5 +238,76 @@ public sealed class PortalSubjectTests : FormTestHost
         var issues = await SeedAsync(condition, subject);
 
         Assert.Equal("Choose the field that receives the selected row.", (string)Assert.Single(issues)!["message"]!);
+    }
+
+    private Task<Response> PressAsync(string record, string token, string retry) =>
+        SendAsync("POST", "/api/portal/apps/{appId}/screens/{screenId}/actions/{blockId}", app: _app, screen: _screen, block: _button, token: token,
+            appRevision: _revision, retry: retry, body: new JsonObject { ["record"] = record });
+
+    private async Task<JsonArray> AddButtonAsync(string table)
+    {
+        var json = ActionFlow.Read("""{"version":2,"trigger":{"type":"button"},"steps":[{"id":"mark","type":"update","set":{"Status":"'checked by ' + event.user"}}]}""")!.Json();
+        var action = new ActionDef { Id = Ids.NewShortId(12), TableId = table, Name = "Check", TriggerKind = ActionTriggers.Button, StepsJson = json };
+        await using (var db = TestDb.Open(Connection))
+        {
+            db.Actions.Add(action);
+            db.ActionVersions.Add(new() { Id = Ids.NewShortId(12), ActionId = action.Id, Version = 1, Hash = ActionRunner.Hash(json), DefinitionJson = json });
+            await db.SaveChangesAsync(Ct);
+        }
+        var current = await SendAsync("GET", AppRoute, app: _app);
+        var document = current.Document.DeepClone();
+        document["screens"]![0]!["columns"]![0]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = _button, ["type"] = "button", ["text"] = "Check", ["openFrom"] = _list, ["action"] = action.Id
+        });
+        var saved = await SendAsync("PUT", AppRoute + "/draft", app: _app, body: document, tag: current.Tag);
+        AssertStatus(200, saved);
+        var issues = saved.Body!["issues"]!.AsArray();
+        if (issues.Count > 0) return issues;
+        AssertStatus(200, await SendAsync("POST", AppRoute + "/publish", app: _app, tag: saved.Tag));
+        await using var read = TestDb.Open(Connection);
+        _revision = (await read.PortalApps.SingleAsync(a => a.Id == _app, Ct)).ActiveReleaseId!;
+        return issues;
+    }
+
+    [Fact]
+    public async Task ButtonStartsOneRunForListedRow()
+    {
+        Assert.Empty(await SeedAsync());
+        Assert.Empty(await AddButtonAsync(_employees));
+        var key = Guid.NewGuid().ToString();
+
+        AssertStatus(202, await PressAsync(_ben, _jane, key));
+        AssertStatus(202, await PressAsync(_ben, _jane, key));
+        AssertStatus(409, await PressAsync(_eva, _jane, key));
+        AssertStatus(404, await PressAsync(_left, _jane, Guid.NewGuid().ToString()));
+
+        await using var db = TestDb.Open(Connection);
+        var run = await db.PendingActionRuns.SingleAsync(Ct);
+        await ActionRunner.RunAsync(db, run, null!, Serilog.Log.Logger, Ct);
+        Assert.Equal("checked by jane", (string)JsonNode.Parse((await db.Records.SingleAsync(r => r.Id == _ben, Ct)).JsonData)!["Status"]!);
+    }
+
+    [Fact]
+    public async Task ButtonRefusesRevokedMember()
+    {
+        Assert.Empty(await SeedAsync());
+        Assert.Empty(await AddButtonAsync(_employees));
+        await using (var db = TestDb.Open(Connection))
+            await db.PortalMembers.Where(m => db.UserAccounts.Any(u => u.Id == m.UserId && u.Username == "jane")).ExecuteDeleteAsync(Ct);
+
+        AssertStatus(404, await PressAsync(_ben, _jane, Guid.NewGuid().ToString()));
+        AssertStatus(401, await PressAsync(_ben, "forged", Guid.NewGuid().ToString()));
+
+        await using var read = TestDb.Open(Connection);
+        Assert.Equal(0, await read.PendingActionRuns.CountAsync(Ct));
+    }
+
+    [Fact]
+    public async Task ButtonRequiresActionOnListTable()
+    {
+        Assert.Empty(await SeedAsync());
+
+        Assert.Single(await AddButtonAsync(_table));
     }
 }

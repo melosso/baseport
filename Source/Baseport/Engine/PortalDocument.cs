@@ -89,6 +89,11 @@ internal sealed partial record PortalDocument(int Version, string Title, PortalT
             foreach (var block in screen.Blocks)
             {
                 if (block.Type == PortalBlock.Button && block.Text.Trim().Length == 0) issues.Add(new(screen.Id, block.Id, "Enter a button label."));
+                if (block.Type == PortalBlock.Button && block.OpenFrom != null)
+                {
+                    if (await ActionProblemAsync(db, screen, block, ct) is { } action) issues.Add(new(screen.Id, block.Id, action));
+                    continue;
+                }
                 if (block.Target == null)
                 {
                     if (block.Type == PortalBlock.Button) issues.Add(new(screen.Id, block.Id, "Choose the screen this button opens."));
@@ -101,6 +106,14 @@ internal sealed partial record PortalDocument(int Version, string Title, PortalT
             }
         }
         return issues;
+    }
+
+    private static async Task<string?> ActionProblemAsync(AppDbContext db, PortalScreen screen, PortalBlock block, CancellationToken ct)
+    {
+        if (screen.Blocks.FirstOrDefault(b => b.Id == block.OpenFrom && b.Allows(PortalBlock.ListRecords)) is not { Form: { } form, Release: { } release } ||
+            await PortalAccess.SourceAsync(db, form, release, ct) is not { Problem: null } list) return "Choose a list on this screen.";
+        return await db.Actions.AnyAsync(a => a.Id == block.Action && a.IsEnabled && a.TriggerKind == ActionTriggers.Button && a.TableId == list.TableId, ct) ? null
+            : "Choose a published action with a button trigger on the same table.";
     }
 
     private static async Task<string?> SubjectProblemAsync(AppDbContext db, PortalScreen screen, PortalBlock block, PortalSource source, CancellationToken ct)
@@ -122,10 +135,11 @@ internal sealed record PortalScreen(string Id, string Title, bool InMenu, IReadO
 }
 
 // Target is the screen a button opens, or the screen that shows a record from this form or list.
+// Action is the automation a button starts for a row of the list in OpenFrom.
 // OpenFrom shows a form in a dialog, from a button or from the rows of a list. Subject is the field ID that receives the selected row.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record PortalBlock(string Id, string Type, string Text = "", string? Form = null, string? Release = null,
-    IReadOnlyList<string>? Operations = null, string? Target = null, string? OpenFrom = null, string? Subject = null)
+    IReadOnlyList<string>? Operations = null, string? Target = null, string? OpenFrom = null, string? Subject = null, string? Action = null)
 {
     internal const string Heading = "heading";
     internal const string Paragraph = "text";

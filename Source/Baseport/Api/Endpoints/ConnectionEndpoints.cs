@@ -104,6 +104,9 @@ public static class ConnectionEndpoints
             if (await db.Clones.Where(c => c.ConnectionId == id).Select(c => c.Name).ToListAsync() is { Count: > 0 } clones)
                 return Results.Conflict(new { errors = new[] { $"'{connection.Name}' is used by {string.Join(", ", clones.Select(n => $"clone {n}"))}." } });
 
+            if (await db.Actions.Where(a => a.StepsJson.Contains(id) || a.DraftJson != null && a.DraftJson.Contains(id)).Select(a => a.Name).ToListAsync() is { Count: > 0 } actions)
+                return Results.Conflict(new { errors = new[] { $"'{connection.Name}' is used by {string.Join(", ", actions.Select(n => $"action {n}"))}." } });
+
             db.Connections.Remove(connection);
             await db.SaveChangesAsync();
             return Results.Ok(new { deleted = connection.Id });

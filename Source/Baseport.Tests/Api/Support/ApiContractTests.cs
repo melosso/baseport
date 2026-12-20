@@ -35,7 +35,8 @@ public partial class ApiContractTests
     [
         "/api/_admin/",
         "/api/forms/",
-        "/api/portal/"
+        "/api/portal/",
+        "/api/hooks/"
     ];
 
     private static string RepoSource()

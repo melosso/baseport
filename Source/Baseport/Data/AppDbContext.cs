@@ -27,6 +27,8 @@ public sealed class AppDbContext : DbContext
     internal DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormConfig> FormConfigs => Set<FormConfig>();
     public DbSet<ActionDef> Actions => Set<ActionDef>();
+    public DbSet<ActionVersion> ActionVersions => Set<ActionVersion>();
+    public DbSet<ActionTrace> ActionTraces => Set<ActionTrace>();
     internal DbSet<PortalApp> PortalApps => Set<PortalApp>();
     internal DbSet<PortalRelease> PortalReleases => Set<PortalRelease>();
     internal DbSet<PortalPin> PortalPins => Set<PortalPin>();
@@ -108,6 +110,14 @@ public sealed class AppDbContext : DbContext
 
         modelBuilder.Entity<PendingActionRun>()
             .HasIndex(r => new { r.Status, r.NextAttemptAt });
+        // One event, occurrence or click starts one run.
+        modelBuilder.Entity<PendingActionRun>()
+            .HasIndex(r => new { r.ActionDefId, r.TriggerKey }).IsUnique();
+        modelBuilder.Entity<PendingActionRun>().Property(r => r.UpdatedAt).IsConcurrencyToken();
+        modelBuilder.Entity<ActionVersion>().ToTable("_action_versions").HasIndex(v => new { v.ActionId, v.Version }).IsUnique();
+        modelBuilder.Entity<ActionVersion>().HasOne<ActionDef>().WithMany().HasForeignKey(v => v.ActionId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ActionTrace>().ToTable("_action_traces").HasIndex(t => new { t.RunId, t.CreatedAt });
+        modelBuilder.Entity<ActionTrace>().HasOne<PendingActionRun>().WithMany().HasForeignKey(t => t.RunId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<PendingActionRun>().Property(r => r.Status).IsConcurrencyToken();
         modelBuilder.Entity<PendingActionRun>().Property(r => r.NextStep).IsConcurrencyToken();
         modelBuilder.Entity<PendingActionRun>().Property(r => r.RequestHash).IsConcurrencyToken();
@@ -140,6 +150,8 @@ public sealed class AppDbContext : DbContext
                      modelBuilder.Entity<OrderRevision>().Metadata,
                      modelBuilder.Entity<ActionDef>().Metadata,
                      modelBuilder.Entity<PendingActionRun>().Metadata,
+                     modelBuilder.Entity<ActionVersion>().Metadata,
+                     modelBuilder.Entity<ActionTrace>().Metadata,
                      modelBuilder.Entity<Record>().Metadata,
                      modelBuilder.Entity<UserAccount>().Metadata,
                      modelBuilder.Entity<UserSession>().Metadata,

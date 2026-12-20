@@ -19,6 +19,11 @@ public static class ActionRunner
             throw new InvalidOperationException("Run actions only from a committed queue entry.");
 
         var def = await db.Actions.FirstOrDefaultAsync(a => a.Id == run.ActionDefId, ct);
+        if (def is not null && await ActionEngine.PinnedAsync(db, run, ct) is { } flow)
+        {
+            await FlowRunner.RunAsync(db, run, def, flow, http, log, ct);
+            return;
+        }
         var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == run.TableId, ct);
         var record = await db.Records.FirstOrDefaultAsync(r => r.Id == run.RecordId && r.TableId == run.TableId, ct);
         if (def is null || !def.IsEnabled || table is null || record is null)

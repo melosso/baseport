@@ -583,7 +583,7 @@ $$"""
         if (await LoadAsync(db, fpid, ctx) is not { Methods.Submit: true, Placement: { Subject: not null } placement } loaded ||
             body.Source != placement.OpenFrom || body.Record == null || !FormAccess.IsId(body.Record) ||
             loaded.Fields.Find(f => f.Id == placement.Subject) is not { } field ||
-            !await PortalSubject.IsListedAsync(db, ctx, placement, body.Record)) return Results.NotFound();
+            !await PortalSubject.IsListedAsync(db, ctx, placement.OpenFrom!, body.Record)) return Results.NotFound();
         var labels = await ReferenceLabelsAsync(db, FormContract.Read(loaded.Form.ContractJson)!, loaded.Caller, [(field, body.Record)], ct);
         return Results.Ok(new
         {
@@ -617,7 +617,7 @@ $$"""
             {
                 if (subject == null || placement.Selected is not { } selected)
                     return ApiProblems.Write(ctx, ApiProblem.Conflict, "This selection expired. Close the form and select the row again.");
-                if (!await PortalSubject.IsListedAsync(db, ctx, placement, selected)) return Results.NotFound();
+                if (!await PortalSubject.IsListedAsync(db, ctx, placement.OpenFrom!, selected)) return Results.NotFound();
                 request.Parent[subject] = selected;
             }
             var result = await FormSubmission.SaveAsync(db, ctx, current, request, installed, ct);

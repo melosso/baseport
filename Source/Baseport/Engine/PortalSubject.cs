@@ -36,9 +36,9 @@ internal static class PortalSubject
     }
 
     // The row must still be in the list the visitor opened the form from, under the rules that apply now.
-    internal static async Task<bool> IsListedAsync(AppDbContext db, HttpContext ctx, PortalAccess.Placement placement, string recordId)
+    internal static async Task<bool> IsListedAsync(AppDbContext db, HttpContext ctx, string listId, string recordId)
     {
-        if (await FormEndpoints.LoadAsync(db, placement.OpenFrom!, ctx) is not { Methods.List: true } list) return false;
+        if (await FormEndpoints.LoadAsync(db, listId, ctx) is not { Methods.List: true } list) return false;
         var filters = QueryEngine.ParseFilters(list.Fields, QueryEngine.ParseConfig(list.Form.ConfigJson)["filters"]);
         var page = await QueryEngine.ListAsync(db, list.Table, [], null, true, null, 1, 1, filters, list.Table.Fields.ToList(), list.Caller,
             recordId: recordId, ct: ctx.RequestAborted);

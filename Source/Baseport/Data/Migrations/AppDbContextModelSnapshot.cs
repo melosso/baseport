@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220075750_FormDistribution";
+    public override string LastMigrationId => "20261220082755_Automations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -30,11 +30,20 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("DraftJson")
+                    .HasColumnType("TEXT");
+
                 b.Property<bool>("IsEnabled")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("NextRunAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("SecretHash")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("StepsJson")
@@ -57,6 +66,88 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TableId");
 
                 b.ToTable("_actions");
+            });
+
+        modelBuilder.Entity("Baseport.ActionTrace", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Attempt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("DurationMs")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Error")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("InputJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("Item")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("OutputJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RunId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StepId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RunId", "CreatedAt");
+
+                b.ToTable("_action_traces");
+            });
+
+        modelBuilder.Entity("Baseport.ActionVersion", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ActionId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DefinitionJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Hash")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ActionId", "Version")
+                    .IsUnique();
+
+                b.ToTable("_action_versions");
             });
 
         modelBuilder.Entity("Baseport.AppSettings", b =>
@@ -1015,6 +1106,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("StateJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Status")
                     .IsConcurrencyToken()
                     .IsRequired()
@@ -1027,14 +1122,24 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("TriggerDigest")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TriggerKey")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("TriggerKind")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<DateTime>("UpdatedAt")
+                    .IsConcurrencyToken()
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ActionDefId", "TriggerKey")
+                    .IsUnique();
 
                 b.HasIndex("Status", "NextAttemptAt");
 
@@ -1537,6 +1642,24 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Baseport.TableDefinition", null)
                     .WithMany()
                     .HasForeignKey("TableId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Baseport.ActionTrace", b =>
+            {
+                b.HasOne("Baseport.PendingActionRun", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Baseport.ActionVersion", b =>
+            {
+                b.HasOne("Baseport.ActionDef", null)
+                    .WithMany()
+                    .HasForeignKey("ActionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

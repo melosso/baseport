@@ -103,6 +103,7 @@ public class ActionDefValidationTests
     }
 }
 
+[Collection(nameof(RecordEvents))]
 public class ActionEngineIntegrationTests : IDisposable
 {
     private readonly SqliteConnection _connection;
