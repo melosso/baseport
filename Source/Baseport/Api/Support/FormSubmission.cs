@@ -10,13 +10,13 @@ internal static class FormSubmission
 
     internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct, string? actorId = null)
     {
-        db.Records.Add(new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow });
+        var row = new Record { TableId = table.Id, Id = id, JsonData = obj.ToJsonString(), CreatedAt = DateTime.UtcNow };
+        db.Records.Add(row);
         // Use the versions rechecked inside this transaction, even during an action cache reload.
         var contract = FormContract.Read(form.ContractJson);
         using var guard = contract == null ? null : ActionTriggerGuard.Suppress();
         if (contract != null)
-            foreach (var action in contract.Workflows.Where(w => w.TableId == table.Id && w.Trigger == ActionTriggers.OnCreate))
-                ActionEngine.Enqueue(db, table.Id, id, ActionTriggers.OnCreate, action.ActionId, action.Version, actorId);
+            await ActionEngine.EnqueueFormRunsAsync(db, contract, row, ActionTriggers.OnCreate, actorId, ct);
         if (db.SubmissionReceipts.Local.SingleOrDefault() is { } receipt) ActionEngine.Correlate(db, receipt);
         await db.SaveChangesAsync(ct);
     }

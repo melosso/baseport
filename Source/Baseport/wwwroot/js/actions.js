@@ -37,8 +37,12 @@ async function newAction() {
     const tables = currentTables.filter((t) => !t.isProxy);
     if (!tables.length) return ui.toast('Create a table first.', 'error');
     const name = ui.field('Name', { placeholder: 'e.g. Approve small orders' });
-    const trigger = ui.field('Starts when', { type: 'select', options: FLOW_TRIGGERS });
-    const table = ui.field('Table', { type: 'select', options: tables.map((t) => [t.id, t.name]) });
+    const trigger = ui.field('Starts when', { type: 'select', value: 'onCreate', options: FLOW_TRIGGERS });
+    const table = ui.field('Table', {
+        type: 'select',
+        value: tables[0].id,
+        options: tables.map((t) => [t.id, t.name])
+    });
     const body = ui.el('div');
     body.append(name, trigger, table);
     const create = ui.button('Create', () =>
@@ -89,16 +93,18 @@ function openActionDocument(session, editor) {
 
 async function editAction(id) {
     const session = (actionSession = { id, step: 'trigger', tab: 'steps', samples: {}, responses: {} });
-    const [editor, connections] = await Promise.all([
+    const [editor, connections, accounts] = await Promise.all([
         ui.send(`/api/_admin/actions/${encodeURIComponent(id)}/draft`, { failure: 'Could not open this action.' }),
-        ui.send('/api/_admin/connections', { failure: 'Could not load connections.' })
+        ui.send('/api/_admin/connections', { failure: 'Could not load connections.' }),
+        ui.send('/api/_admin/accounts', { failure: 'Could not load accounts.' })
     ]);
     if (session !== actionSession) return;
-    if (!editor || !connections) {
+    if (!editor || !connections || !accounts) {
         closeActionEditor();
         return navigate('/actions', { replace: true });
     }
     session.connections = connections;
+    session.accounts = accounts.filter((a) => !a.isAnonymous && !a.isDisabled);
     openActionDocument(session, editor);
     renderAction();
 }
@@ -330,7 +336,12 @@ async function inspectRun(run) {
               failure: 'Could not load the steps.'
           })
         : { rows: [] };
-    if (!trace || session !== actionSession) return;
+    const reviews = run.version
+        ? await ui.send(`/api/_admin/actions/${session.id}/runs/${run.id}/reviews`, {
+              failure: 'Could not load the reviews.'
+          })
+        : [];
+    if (!trace || !reviews || session !== actionSession) return;
     const body = ui.el('div');
     const [label] = RUN_STATUS[run.status] || [run.status];
     const details = {
@@ -348,6 +359,19 @@ async function inspectRun(run) {
     };
     for (const [name, value] of Object.entries(details)) if (value) formProperty(body, name, value);
 
+    if (reviews.length) body.append(ui.el('h3', '', { textContent: 'Decisions' }));
+    for (const review of reviews) {
+        const time = review.decidedAt ? ui.when(review.decidedAt) : `due ${ui.when(review.dueAt)}`;
+        formProperty(
+            body,
+            review.reviewer || 'Deleted account',
+            [`${flowOutcome(review.status)}, ${time}`, review.reason].filter(Boolean).join('. ')
+        );
+        if (review.status === 'pending')
+            body.lastElementChild.append(
+                ui.button('Reassign', () => reassignReview(review), { variant: 'btn-outline' })
+            );
+    }
     if (trace.rows.length) body.append(ui.el('h3', '', { textContent: 'Steps' }));
     const steps = flowStepList(trace.steps || []);
     for (const row of trace.rows) body.append(traceDetails(row, steps));
@@ -386,4 +410,31 @@ async function decideRun(run, decision) {
     if (!result) return;
     ui.closeSheet();
     await loadActionRuns(actionSession.id);
+}
+
+function reassignReview(review) {
+    const session = actionSession;
+    const others = session.accounts.filter((a) => a.id !== review.assigneeId);
+    const reviewer = ui.field('Reviewer', {
+        type: 'select',
+        value: '',
+        options: [['', 'Choose an account'], ...others.map((a) => [a.id, a.username])],
+        help: 'The link of the current reviewer stops working.'
+    });
+    const body = ui.el('div');
+    body.append(reviewer);
+    const save = ui.button('Reassign', () =>
+        ui.busy(save, async () => {
+            const saved = await ui.send(`/api/_admin/reviews/${review.id}/assign`, {
+                method: 'POST',
+                body: { accountId: reviewer.ctrl.value },
+                success: 'Review reassigned.',
+                failure: 'Could not reassign the review.'
+            });
+            if (!saved) return;
+            ui.closeSheet();
+            if (session === actionSession) renderAction();
+        })
+    );
+    ui.sheet('Reassign review', body, save);
 }

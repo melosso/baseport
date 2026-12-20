@@ -665,7 +665,7 @@ $$"""
         return await DownloadAsync(db, ctx, attachmentId, ct);
     }
 
-    private static async Task<IResult> DownloadAsync(AppDbContext db, HttpContext ctx, string attachmentId, CancellationToken ct)
+    internal static async Task<IResult> DownloadAsync(AppDbContext db, HttpContext ctx, string attachmentId, CancellationToken ct)
     {
         ctx.Response.Headers.CacheControl = "no-store";
         var file = await db.FormAttachments.AsNoTracking().SingleOrDefaultAsync(a => a.Id == attachmentId, ct);

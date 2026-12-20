@@ -396,6 +396,8 @@ public sealed class PortalTests : FormTestHost
     [Theory]
     [InlineData("?app=", "/portal")]
     [InlineData("?app=abcdefghijkl&screen=mnopqrstuvwx&record=123456789012", "/portal/abcdefghijkl/mnopqrstuvwx?record=123456789012")]
+    [InlineData("?review=abcdefghijkl", "/portal/reviews/abcdefghijkl")]
+    [InlineData("?review=//evil.example", "/portal/reviews")]
     [InlineData("?app=//evil.example", null)]
     [InlineData("?app=abcdefghijkl&screen=../../x", null)]
     public void ReturnPathAcceptsOnlyOpaqueIds(string query, string? expected) =>

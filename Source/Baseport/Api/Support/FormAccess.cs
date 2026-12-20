@@ -23,6 +23,7 @@ internal static class FormAccess
     internal static string? ReturnPath(IQueryCollection query)
     {
         if (query.ContainsKey("app")) return PortalAccess.ReturnPath(query);
+        if (query.ContainsKey("review")) return ReviewEndpoints.Inbox + (IsId(query["review"].ToString()) ? "/" + query["review"] : "");
         var form = query["form"].ToString();
         var record = query["record"].ToString();
         if (!IsId(form) || record.Length > 0 && !IsId(record)) return null;

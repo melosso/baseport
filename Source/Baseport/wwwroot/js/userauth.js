@@ -92,6 +92,7 @@ function formSignInQuery() {
         }
         return kept.toString();
     }
+    if (query.has('review')) return `review=${valid(query.get('review')) ? query.get('review') : ''}`;
     const form = query.get('form');
     const record = query.get('record');
     return valid(form) ? 'form=' + form + (valid(record) ? '&record=' + record : '') : '';

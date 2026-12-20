@@ -387,7 +387,7 @@
         async function runAction(launch, record) {
             const pressed = (portal.pressed ||= new Map());
             const id = `${launch.id}/${record}`;
-            if (!pressed.has(id)) pressed.set(id, crypto.randomUUID());
+            if (!pressed.has(id)) pressed.set(id, randomUuid());
             try {
                 const response = await fetch(
                     `${apiBase}/api/portal/apps/${portal.app}/screens/${portal.screen}/actions/${launch.id}`,
@@ -2062,6 +2062,7 @@
                 download = document.createElement('a');
                 download.href = api + current.slice(current.indexOf('/attachments/'));
                 download.textContent = 'Download current file';
+                download.style.display = 'block';
             }
             if (
                 formIsReadOnly ||

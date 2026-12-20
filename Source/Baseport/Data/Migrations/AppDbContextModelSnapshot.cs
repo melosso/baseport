@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220082755_Automations";
+    public override string LastMigrationId => "20261220092239_Reviews";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1295,6 +1295,106 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("_records");
             });
 
+        modelBuilder.Entity("Baseport.RequestReview", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ActionId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AssigneeId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("CheckedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("DecidedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DecidedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DecisionDigest")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DecisionKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Digest")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime>("DueAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("ExpireMinutes")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("ExpiresAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LinesTableId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RecordId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("RemindAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RequesterId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RunId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scope")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StepId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TableId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RequesterId");
+
+                b.HasIndex("RunId");
+
+                b.HasIndex("AssigneeId", "Status");
+
+                b.HasIndex("ActionId", "StepId", "RecordId")
+                    .IsUnique()
+                    .HasFilter("\"Status\" IN ('pending', 'returned')");
+
+                b.ToTable("_reviews");
+            });
+
         modelBuilder.Entity("Baseport.SavedQuery", b =>
             {
                 b.Property<string>("Id")
@@ -1696,6 +1796,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Baseport.TableDefinition", null)
                     .WithMany()
                     .HasForeignKey("TableId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Baseport.RequestReview", b =>
+            {
+                b.HasOne("Baseport.PendingActionRun", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

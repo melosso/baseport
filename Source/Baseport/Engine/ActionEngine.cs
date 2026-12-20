@@ -105,7 +105,7 @@ public static class ActionEngine
         var actions = await db.Actions.AsNoTracking().Where(a => a.IsEnabled && a.StepsJson.StartsWith("{") &&
             (a.TableId == tableId || a.StepsJson.Contains(tableId))).ToListAsync(ct);
         foreach (var action in actions)
-            if ((await CheckAsync(db, action, ActionFlow.Read(action.StepsJson), ct)).Count > 0)
+            if ((await CheckAsync(db, action, ActionFlow.Read(action.StepsJson), ct)).Any(i => i.Message != Reviews.ReviewerMissing))
                 return $"Automation '{action.Name}' depends on this configuration. Turn it off or change it first.";
         return null;
     }
@@ -113,12 +113,14 @@ public static class ActionEngine
     internal static async Task<IReadOnlyList<FlowIssue>> CheckAsync(AppDbContext db, ActionDef action, ActionFlow? flow, CancellationToken ct)
     {
         if (flow == null) return [new(FlowTrigger.Id, "This definition cannot be read.")];
-        var ids = flow.All().Select(s => s.Table).OfType<string>().Append(action.TableId).Distinct().ToArray();
+        var ids = flow.All().SelectMany(s => new[] { s.Table, s.Lines }).OfType<string>().Append(action.TableId).Distinct().ToArray();
         var tables = await db.Tables.AsNoTracking().Include(t => t.Fields).Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         if (!tables.TryGetValue(action.TableId, out var table)) return [new(FlowTrigger.Id, "The table no longer exists.")];
         var used = flow.All().Select(s => s.Connection).OfType<string>().Distinct().ToArray();
         var connections = await db.Connections.AsNoTracking().Where(c => used.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
-        var issues = flow.Check(table, tables, connections);
+        var issues = flow.Check(table, tables, connections).ToList();
+        foreach (var review in flow.All().Where(s => s.Type == FlowStep.Review))
+            if (!await db.UserAccounts.AnyAsync(u => u.Id == review.Assignee && !u.IsDisabled && !u.IsAnonymous, ct)) issues.Add(new(review.Id, Reviews.ReviewerMissing));
         return flow.Trigger.Type == ActionTriggers.Webhook && action.SecretHash == null
             ? [.. issues, new(FlowTrigger.Id, KeyMissing)] : issues;
     }
@@ -140,7 +142,12 @@ public static class ActionEngine
         if (run.Status == ActionRunStatus.Uncertain && run.UpdatedAt > now - InFlight) return "This delivery may still be in progress. Try again in a minute.";
         if (decision == Delivered && run.Status != ActionRunStatus.Uncertain) return "This run failed before its delivery was confirmed. Retry or close it.";
 
-        if (decision == Close) run.Status = ActionRunStatus.Closed;
+        if (decision == Close)
+        {
+            run.Status = ActionRunStatus.Closed;
+            foreach (var review in await db.Reviews.Where(r => r.RunId == run.Id && (r.Status == ReviewStatus.Pending || r.Status == ReviewStatus.Returned)).ToListAsync(ct))
+                Reviews.Close(review, ReviewStatus.Superseded, now);
+        }
         else
         {
             var def = await db.Actions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == run.ActionDefId, ct);
@@ -193,15 +200,26 @@ public static class ActionEngine
 
             foreach (var def in ActionDefCache.For(e.TableId, trigger))
             {
-                Enqueue(db, e.TableId, e.RecordId, trigger, def.Id, ActionRunner.Hash(def.StepsJson), state: Removed(e, def));
+                Enqueue(db, e.TableId, e.RecordId, trigger, def.Id, ActionRunner.Hash(def.StepsJson), state: Removed(e.Removed, def));
                 added = true;
             }
         }
         if (added) await db.SaveChangesAsync(ct);
     }
 
+    // A form pins its simple actions. A versioned automation starts with the version that is live now.
+    internal static async Task EnqueueFormRunsAsync(AppDbContext db, FormContract contract, Record row, string trigger, string? actorId, CancellationToken ct)
+    {
+        foreach (var action in contract.Workflows.Where(w => w.TableId == row.TableId && w.Trigger == trigger))
+            Enqueue(db, row.TableId, row.Id, trigger, action.ActionId, action.Version, actorId);
+        var live = await db.Actions.AsNoTracking().Where(a => a.TableId == row.TableId && a.TriggerKind == trigger && a.IsEnabled && a.StepsJson.StartsWith("{")).ToListAsync(ct);
+        foreach (var def in live)
+            Enqueue(db, row.TableId, row.Id, trigger, def.Id, ActionRunner.Hash(def.StepsJson), actorId,
+                Removed(trigger == ActionTriggers.OnDelete ? row.JsonData : null, def));
+    }
+
     // The record is gone when the run starts, so its last values travel with the run.
-    private static FlowState? Removed(RecordEvent e, ActionDef def) =>
-        e.Removed == null || !ActionFlow.IsFlow(def.StepsJson) ? null
-            : new() { Data = System.Text.Json.Nodes.JsonNode.Parse(e.Removed) as System.Text.Json.Nodes.JsonObject ?? [] };
+    private static FlowState? Removed(string? data, ActionDef def) =>
+        data == null || !ActionFlow.IsFlow(def.StepsJson) ? null
+            : new() { Data = System.Text.Json.Nodes.JsonNode.Parse(data) as System.Text.Json.Nodes.JsonObject ?? [] };
 }

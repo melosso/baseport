@@ -7,7 +7,7 @@ namespace Baseport;
 public static class PortalEndpoints
 {
     private sealed record View(string Id, string Title, PortalTheme Theme, string Revision, PortalScreen Screen,
-        IReadOnlyList<Link> Menu, Link? Back, IReadOnlyDictionary<string, string> Targets);
+        IReadOnlyList<Link> Menu, Link? Back, IReadOnlyDictionary<string, string> Targets, int? Reviews);
 
     private sealed record Link(string Id, string Title);
 
@@ -22,7 +22,7 @@ public static class PortalEndpoints
             return apps.Count == 1 ? Results.Redirect($"/portal/{apps[0].Id}") : Page(ctx, "Apps", new(), null, "", new StringBuilder("<h1>Apps</h1>")
                 .Append(apps.Count == 0 ? "<p>No apps are shared with your account.</p>" : "<ul class=\"portal-apps\">")
                 .AppendJoin("", apps.Select(a => $"<li><a href=\"/portal/{a.Id}\">{Html.Text(a.Title)}</a></li>"))
-                .Append(apps.Count == 0 ? "" : "</ul>").ToString());
+                .Append(apps.Count == 0 ? "" : "</ul>").ToString(), reviews: await ReviewEndpoints.CountAsync(db, user, ct));
         }).RequireRateLimiting(RateLimit.Portal);
 
         app.MapGet("/portal/{appId}", async (AppDbContext db, HttpContext ctx, string appId, CancellationToken ct) =>
@@ -74,7 +74,7 @@ public static class PortalEndpoints
     private static async Task<string?> UserAsync(AppDbContext db, HttpContext ctx) =>
         (await FormAccess.ResolveAsync(db, ctx, authenticated: true))?.Id;
 
-    private static async Task<IResult> SignInAsync(AppDbContext db, HttpContext ctx, string query) =>
+    internal static async Task<IResult> SignInAsync(AppDbContext db, HttpContext ctx, string query) =>
         await db.SettingsAsync() is { PublicAuthEnabled: true } ? Results.Redirect("/auth/login" + query) : Missing(ctx);
 
     private static async Task<IReadOnlyList<Entry>> AppsAsync(AppDbContext db, string user, CancellationToken ct)
@@ -101,7 +101,7 @@ public static class PortalEndpoints
         var targets = opened.Screen.Blocks.Where(b => screens.Exists(s => s.Id == b.Target)).ToDictionary(b => b.Id, b => b.Target!);
         var back = screens.Find(s => s.Id != screenId && s.Blocks.Any(b => b.Target == screenId && b.Allows(PortalBlock.ListRecords)));
         return new(appId, opened.Document.Title, opened.Document.Theme, opened.App.ActiveReleaseId!, opened.Screen,
-            [.. screens.Where(s => s.InMenu).Select(s => new Link(s.Id, s.Title))], back == null ? null : new(back.Id, back.Title), targets);
+            [.. screens.Where(s => s.InMenu).Select(s => new Link(s.Id, s.Title))], back == null ? null : new(back.Id, back.Title), targets, await ReviewEndpoints.CountAsync(db, user, ct));
     }
 
     private static IResult Render(HttpContext ctx, View view, string? record)
@@ -139,15 +139,16 @@ public static class PortalEndpoints
         }
         body.Append("</div>");
         var menu = string.Concat(view.Menu.Select(m => $"<a href=\"{root}/{m.Id}\"{(m.Id == view.Screen.Id ? " aria-current=\"page\"" : "")}>{Html.Text(m.Title)}</a>"));
-        return Page(ctx, $"{view.Screen.Title} · {view.Title}", view.Theme, $"<a class=\"portal-title\" href=\"{root}\">{Html.Text(view.Title)}</a>", menu, body.ToString());
+        return Page(ctx, $"{view.Screen.Title} · {view.Title}", view.Theme, $"<a class=\"portal-title\" href=\"{root}\">{Html.Text(view.Title)}</a>", menu, body.ToString(), reviews: view.Reviews);
     }
 
-    private static IResult Missing(HttpContext ctx) => Page(ctx, "Not available", new(), null, "",
+    internal static IResult Missing(HttpContext ctx) => Page(ctx, "Not available", new(), null, "",
         "<h1>Not available</h1><p>This screen does not exist or is not shared with your account.</p><p><a href=\"/portal\">Open your apps</a></p>", 404);
 
-    private static IResult Page(HttpContext ctx, string title, PortalTheme theme, string? brand, string menu, string body, int status = 200)
+    internal static IResult Page(HttpContext ctx, string title, PortalTheme theme, string? brand, string menu, string body, int status = 200, int? reviews = null)
     {
         ctx.Response.Headers.CacheControl = "no-store";
+        var inbox = reviews is { } open ? $"<a class=\"portal-account\" href=\"{ReviewEndpoints.Inbox}\">Requests{(open > 0 ? $" ({open})" : "")}</a>" : "";
         return Results.Content($"""
             <!doctype html>
             <html lang="en">
@@ -159,7 +160,7 @@ public static class PortalEndpoints
             <link rel="stylesheet" href="/portal.css">
             </head>
             <body class="portal" data-font="{theme.Font}" data-spacing="{theme.Spacing}" style="--accent:{theme.Accent};--accent-fg:{Foreground(theme.Accent)}">
-            <header class="portal-header">{brand ?? "<a class=\"portal-title\" href=\"/portal\">Apps</a>"}<nav aria-label="Main">{menu}</nav><a class="portal-account" href="/auth/profile">Account</a></header>
+            <header class="portal-header">{brand ?? "<a class=\"portal-title\" href=\"/portal\">Apps</a>"}<nav aria-label="Main">{menu}</nav>{inbox}<a class="portal-account" href="/auth/profile">Account</a></header>
             <main>{body}</main>
             <script src="/js/portal.js"></script>
             </body>

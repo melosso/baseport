@@ -46,7 +46,7 @@ internal static class PortalAccess
             ctx.Response.Headers.RetryAfter = "60";
             return ApiProblems.Write(ctx, ApiProblem.TooManyRequests, "Too many requests. Wait a minute and try again.");
         }
-        if (!HttpMethods.IsGet(ctx.Request.Method))
+        if (!HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.RouteValues.ContainsKey("appId"))
         {
             var revision = ctx.Request.Headers[RevisionHeader].ToString();
             if (revision.Length == 0) return ApiProblems.Write(ctx, ApiProblem.BadRequest, $"Send the app revision in {RevisionHeader}.");

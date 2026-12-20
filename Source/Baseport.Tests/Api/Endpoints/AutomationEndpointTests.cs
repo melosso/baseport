@@ -74,6 +74,21 @@ public sealed class AutomationEndpointTests : FormTestHost
     }
 
     [Fact]
+    public async Task PublicationKeepsLiveForm()
+    {
+        var form = await CreateDraftAsync();
+        AssertStatus(200, await PublishAsync(form.Id, form.Tag));
+        var created = await CreateAsync(Definition("""{"type":"onCreate"}"""));
+
+        AssertStatus(200, await SendAsync("POST", ActionRoute + "/publish", created.Id));
+
+        var revision = (string?)(await GetSchemaAsync(form.Id)).Body!["publishedRevision"];
+        AssertStatus(200, await SubmitAsync(form.Id, SubmissionBody(revision, new JsonObject { ["Subject"] = "Lamp" }), revision: revision));
+        await using var db = TestDb.Open(Connection);
+        Assert.Equal(created.Id, (await db.PendingActionRuns.SingleAsync(Ct)).ActionDefId);
+    }
+
+    [Fact]
     public async Task PublishRejectsInvalidDraft()
     {
         var created = await CreateAsync(Definition("""{"type":"onCreate"}""", "steps.none.id"));

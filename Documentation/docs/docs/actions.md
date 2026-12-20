@@ -57,17 +57,18 @@ A repeated event is recognized while its run is kept. Finished runs are removed 
 
 ## Steps
 
-| Step                  | Effect                                                                                                |
-| --------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Branch**            | Runs the first path whose condition is true, otherwise the steps under **Otherwise**                  |
-| **Continue only if**  | Stops the run, or the current item, when the condition is false                                       |
-| **Find records**      | Reads up to 200 records that match the filters                                                        |
-| **Create a record**   | Adds a record through the normal validation                                                           |
-| **Update a record**   | Changes the record from the trigger, or one record that matches the filters                           |
-| **Send a request**    | Calls another system, through a connection or an address. Can read fields or a list from the response |
-| **Repeat for each**   | Runs steps for each item of an earlier list, up to 1,000 items. Loops cannot contain loops            |
-| **Wait**              | Continues later, after at most 30 days. The wait survives a restart                                   |
-| **Calculate a value** | Stores the result of a formula for later steps                                                        |
+| Step                   | Effect                                                                                                |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Branch**             | Runs the first path whose condition is true, otherwise the steps under **Otherwise**                  |
+| **Continue only if**   | Stops the run, or the current item, when the condition is false                                       |
+| **Find records**       | Reads up to 200 records that match the filters                                                        |
+| **Create a record**    | Adds a record through the normal validation                                                           |
+| **Update a record**    | Changes the record from the trigger, or one record that matches the filters                           |
+| **Send a request**     | Calls another system, through a connection or an address. Can read fields or a list from the response |
+| **Repeat for each**    | Runs steps for each item of an earlier list, up to 1,000 items. Loops cannot contain loops            |
+| **Ask for a decision** | Waits until a reviewer approves, returns or rejects the record                                        |
+| **Wait**               | Continues later, after at most 30 days. The wait survives a restart                                   |
+| **Calculate a value**  | Stores the result of a formula for later steps                                                        |
 
 An action has at most 100 steps.
 
@@ -87,6 +88,35 @@ A value is fixed text, a value from the trigger or an earlier step, or a formula
 | `steps.step2.count`     | Result of an earlier step                           |
 | `steps.step2.first.Sku` | Field of the first record that was found            |
 | `item.sku`              | Field of the current item in a loop                 |
+
+## Ask for a decision
+
+This step shows the record to one reviewer and waits. It needs a trigger that has a record, and cannot run inside a loop. The editor adds a **Branch** after it with a path for approval.
+
+| Setting                         | Effect                                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Reviewer**                    | The account that decides. It signs in and opens **Requests** at `/portal/reviews`                     |
+| **The reviewer sees**           | The fields on the review page. Other fields and their files stay hidden                               |
+| **Lines**                       | A table whose records refer to this record, such as order lines. At most 200 lines                    |
+| **Requester field**             | A text field that holds an account ID. Empty uses the account that submitted the form                 |
+| **Due after**, **Remind after** | Marks the request on the **Requests** page. Baseport sends no e-mail                                  |
+| **Expires after**               | Ends the wait with the outcome `expired`, after at most 30 days. An expired request is never approved |
+
+| Decision    | Result                                                                         |
+| ----------- | ------------------------------------------------------------------------------ |
+| **Approve** | The run continues with the outcome `approved`                                  |
+| **Reject**  | Needs a reason. The run continues with the outcome `rejected`                  |
+| **Return**  | Needs a reason. The requester corrects the record, and the action starts again |
+
+Later steps can use the decision, the reason and the reviewer. The requester sees the decision and the reason.
+
+- A decision applies only to the content that the reviewer saw. A change to the record or its lines closes the review and starts the action again, within about 30 seconds.
+- Someone who submitted or edited the record through a form cannot decide on it. Changes made in the console or through the API are not attributed to a person.
+- The reviewer must be active and have the customer scope of the record. Otherwise the step fails and the steps after it do not run.
+- To give a waiting request to someone else, open **Runs**, select **Inspect**, then **Reassign**. The link of the earlier reviewer stops working.
+- Turning the action off blocks decisions until it is on again.
+
+To escalate, add a path for the outcome `expired` and send a request or ask another reviewer.
 
 ## Runs
 

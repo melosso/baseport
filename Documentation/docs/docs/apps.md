@@ -91,6 +91,10 @@ Changing or deleting a table field is refused while a live app uses a form versi
 
 Every row of the list gets the button. Somebody can press it only for rows that their list shows. The action runs in the background, usually within 30 seconds.
 
+## Requests
+
+Members who review or made a request see **Requests** in the menu. **To review** lists what waits for their decision. **My requests** shows the state of their own requests, with **Correct request** when one was returned and the app has a screen to edit it. Set up reviews with the step [Ask for a decision](actions.md#ask-for-a-decision).
+
 ## Access
 
 Every request checks the session, the membership, the screen, the published version and the allowed operations. A missing session returns `401` from the API and opens the sign-in page in the browser. An unknown, withdrawn or unshared app or screen returns `404`.

@@ -28,6 +28,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<FormConfig> FormConfigs => Set<FormConfig>();
     public DbSet<ActionDef> Actions => Set<ActionDef>();
     public DbSet<ActionVersion> ActionVersions => Set<ActionVersion>();
+    internal DbSet<RequestReview> Reviews => Set<RequestReview>();
     public DbSet<ActionTrace> ActionTraces => Set<ActionTrace>();
     internal DbSet<PortalApp> PortalApps => Set<PortalApp>();
     internal DbSet<PortalRelease> PortalReleases => Set<PortalRelease>();
@@ -125,6 +126,12 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<ActionVersion>().HasOne<ActionDef>().WithMany().HasForeignKey(v => v.ActionId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ActionTrace>().ToTable("_action_traces").HasIndex(t => new { t.RunId, t.CreatedAt });
         modelBuilder.Entity<ActionTrace>().HasOne<PendingActionRun>().WithMany().HasForeignKey(t => t.RunId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RequestReview>().ToTable("_reviews").HasIndex(r => new { r.ActionId, r.StepId, r.RecordId }).IsUnique()
+            .HasFilter($"\"Status\" IN ('{ReviewStatus.Pending}', '{ReviewStatus.Returned}')");
+        modelBuilder.Entity<RequestReview>().HasIndex(r => new { r.AssigneeId, r.Status });
+        modelBuilder.Entity<RequestReview>().HasIndex(r => r.RequesterId);
+        modelBuilder.Entity<RequestReview>().HasOne<PendingActionRun>().WithMany().HasForeignKey(r => r.RunId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RequestReview>().Property(r => r.Status).IsConcurrencyToken();
         modelBuilder.Entity<PendingActionRun>().Property(r => r.Status).IsConcurrencyToken();
         modelBuilder.Entity<PendingActionRun>().Property(r => r.NextStep).IsConcurrencyToken();
         modelBuilder.Entity<PendingActionRun>().Property(r => r.RequestHash).IsConcurrencyToken();
@@ -159,6 +166,7 @@ public sealed class AppDbContext : DbContext
                      modelBuilder.Entity<PendingActionRun>().Metadata,
                      modelBuilder.Entity<ActionVersion>().Metadata,
                      modelBuilder.Entity<ActionTrace>().Metadata,
+                     modelBuilder.Entity<RequestReview>().Metadata,
                      modelBuilder.Entity<Record>().Metadata,
                      modelBuilder.Entity<UserAccount>().Metadata,
                      modelBuilder.Entity<UserSession>().Metadata,

@@ -3712,6 +3712,53 @@ test('FlowOffersOnlyEarlierResults', () => {
     );
 });
 
+test('ReviewResultsReachLaterSteps', () => {
+    const flow = flowModule();
+    global.currentTables = [{ id: 't1', name: 'Orders', fields: [] }];
+    const doc = {
+        trigger: { type: 'onCreate' },
+        steps: [
+            { id: 'ask', type: 'review' },
+            { id: 'next', type: 'compute' }
+        ]
+    };
+
+    const refs = flow.flowScope(doc, currentTables[0], 'next').map(([ref]) => ref);
+
+    for (const name of ['outcome', 'reason', 'reviewer']) assert.ok(refs.includes('steps.ask.' + name), name);
+});
+
+test('PortalDecisionKeepsKeyOnRetry', async () => {
+    const reason = { value: 'Too high', setAttribute() {}, removeAttribute() {}, focus() {} };
+    const status = { textContent: '' };
+    let submit;
+    const form = {
+        dataset: { review: 'r', tag: '"t"' },
+        querySelector: (s) => (s === 'textarea' ? reason : status),
+        querySelectorAll: () => [],
+        addEventListener: (_, f) => (submit = f)
+    };
+    const page = { querySelector: (s) => (s === 'form[data-review]' ? form : null), querySelectorAll: () => [] };
+    const sent = [];
+    const send = async (_, options) => {
+        sent.push(options);
+        throw new Error('offline');
+    };
+    new Function('document', 'fetch', 'location', 'addEventListener', read('js/portal.js'))(page, send, {}, () => {});
+    const press = (value) => submit({ preventDefault() {}, submitter: { value } });
+
+    await press('rejected');
+    await press('rejected');
+    reason.value = ' ';
+    await press('returned');
+
+    assert.equal(sent.length, 2);
+    assert.match(sent[0].headers['Idempotency-Key'], /^[0-9a-f]{32}$/);
+    assert.equal(sent[0].headers['Idempotency-Key'], sent[1].headers['Idempotency-Key']);
+    assert.equal(sent[0].headers['If-Match'], '"t"');
+    assert.equal(status.textContent, 'Enter a reason.');
+});
+
 test('FlowValuesRoundTrip', () => {
     const flow = flowModule();
     for (const text of ['', "it's", 'a\\b', 'x" y', '007']) assert.equal(flow.readText(flow.quoteText(text)), text);

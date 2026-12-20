@@ -17,6 +17,7 @@ const FLOW_STEPS = {
     update: ['Update a record', 'pencil-simple'],
     http: ['Send a request', 'globe'],
     forEach: ['Repeat for each', 'list-bullets'],
+    review: ['Ask for a decision', 'user'],
     wait: ['Wait', 'clock'],
     compute: ['Calculate a value', 'function']
 };
@@ -114,6 +115,11 @@ function flowScope(doc, table, stepId) {
                 update: [
                     ['id', 'Record ID'],
                     ['changed', 'Something changed']
+                ],
+                review: [
+                    ['outcome', 'Decision'],
+                    ['reason', 'Reason'],
+                    ['reviewer', 'Reviewer']
                 ],
                 forEach: [['count', 'Number processed']],
                 http: [
@@ -299,7 +305,8 @@ function flowCard(id, icon, title, summary, siblings) {
 function flowChoices(steps, depth) {
     const inLoop = flowInside(steps);
     return Object.entries(FLOW_STEPS)
-        .filter(([type]) => depth < 4 && !(type === 'forEach' && inLoop))
+        .filter(([type]) => depth < 4 && !(inLoop && (type === 'forEach' || type === 'review')))
+        .filter(([type]) => type !== 'review' || hasFlowRecord())
         .map(([type, [label]]) => [label, () => addFlowStep(steps, type)]);
 }
 
@@ -310,6 +317,10 @@ function flowInside(steps) {
             (s.steps === steps ||
                 flowStepList(s.steps).some((x) => x.otherwise === steps || x.branches?.some((b) => b.steps === steps)))
     );
+}
+
+function hasFlowRecord() {
+    return ['onCreate', 'onUpdate', 'button'].includes(actionSession.doc.trigger.type);
 }
 
 function newFlowId() {
@@ -325,7 +336,7 @@ function addFlowStep(steps, type) {
     const { doc, editor } = actionSession;
     const id = newFlowId();
     const own = flowTable(editor.tableId);
-    const hasRecord = ['onCreate', 'onUpdate', 'button'].includes(doc.trigger.type);
+    const hasRecord = hasFlowRecord();
     const branch = `${id}a`;
     const step = {
         id,
@@ -338,12 +349,30 @@ function addFlowStep(steps, type) {
             update: () => (hasRecord ? { set: {} } : { table: own.id, filters: [], set: {}, skipMissing: false }),
             http: () => ({ method: 'POST', url: '', body: {}, supportsIdempotency: false }),
             forEach: () => ({ max: 500, continueOnError: true, steps: [] }),
+            review: () => ({
+                assignee: '',
+                show: flowFields(own)
+                    .filter((f) => !f.isHidden)
+                    .map((f) => f.name),
+                due: 1440,
+                expire: 4320
+            }),
             wait: () => ({ minutes: 60 }),
             compute: () => ({ expr: '' })
         }[type]()
     };
     steps.push(step);
     if (type === 'forEach') step.source = flowLists(doc, id).at(-1)?.id || '';
+    // A decision is useless without a path that uses it.
+    if (type === 'review') {
+        const when = `steps.${id}.outcome === 'approved'`;
+        steps.splice(steps.indexOf(step) + 1, 0, {
+            id: `${id}b`,
+            type: 'branch',
+            branches: [{ id: branch, name: 'Approved', when, steps: [] }],
+            otherwise: []
+        });
+    }
     actionSession.traces = null;
     renderActionState();
     selectFlowStep(id);
@@ -380,6 +409,20 @@ function flowStepActions(step) {
             }
         ]
     ];
+}
+
+function flowOutcome(status) {
+    return (
+        {
+            pending: 'Waiting for a decision',
+            approved: 'Approved',
+            rejected: 'Rejected',
+            returned: 'Returned',
+            expired: 'Expired',
+            superseded: 'Changed',
+            reassigned: 'Reassigned'
+        }[status] || status
+    );
 }
 
 /* summaries */
@@ -421,6 +464,10 @@ function flowSummary(step) {
         }
         case 'forEach':
             return `Up to ${step.max} items`;
+        case 'review': {
+            const account = actionSession.accounts.find((a) => a.id === step.assignee);
+            return `${account?.username || 'No reviewer yet'}, expires after ${flowDuration(step.expire)}`;
+        }
         case 'wait':
             return flowDuration(step.minutes);
         default:
@@ -614,7 +661,8 @@ function flowStepPanel(step) {
             flowHelp('Otherwise the run, or the current item, stops here.')
         );
     else if (step.type === 'compute') parts.push(flowValueField('Value', step, 'expr', scope));
-    else if (step.type === 'wait') parts.push(flowWaitField(step));
+    else if (step.type === 'review') parts.push(...flowReviewPanel(step, own));
+    else if (step.type === 'wait') parts.push(flowDurationField('Wait', step, 'minutes'));
     else if (step.type === 'query')
         parts.push(
             pickTable(),
@@ -623,7 +671,7 @@ function flowStepPanel(step) {
         );
     else if (step.type === 'create') parts.push(pickTable(), ...flowValues('Fields', step, 'set', target, scope));
     else if (step.type === 'update') {
-        const hasRecord = ['onCreate', 'onUpdate', 'button'].includes(doc.trigger.type);
+        const hasRecord = hasFlowRecord();
         parts.push(pickTable(hasRecord || !step.table ? [['', 'The record from the trigger']] : []));
         if (step.table)
             parts.push(
@@ -672,13 +720,88 @@ function flowHelp(text) {
     return ui.el('p', 'muted', { textContent: text });
 }
 
-function flowWaitField(step) {
+function flowReviewPanel(step, table) {
+    const { accounts } = actionSession;
+    const known = accounts.some((a) => a.id === step.assignee);
+    const texts = flowFields(table).filter((f) => f.dataType === 'text');
+    const lines = currentTables.filter((t) =>
+        (t.fields || []).some((f) => f.dataType === 'reference' && (f.optionsJson || '').includes(table.id))
+    );
+    const optional = (label, key, none, options, help) => {
+        const field = ui.field(label, {
+            type: 'select',
+            value: step[key] || '',
+            options: [['', none], ...options],
+            help
+        });
+        field.ctrl.onchange = () => {
+            if (field.ctrl.value) step[key] = field.ctrl.value;
+            else delete step[key];
+            flowChanged();
+        };
+        return field;
+    };
+    const show = ui.el('fieldset', 'flow-group');
+    show.append(ui.el('legend', '', { textContent: 'The reviewer sees' }));
+    for (const f of flowFields(table)) {
+        const label = ui.el('label', 'flow-check');
+        const box = ui.el('input', '', { type: 'checkbox', checked: step.show.includes(f.name) });
+        box.onchange = () => {
+            step.show = flowFields(table)
+                .map((x) => x.name)
+                .filter((name) => (name === f.name ? box.checked : step.show.includes(name)));
+            flowChanged(false);
+        };
+        label.append(box, f.label || f.name);
+        show.append(label);
+    }
+    const remind = ui.field('Show a reminder first', { type: 'checkbox', value: !!step.remind });
+    remind.ctrl.onchange = () => {
+        if (remind.ctrl.checked) step.remind = Math.max(1, Math.round(step.due / 2));
+        else delete step.remind;
+        flowChanged();
+    };
+    return [
+        optional(
+            'Reviewer',
+            'assignee',
+            'Choose an account',
+            [
+                ...accounts.map((a) => [a.id, a.username]),
+                ...(step.assignee && !known ? [[step.assignee, 'Unavailable account']] : [])
+            ],
+            'The reviewer signs in and opens Requests. People who submitted or changed the request cannot decide.'
+        ),
+        show,
+        optional(
+            'Lines',
+            'lines',
+            'None',
+            lines.map((t) => [t.id, t.name]),
+            'Records that belong to this request, such as order lines.'
+        ),
+        optional(
+            'Requester field',
+            'requester',
+            'The account that submitted the form',
+            texts.map((f) => [f.name, f.label || f.name]),
+            'A text field that holds an account ID. This person sees the decision.'
+        ),
+        flowDurationField('Due after', step, 'due'),
+        remind,
+        ...(step.remind ? [flowDurationField('Remind after', step, 'remind')] : []),
+        flowDurationField('Expires after', step, 'expire'),
+        flowHelp('An expired request is never approved. Add a path for the decision "expired" to escalate it.')
+    ];
+}
+
+function flowDurationField(label, step, key) {
     const units = { 1: 'minutes', 60: 'hours', 1440: 'days' };
-    const size = step.minutes % 1440 === 0 ? 1440 : step.minutes % 60 === 0 ? 60 : 1;
-    const amount = ui.field('Wait', { type: 'number', value: step.minutes / size });
+    const size = step[key] % 1440 === 0 ? 1440 : step[key] % 60 === 0 ? 60 : 1;
+    const amount = ui.field(label, { type: 'number', value: step[key] / size });
     const unit = ui.field('Unit', { type: 'select', value: String(size), options: Object.entries(units) });
     const update = () => {
-        step.minutes = Math.round(Number(amount.ctrl.value) * Number(unit.ctrl.value));
+        step[key] = Math.round(Number(amount.ctrl.value) * Number(unit.ctrl.value));
         flowChanged(false);
     };
     amount.ctrl.oninput = unit.ctrl.onchange = update;
@@ -1106,6 +1229,15 @@ function flowTestPanel() {
             value: session.samples[ref] ?? ''
         });
         field.ctrl.oninput = () => (session.samples[ref] = field.ctrl.value);
+        parts.push(field);
+    }
+    for (const step of flowStepList(session.doc.steps).filter((s) => s.type === 'review')) {
+        const field = ui.field(flowStepName(step), {
+            type: 'select',
+            value: session.responses[step.id] || '{"outcome":"approved"}',
+            options: ['approved', 'rejected', 'expired'].map((o) => [JSON.stringify({ outcome: o }), flowOutcome(o)])
+        });
+        field.ctrl.onchange = () => (session.responses[step.id] = field.ctrl.value);
         parts.push(field);
     }
     for (const step of flowStepList(session.doc.steps).filter((s) => s.type === 'http' && s.fields?.length)) {

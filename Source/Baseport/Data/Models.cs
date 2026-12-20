@@ -369,6 +369,46 @@ public static class ActionTriggers
     };
 }
 
+// One request for a decision, for one state of a record and one waiting step of a run.
+internal sealed class RequestReview
+{
+    public string Id { get; init; } = Ids.NewShortId(12);
+    public required string RunId { get; init; }
+    public required string ActionId { get; init; }
+    public required string StepId { get; init; }
+    public required string TableId { get; init; }
+    public required string RecordId { get; init; }
+    public string? LinesTableId { get; init; }
+    public required string AssigneeId { get; init; }
+    public string? RequesterId { get; init; }
+    public string? Scope { get; init; }
+    public required string Title { get; init; }
+    public required string Digest { get; init; }
+    public string Status { get; set; } = ReviewStatus.Pending;
+    public string Reason { get; set; } = "";
+    public string? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecisionKey { get; set; }
+    public string? DecisionDigest { get; set; }
+    public int ExpireMinutes { get; init; }
+    public DateTime DueAt { get; init; }
+    public DateTime? RemindAt { get; init; }
+    public DateTime ExpiresAt { get; set; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime CheckedAt { get; set; }
+}
+
+internal static class ReviewStatus
+{
+    internal const string Pending = "pending";
+    internal const string Approved = "approved";
+    internal const string Rejected = "rejected";
+    internal const string Returned = "returned";
+    internal const string Expired = "expired";
+    internal const string Superseded = "superseded";
+    internal const string Reassigned = "reassigned";
+}
+
 // A published definition never changes. Queued runs find theirs by its hash.
 public sealed class ActionVersion
 {

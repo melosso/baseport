@@ -39,7 +39,8 @@ internal sealed record FormContract(
     {
         var ids = destinations.Where(d => d.WriteMethod == "local").Select(d => d.TableId).ToArray();
         if (ids.Length == 0) return [];
-        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && (updates || a.TriggerKind == ActionTriggers.OnCreate))
+        // Versioned automations are reviewed and published on their own, so a live form does not block their next version.
+        var actions = await db.Actions.AsNoTracking().Where(a => ids.Contains(a.TableId) && a.IsEnabled && !a.StepsJson.StartsWith("{") && (updates || a.TriggerKind == ActionTriggers.OnCreate))
             .OrderBy(a => a.Id).Select(a => new { a.Id, a.TableId, a.StepsJson, a.TriggerKind }).ToListAsync(ct);
         return actions.Select(a => new Workflow(a.TableId, a.Id, ActionRunner.Hash(a.StepsJson), a.TriggerKind)).ToArray();
     }

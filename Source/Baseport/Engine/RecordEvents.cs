@@ -119,7 +119,8 @@ public sealed class RecordChangeInterceptor : SaveChangesInterceptor, IDbTransac
                         : DateTime.UtcNow;
 
             pending.Add(new RecordEvent(action, entry.Entity.TableId, entry.Entity.Id,
-                action == "delete" ? null : entry.Entity.JsonData) { Removed = action == "delete" ? entry.Entity.JsonData : null });
+                action == "delete" ? null : entry.Entity.JsonData)
+            { Removed = action == "delete" ? entry.Entity.JsonData : null });
         }
 
         if (pending.Count > 0)

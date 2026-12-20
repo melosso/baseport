@@ -140,6 +140,7 @@ public abstract class FormTestHost : IDisposable
         request.Path = path.Replace("{" + key + "}", id);
         if (id != null) values[key] = id;
         if (HasParameter("apid")) values["apid"] = id;
+        if (HasParameter("reviewId")) values["reviewId"] = id;
         foreach (var parameter in new[] { "childTable", "attachmentId", "fieldName" })
             if (HasParameter(parameter)) values[parameter] = Ids.NewShortId(12);
         if (field != null) values[HasParameter("fieldName") ? "fieldName" : "fpid"] = field;

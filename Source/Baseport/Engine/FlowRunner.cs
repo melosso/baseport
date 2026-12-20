@@ -25,6 +25,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
     private readonly Dictionary<string, TableDefinition> _tables = new(StringComparer.Ordinal);
     private int _at = run?.NextStep ?? 0;
     private JsonObject? _input;
+    private DateTime? _until;
     private TableDefinition _root = null!;
 
     internal static async Task RunAsync(AppDbContext db, PendingActionRun run, ActionDef def, ActionFlow flow, IHttpClientFactory http, Serilog.ILogger log, CancellationToken ct)
@@ -80,7 +81,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
         await LoadAsync(ct);
         while (_at < _ops.Count && run!.Status == ActionRunStatus.Pending)
         {
-            var wait = _ops[_at].Step is { Type: FlowStep.Wait } ? _ops[_at].Step!.Minutes : null;
+            _until = null;
             var trace = await StepAsync(ct);
             if (trace != null)
             {
@@ -100,13 +101,13 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
                 run.StateJson = state.Json();
                 run.RequestHash = null;
                 if (_at >= _ops.Count) (run.Status, run.LastError) = (ActionRunStatus.Done, "");
-                else if (wait is { } minutes) run.NextAttemptAt = now.AddMinutes(minutes);
+                else if (_until is { } until) run.NextAttemptAt = until;
                 else if (Stopwatch.GetElapsedTime(started) > Slice) run.NextAttemptAt = now;
             }
             run.UpdatedAt = now;
             // Commit the record change and its checkpoint together.
             using (ActionTriggerGuard.Suppress()) await db.SaveChangesAsync(ct);
-            if (trace?.Result == TraceResult.Failed && !trace.Continued || wait != null || Stopwatch.GetElapsedTime(started) > Slice) return;
+            if (trace?.Result == TraceResult.Failed && !trace.Continued || _until != null || Stopwatch.GetElapsedTime(started) > Slice) return;
         }
         if (run!.Status != ActionRunStatus.Pending || _at < _ops.Count) return;
         run.Status = ActionRunStatus.Done;
@@ -168,7 +169,8 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
 
         JsonObject? output = step.Type switch
         {
-            FlowStep.Wait => Wait(),
+            FlowStep.Wait => Wait(DateTime.UtcNow.AddMinutes(step.Minutes!.Value)),
+            FlowStep.Review => await ReviewAsync(step, ct),
             FlowStep.Compute => new() { ["value"] = state.Value(step.Expr!) },
             FlowStep.Query => await QueryAsync(step, ct),
             FlowStep.Create => await CreateAsync(step, ct),
@@ -176,16 +178,48 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
             FlowStep.Http => await RequestAsync(step, ct),
             _ => throw new FlowStopException($"Unknown step type '{step.Type}'.")
         };
+        // A review stays the current step until somebody decides.
+        if (_until != null && step.Type == FlowStep.Review || run is { Status: ActionRunStatus.Closed }) return output;
         if (output != null) state.Out[step.Id] = output;
         _at++;
         return output?.DeepClone() as JsonObject;
     }
 
-    private JsonObject? Wait()
+    private JsonObject? Wait(DateTime until)
     {
+        _until = until;
         // The record may change while the run waits.
         if (run != null && def.TriggerKind != ActionTriggers.OnDelete && flow.Trigger.HasRecord) state.Data = null;
         return null;
+    }
+
+    private async Task<JsonObject?> ReviewAsync(FlowStep step, CancellationToken ct)
+    {
+        if (run == null)
+        {
+            var sample = samples!.TryGetValue(step.Id, out var given) ? (given as JsonObject)?["outcome"]?.ToString() : null;
+            return new() { ["outcome"] = sample is ReviewStatus.Rejected or ReviewStatus.Expired ? sample : ReviewStatus.Approved, ["reason"] = "", ["reviewer"] = "sample" };
+        }
+        await EnsureAllowedAsync(ct);
+        var review = await db.Reviews.Where(r => r.RunId == run.Id && r.StepId == step.Id && r.Status != ReviewStatus.Reassigned).OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync(ct);
+        if (review == null)
+        {
+            review = await Reviews.RequestAsync(db, run, step, state.Scope, ct);
+            return Wait(review.ExpiresAt) ?? new() { ["outcome"] = ReviewStatus.Pending };
+        }
+        var content = await Reviews.ReadAsync(db, review.TableId, review.RecordId, review.LinesTableId, ct);
+        if (content?.Digest != review.Digest)
+        {
+            await Reviews.RestartAsync(db, run, content != null, ct);
+            return new() { ["outcome"] = ReviewStatus.Superseded };
+        }
+        if (review.Status is ReviewStatus.Pending or ReviewStatus.Returned)
+        {
+            if (review.ExpiresAt > DateTime.UtcNow) return Wait(review.ExpiresAt) ?? new() { ["outcome"] = review.Status };
+            Reviews.Close(review, ReviewStatus.Expired, DateTime.UtcNow);
+        }
+        var reviewer = await db.UserAccounts.Where(u => u.Id == review.AssigneeId).Select(u => u.Username).FirstOrDefaultAsync(ct);
+        return new() { ["outcome"] = review.Status, ["reason"] = review.Reason, ["reviewer"] = reviewer ?? "" };
     }
 
     private async Task LoadAsync(CancellationToken ct)
@@ -486,7 +520,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
     // Drops record changes of a step that failed, so that saving the failure cannot save them.
     private void Discard()
     {
-        foreach (var entry in db.ChangeTracker.Entries<Record>().Where(e => e.State != EntityState.Unchanged).ToList()) entry.State = EntityState.Detached;
+        foreach (var entry in db.ChangeTracker.Entries().Where(e => e.Entity is Record or RequestReview && e.State != EntityState.Unchanged).ToList()) entry.State = EntityState.Detached;
     }
 
     private static string Short(string text) => text.Length <= 1000 ? text : text[..1000];

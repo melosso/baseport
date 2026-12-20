@@ -420,7 +420,7 @@ public static class FragmentEndpoints
         ctx.Response.Headers["X-Count-Exact"] = countExact ? "1" : "0";
     }
 
-    private static async Task<TimeZoneInfo> ZoneAsync(AppDbContext db) =>
+    internal static async Task<TimeZoneInfo> ZoneAsync(AppDbContext db) =>
         TimeZoneInfo.TryFindSystemTimeZoneById((await db.SettingsAsync())?.TimeZone ?? "UTC", out var zone) ? zone : TimeZoneInfo.Utc;
 
     private static string Open(string path) => Html.RawCell(Html.IconButton("caret-right", "Open", "navigate", path), "actions");

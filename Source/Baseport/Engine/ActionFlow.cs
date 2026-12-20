@@ -181,6 +181,22 @@ internal sealed partial record ActionFlow(int Version, FlowTrigger Trigger, IRea
                     case FlowStep.Wait:
                         if (step.Minutes is not (>= 1 and <= MaxWaitMinutes)) Report(step.Id, "Wait between 1 minute and 30 days.");
                         break;
+                    case FlowStep.Review:
+                        if (inLoop) Report(step.Id, "Move this step out of the iteration.");
+                        if (!Trigger.HasRecord || Trigger.Type == ActionTriggers.OnDelete) Report(step.Id, "Use a trigger that belongs to a record.");
+                        if (step.Expire is not (>= 1 and <= MaxWaitMinutes)) Report(step.Id, "Let a review expire after 1 minute to 30 days.");
+                        if (step.Due is { } due && (due < 1 || due > step.Expire) || step.Remind is { } remind && (remind < 1 || remind > step.Expire))
+                            Report(step.Id, "Set the due date and the reminder before the review expires.");
+                        if (step.Show is not { Count: > 0 } || step.Show.Any(n => table.Fields.Find(f => f.Name == n) is not { } shown || FieldTypes.Of(shown).Secret))
+                            Report(step.Id, "Choose the fields that the reviewer sees.");
+                        if (step.Requester != null && !table.Fields.Any(f => f.Name == step.Requester && FieldValidation.NormalizeType(f.DataType) == "text"))
+                            Report(step.Id, "Choose a text field that holds the account ID of the requester.");
+                        if (step.Lines != null && Reviews.ParentField(tables.GetValueOrDefault(step.Lines), table.Id) == null)
+                            Report(step.Id, "Choose a table for the lines that refers to this table.");
+                        Output("outcome", "text");
+                        Output("reason", "text");
+                        Output("reviewer", "text");
+                        break;
                     case FlowStep.Compute:
                         Expression(step, "Value", step.Expr, known);
                         Output("value", "any");
@@ -330,6 +346,7 @@ internal sealed record FlowStep(string Id, string Type, string? Name = null)
     internal const string Create = "create";
     internal const string Update = "update";
     internal const string Http = "http";
+    internal const string Review = "review";
 
     public string? When { get; init; }
     public IReadOnlyList<FlowBranch>? Branches { get; init; }
@@ -348,6 +365,15 @@ internal sealed record FlowStep(string Id, string Type, string? Name = null)
     public int? Limit { get; init; }
     public IReadOnlyDictionary<string, string>? Set { get; init; }
     public bool? SkipMissing { get; init; }
+
+    // Times are in minutes after the request.
+    public string? Assignee { get; init; }
+    public string? Requester { get; init; }
+    public IReadOnlyList<string>? Show { get; init; }
+    public string? Lines { get; init; }
+    public int? Due { get; init; }
+    public int? Remind { get; init; }
+    public int? Expire { get; init; }
 
     public string? Connection { get; init; }
     public string? Url { get; init; }

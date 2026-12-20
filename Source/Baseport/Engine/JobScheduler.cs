@@ -94,7 +94,9 @@ public sealed class JobScheduler : BackgroundService
 
         await RunScheduledQueriesAsync(scope, db, now, ct);
         await ActionEngine.QueueSchedulesAsync(db, now, ct);
-        await RunDueActionRunsAsync(db, now, ct);
+        await Reviews.SweepAsync(_scopes, ct);
+        // The steps above queue runs that are due right away.
+        await RunDueActionRunsAsync(db, DateTime.UtcNow, ct);
     }
 
     private const int ActionRunBatchSize = 50;

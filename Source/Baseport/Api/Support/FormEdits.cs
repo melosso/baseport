@@ -397,8 +397,7 @@ internal static class FormEdits
     private static async Task SaveAsync(AppDbContext db, PublishedForm loaded, Record row, string trigger, CancellationToken ct)
     {
         using var guard = ActionTriggerGuard.Suppress();
-        foreach (var action in FormContract.Read(loaded.Form.ContractJson)!.Workflows.Where(w => w.TableId == row.TableId && w.Trigger == trigger))
-            ActionEngine.Enqueue(db, row.TableId, row.Id, trigger, action.ActionId, action.Version, loaded.Caller.Id);
+        await ActionEngine.EnqueueFormRunsAsync(db, FormContract.Read(loaded.Form.ContractJson)!, row, trigger, loaded.Caller.Id, ct);
         await db.SaveChangesAsync(ct);
     }
 }
