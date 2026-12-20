@@ -47,11 +47,13 @@ public static class FormEndpoints
                 Description = Str(body, "description"),
                 LayoutJson = Str(body, "layoutJson", "[]"),
                 ConfigJson = body.ContainsKey("configJson") ? Str(body, "configJson") : "{}",
-                IsPublished = Bool(body, "isPublished") ?? true,
+                Distribution = Str(body, "distribution", FormDistribution.Standalone),
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
 
+            if (!FormDistribution.IsKnown(form.Distribution)) return Results.BadRequest(new { errors = new[] { "Make the form available as standalone or apps." } });
+            form.Release(Bool(body, "isPublished") ?? true);
             if (await ReviewLegacyAsync(db, ctx, form, table, ct) is { } problem) return problem;
             db.FormConfigs.Add(form);
             form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
@@ -98,7 +100,7 @@ public static class FormEndpoints
                     return Results.BadRequest(new { errors = new[] { FormAccess.AudienceRequired } });
                 form.ConfigJson = next;
             }
-            if (Bool(patch, "isPublished") is { } published) form.IsPublished = published;
+            if (Bool(patch, "isPublished") is { } published) form.Release(published);
 
             if (await ReviewLegacyAsync(db, ctx, form, table, ct) is { } problem) return problem;
             form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
@@ -121,7 +123,7 @@ public static class FormEndpoints
 
         app.MapGet("/api/_admin/forms/{fpid}/preview-token", async (AppDbContext db, string fpid) =>
         {
-            if (!await db.FormConfigs.AnyAsync(f => f.Id == fpid)) return Results.NotFound();
+            if (!await db.FormConfigs.AnyAsync(f => f.Id == fpid && f.Distribution == FormDistribution.Standalone)) return Results.NotFound();
             return Results.Ok(new { url = $"/preview/{fpid}?token={PreviewAuth.Issue(fpid)}" });
         });
 
@@ -804,7 +806,8 @@ $$"""
         ctx.Items[AdminAuth.ResolvedKey] = "";
         var placed = ctx.Request.RouteValues.ContainsKey("appId");
         var placement = placed ? await PortalAccess.PlacementAsync(db, ctx, fpid, ct) : null;
-        var form = placed ? placement?.Form : await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid && f.IsPublished, ct);
+        var form = placed ? placement?.Form : await db.FormConfigs.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fpid && f.IsPublished &&
+            f.Distribution == FormDistribution.Standalone, ct);
         if (form is null || FormPlan.Read(form.LayoutJson) is not { } plan) return null;
         var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == form.TableId, ct);
         if (table is null) return null;

@@ -147,6 +147,8 @@ Choose **Public** or **Sign-in required** in the editor before publishing. For e
 
 The audience applies to the whole form, including the hosted page, schema, references and child requests. Use separate forms for public intake and private lookup. A protected form returns 404 to an unauthenticated caller. Once you set an audience, include it in subsequent edits. Explicitly select `public` to reopen a protected form.
 
+**Only in apps** removes the standalone link. Set `distribution` to `apps` on the draft document and publish it. The hosted page, the embed and `/api/forms/{formId}` then return 404, and the form is available only inside [apps](./apps.md) that use it. It requires sign-in. An update without `distribution` keeps the current setting. To reopen the link, select another audience and publish again.
+
 Table and field rules still apply. The server filters rows before lookup and paging, hides restricted values, checks submitted references and enforces customer scope on writes. A scoped table requires an authenticated form. If a form stops working after an upgrade, check the audience, access rules and proxy method before republishing.
 
 ## Action methods

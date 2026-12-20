@@ -309,9 +309,27 @@ public sealed class FormConfig
     public string? DraftAuthorId { get; set; }
     public string EditRevision { get; set; } = Ids.NewShortId(12);
     public string PublishedRevision { get; set; } = Ids.NewShortId(12);
+    // An app-only release never sets IsPublished, so nothing that serves the standalone link can find it.
     public bool IsPublished { get; set; } = true;
+    public string Distribution { get; set; } = FormDistribution.Standalone;
+    public bool IsReleasedToApps { get; set; }
+    public bool IsReleased => IsPublished || IsReleasedToApps;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+
+    internal void Release(bool live)
+    {
+        IsPublished = live && Distribution == FormDistribution.Standalone;
+        IsReleasedToApps = live && !IsPublished;
+    }
+}
+
+public static class FormDistribution
+{
+    public const string Standalone = "standalone";
+    public const string Apps = "apps";
+
+    public static bool IsKnown(string? value) => value is Standalone or Apps;
 }
 
 public sealed class ActionDef

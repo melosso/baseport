@@ -106,7 +106,15 @@ function contractDetails(body, contract, doc) {
     if (!contract) return;
     const tableName = (id) => currentTables.find((t) => t.id === id)?.name || id;
     const operations = Object.keys(contract.operations).filter((name) => contract.operations[name]);
-    formProperty(body, 'Audience', contract.audience === 'authenticated' ? 'Sign-in required' : 'Public');
+    formProperty(
+        body,
+        'Audience',
+        doc.distribution === 'apps'
+            ? 'Only in apps, sign-in required'
+            : contract.audience === 'authenticated'
+              ? 'Sign-in required'
+              : 'Public'
+    );
     formProperty(body, 'Actions', operations.join(', ') || 'None');
     if (doc.config.ownerField) formProperty(body, 'Owner', doc.config.ownerField);
     if (doc.config.statusField)
@@ -288,7 +296,7 @@ async function reviewForm() {
     }
     if (
         confirm &&
-        comparison.changes.some((c) => c === 'permissions' || c === 'actions' || c === 'fields' || c === 'file storage')
+        comparison.changes.some((c) => ['permissions', 'availability', 'actions', 'fields', 'file storage'].includes(c))
     ) {
         const consent = ui.field('Allow this audience to use the fields and actions shown', { type: 'checkbox' });
         confirm.disabled = true;

@@ -14,7 +14,8 @@ internal static class FormApprovals
         string? DecidedBy, DateTime? DecidedAt, string? Reason, bool CanDecide, bool CanWithdraw);
 
     internal static string Digest(FormConfig form) => ActionRunner.Hash(JsonSerializer.Serialize(
-        new { form.Id, form.Title, form.Description, form.Actions, form.IsReadOnly, form.LayoutJson, form.ConfigJson, form.ContractJson }));
+        new { form.Id, form.Title, form.Description, form.Actions, form.IsReadOnly, form.LayoutJson, form.ConfigJson, form.ContractJson }) +
+        (form.Distribution == FormDistribution.Standalone ? "" : form.Distribution));
 
     internal static async Task<bool> RequiredAsync(AppDbContext db) => (await db.SettingsAsync())?.FormApprovalRequired == true;
 

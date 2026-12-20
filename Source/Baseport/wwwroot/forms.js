@@ -151,7 +151,7 @@ function showDraft(editor, tag) {
         };
     loadTableFields(editor.tableId);
     applyFormShape(editor.kind, doc.actions);
-    applyKindConfig(doc.config);
+    applyKindConfig(doc.config, doc.distribution);
     formSession.originalConfig = doc.config;
     formSession.initialConfig = structuredClone(editorConfig());
     formSession.initialLayout = JSON.stringify(layout);
@@ -239,8 +239,9 @@ function onActionsChange() {
         return;
     }
     formConfigDraft = editorConfig();
+    const distribution = formDistribution();
     applyFormShape(formKind, picked);
-    applyKindConfig(formConfigDraft);
+    applyKindConfig(formConfigDraft, distribution);
 }
 
 function loadTableFields(tableId) {
@@ -321,17 +322,22 @@ function renderKindFieldPickers(config) {
             .join('');
 }
 
-function renderFormAccess(cfg) {
+function formDistribution() {
+    return document.getElementById('formAudience')?.value === 'apps' ? 'apps' : 'standalone';
+}
+
+function renderFormAccess(cfg, distribution) {
     const panel = document.getElementById('formAccess');
     const owned = formActions.includes('view') || !!cfg.ownerField;
     panel.replaceChildren(
         ui.field('Audience', {
             id: 'formAudience',
             type: 'select',
-            value: cfg.audience || 'public',
+            value: distribution === 'apps' ? 'apps' : cfg.audience || 'public',
             options: [
                 ['public', 'Public'],
-                ['authenticated', 'Sign-in required']
+                ['authenticated', 'Sign-in required'],
+                ['apps', 'Only in apps']
             ]
         })
     );
@@ -369,7 +375,8 @@ function renderFormAccess(cfg) {
 }
 
 function collectFormAccess() {
-    const cfg = { audience: document.getElementById('formAudience')?.value || 'public' };
+    const audience = document.getElementById('formAudience')?.value || 'public';
+    const cfg = { audience: audience === 'apps' ? 'authenticated' : audience };
     const owner = document.getElementById('formOwner')?.value;
     const status = document.getElementById('formStatus')?.value;
     if (owner) cfg.ownerField = owner;
@@ -387,8 +394,8 @@ function collectFormAccess() {
     return cfg;
 }
 
-function applyKindConfig(cfg) {
-    renderFormAccess(cfg);
+function applyKindConfig(cfg, distribution) {
+    renderFormAccess(cfg, distribution);
     formConfigDraft = cfg || {};
     renderFormPricing();
     const renderers = cfg.renderers || {};
@@ -957,7 +964,8 @@ function formSnapshot() {
             formKind === 'list' || JSON.stringify(layout) === formSession.initialLayout
                 ? formSession.originalLayout
                 : layout,
-        config: editorConfig()
+        config: editorConfig(),
+        distribution: formDistribution()
     };
 }
 
@@ -1005,8 +1013,13 @@ function updateFormState() {
                   ? 'Draft saved'
                   : '';
     if (creating) return;
-    document.getElementById('formAudienceHint').textContent =
-        document.getElementById('formAudience')?.value === 'authenticated' ? ' · Sign-in required' : ' · Public';
+    document.getElementById('formAudienceHint').textContent = {
+        authenticated: ' · Sign-in required',
+        apps: ' · Only in apps'
+    }[document.getElementById('formAudience')?.value] || ' · Public';
+    document
+        .querySelectorAll('#formLive [data-live]')
+        .forEach((button) => button.classList.toggle('hidden', editor.distribution === 'apps'));
     document.getElementById('formEditorHint').innerText = editor.isPublished
         ? editor.latestVersion
             ? `Live v${editor.latestVersion}`
@@ -1245,7 +1258,7 @@ function moreFormTools() {
                 )
             );
     }
-    if (formSession.mode !== 'test' && formSession.editor.isPublished)
+    if (formSession.mode !== 'test' && formSession.editor.isPublished && formSession.editor.distribution !== 'apps')
         actions.append(
             ui.button('Open live form', openLiveForm, { variant: 'btn-outline' }),
             ui.button('Copy live link', copyLiveForm, { variant: 'btn-outline' })
@@ -2799,7 +2812,7 @@ function restoreFormEdit(offset) {
         document.getElementById('formTitle').value = doc.title;
         document.getElementById('formDescription').value = doc.description;
         applyFormShape(formKind, doc.actions);
-        applyKindConfig(doc.config);
+        applyKindConfig(doc.config, doc.distribution);
         if (formKind === 'form') renderCanvas();
         session.index = next;
         syncFormHistory();

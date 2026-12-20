@@ -19,7 +19,7 @@ Apps require **public authentication** (Settings > Authentication), because ever
 | A table         | A list screen and a screen to create records                                             |
 | A table, owner  | The same, plus a details screen. Members see and edit only the records that they created |
 
-Starting from a table reuses published forms that fit and creates drafts for the others. Publish those drafts, then select **More > Use latest form versions**.
+Starting from a table reuses published forms that fit and creates drafts for the others. The new drafts are only available in apps. Publish those drafts, then select **More > Use latest form versions**.
 
 The owner field is a text field on the table. The server stores the account ID in it.
 

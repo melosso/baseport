@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219213818_Apps";
+    public override string LastMigrationId => "20261220075750_FormDistribution";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -623,6 +623,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("Distribution")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("DraftAuthorId")
                     .HasColumnType("TEXT");
 
@@ -638,6 +642,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsReadOnly")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsReleasedToApps")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Kind")

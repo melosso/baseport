@@ -166,7 +166,7 @@ public static class FragmentEndpoints
             var users = await db.UserAccounts.Where(u => authors.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             var forms = entries.Select(e => e.Form);
             var inReview = entries.Where(e => e.InReview).Select(e => e.Form.Id).ToHashSet();
-            string StatusOf(FormConfig f) => inReview.Contains(f.Id) ? "In review" : f.IsPublished
+            string StatusOf(FormConfig f) => inReview.Contains(f.Id) ? "In review" : f.IsReleased
                 ? f.DraftJson == null ? "Published" : "Unpublished changes"
                 : latest[f.Id] == null ? "Draft" : "Unpublished";
 
@@ -196,13 +196,13 @@ public static class FragmentEndpoints
                 var release = latest[f.Id];
                 var author = f.DraftAuthorId ?? release?.AuthorId;
                 var editor = author == null ? "Unknown" : users.GetValueOrDefault(author) ?? author;
-                var shown = f.IsPublished ? FormDocument.Published(f) : FormDocument.Current(f);
+                var shown = f.IsReleased ? FormDocument.Published(f) : FormDocument.Current(f);
                 var (icon, color, kinds) = f.Kind == FormKinds.List ? ("list-bullets", "green", "List")
                     : shown.Actions.Contains(FormActions.Submit) ? ("clipboard-text", "blue", Actions(shown.Actions))
                     : ("magnifying-glass", "orange", Actions(shown.Actions));
-                var audience = shown.Config.TryGetProperty("audience", out var value) && value.ToString() == "authenticated"
+                var audience = (shown.Distribution ?? f.Distribution) == FormDistribution.Apps ? "Apps only" : shown.Config.TryGetProperty("audience", out var value) && value.ToString() == "authenticated"
                     ? "Sign-in required" : "Public";
-                var version = f.IsPublished && release != null
+                var version = f.IsReleased && release != null
                     ? $" <span class=\"muted\" title=\"{(release.PublishedAt is { } at ? Html.When(at, zone) : "")}\">v{release.Version}</span>" : "";
                 var embed = f.IsPublished
                     ? Html.IconButton("copy", "Copy embed code", "copyEmbed", $"{origin}/embed.js?id={f.Id}") : "";
@@ -212,7 +212,7 @@ public static class FragmentEndpoints
                     .Append(Description(shown.Description))
                     .Append(Html.Cell(kinds))
                     .Append(Html.Cell(tables.GetValueOrDefault(f.TableId) ?? "-"))
-                    .Append(Html.RawCell(Status(StatusOf(f), f.IsPublished) + version))
+                    .Append(Html.RawCell(Status(StatusOf(f), f.IsReleased) + version))
                     .Append(Html.Cell(audience))
                     .Append(Html.Cell(editor))
                     .Append(Html.RawCell(embed))

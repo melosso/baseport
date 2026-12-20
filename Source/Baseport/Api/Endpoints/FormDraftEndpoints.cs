@@ -42,7 +42,7 @@ public static class FormDraftEndpoints
             if (CheckRevision(ctx, form) is { } refusal) return refusal;
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
             var prior = rebind == true ? null : FormDocument.Current(form);
-            return await SaveDraftAsync(db, ctx, form, document with { Contract = prior?.Contract, NeedsReview = prior?.NeedsReview == true }, ct);
+            return await SaveDraftAsync(db, ctx, form, document with { Contract = prior?.Contract, NeedsReview = prior?.NeedsReview == true, Distribution = document.Distribution ?? FormDocument.Current(form).Distribution }, ct);
         });
 
         forms.MapPost("/{fpid}/preview", async (AppDbContext db, HttpContext ctx, string fpid, FormDocument document, CancellationToken ct) =>
@@ -85,7 +85,7 @@ public static class FormDraftEndpoints
                 reviewed.ToString() != ActionRunner.Hash(review.Proposed.Json()))
                 return ApiProblems.Write(ctx, ApiProblem.PreconditionFailed, "The form contract changed. Reload and review it again.");
             document.ApplyTo(form);
-            form.IsPublished = true;
+            form.Release(true);
             form.DraftJson = null;
             if (await SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
             await tx.CommitAsync(ct);
@@ -133,9 +133,9 @@ public static class FormDraftEndpoints
             var form = await db.FormConfigs.FindAsync([fpid], ct);
             if (form is null) return Results.NotFound();
             if (CheckRevision(ctx, form) is { } refusal) return refusal;
-            form.IsPublished = false;
+            form.Release(false);
             if (await SaveRevisionAsync(db, form, ctx, true, ct) is { } conflict) return conflict;
-            return Results.Ok(new { form.Id, form.IsPublished });
+            return Results.Ok(new { form.Id, IsPublished = false });
         });
 
         forms.MapGet("/{fpid}/releases", async (AppDbContext db, HttpContext ctx, string fpid, int? page, int? pageSize, CancellationToken ct) =>
@@ -197,12 +197,17 @@ public static class FormDraftEndpoints
                 return ApiProblems.Write(ctx, ApiProblem.Conflict, "Confirm replacing the existing draft with replaceDraft=true.");
             var document = JsonSerializer.Deserialize<FormDocument>(release.DocumentJson, JsonSerializerOptions.Web)!;
             if (!document.IsWellFormed(form.Kind)) return InvalidDocument(ctx);
-            return await SaveDraftAsync(db, ctx, form, document with { Contract = FormContract.Read(release.ContractJson), NeedsReview = release.ContractJson == null }, ct);
+            return await SaveDraftAsync(db, ctx, form, document with
+            {
+                Contract = FormContract.Read(release.ContractJson),
+                NeedsReview = release.ContractJson == null,
+                Distribution = FormDocument.Current(form).Distribution
+            }, ct);
         });
     }
 
     internal static async Task<(FormConfig Form, FormReview Review)> AddDraftAsync(AppDbContext db, HttpContext ctx, TableDefinition table,
-        string kind, FormDocument document, CancellationToken ct)
+        string kind, FormDocument document, CancellationToken ct, string distribution = FormDistribution.Standalone)
     {
         var now = DateTime.UtcNow;
         var form = new FormConfig
@@ -212,6 +217,7 @@ public static class FormDraftEndpoints
             Kind = kind,
             Title = document.Title.Trim(),
             IsPublished = false,
+            Distribution = document.Distribution ?? distribution,
             DraftAuthorId = AdminAuth.UserIdFor(ctx),
             CreatedAt = now,
             UpdatedAt = now
@@ -244,7 +250,7 @@ public static class FormDraftEndpoints
         document = review.Document;
         form.DraftJson = JsonSerializer.Serialize(document, JsonSerializerOptions.Web);
         form.DraftAuthorId = AdminAuth.UserIdFor(ctx);
-        if (!form.IsPublished) form.Title = document.Title.Trim();
+        if (!form.IsReleased) form.Title = document.Title.Trim();
         if (await SaveRevisionAsync(db, form, ctx, false, ct) is { } conflict) return conflict;
         return await EditorAsync(db, ctx, form, review, await LastVersionAsync(db, form.Id, ct), ct);
     }
@@ -295,6 +301,7 @@ public static class FormDraftEndpoints
         if (before.GetValue<string>(nameof(form.ConfigJson)) != form.ConfigJson) changes.Add("settings");
         if (before.GetValue<string>(nameof(form.Actions)) != form.Actions) changes.Add("actions");
         if (before.GetValue<bool>(nameof(form.IsReadOnly)) != form.IsReadOnly) changes.Add("read-only access");
+        if (before.GetValue<string>(nameof(form.Distribution)) != form.Distribution) changes.Add("availability");
         if (FormContract.Read(form.ContractJson) is { } contract)
             changes.AddRange(contract.Changes(FormContract.Read(before.GetValue<string?>(nameof(form.ContractJson)))).Except(changes));
         return changes.Count == 0 ? "Republished" : "Changed " + string.Join(", ", changes);
@@ -312,6 +319,9 @@ public static class FormDraftEndpoints
             issues.Add(new("bindings.review", form.Id, "contract", "This version predates stable bindings. Review the proposed fields and save with rebind=true."));
         if (FormAccess.DropsAudience(form, document.Config.GetRawText()))
             issues.Add(new("audience.required", form.Id, "config.audience", FormAccess.AudienceRequired));
+        if ((document.Distribution ?? form.Distribution) != FormDistribution.Standalone &&
+            (!document.Config.TryGetProperty("audience", out var audience) || audience.ToString() != "authenticated"))
+            issues.Add(new("distribution.audience", form.Id, "config.audience", "A form that is only available in apps requires sign-in."));
         issues.AddRange(await FormEndpoints.ValidateDefinitionAsync(db, review.Document.Candidate(form), table, ct));
         return review with { Diagnostics = issues };
     }
@@ -333,7 +343,8 @@ public static class FormDraftEndpoints
             form.Id,
             form.TableId,
             form.Kind,
-            form.IsPublished,
+            IsPublished = form.IsReleased,
+            form.Distribution,
             HasDraft = form.DraftJson is not null,
             form.PublishedRevision,
             latestVersion,
@@ -342,7 +353,8 @@ public static class FormDraftEndpoints
             review.Diagnostics,
             Apps = await PortalAccess.UsedByAsync(db, form.Id, ct),
             Approval = await FormApprovals.ViewAsync(db, ctx, form, review, ct),
-            Comparison = new { Changes = review.Proposed.Changes(live), Previous = live, review.Proposed }
+            Comparison = new { Changes = review.Document.Distribution is { } next && next != form.Distribution
+                ? review.Proposed.Changes(live).Append("availability") : review.Proposed.Changes(live), Previous = live, review.Proposed }
         }, statusCode: status);
     }
 
@@ -367,15 +379,15 @@ public static class FormDraftEndpoints
     internal static async Task<IResult?> SaveRevisionAsync(
         AppDbContext db, FormConfig form, HttpContext ctx, bool publicationChanged, CancellationToken ct)
     {
-        if (await FormApprovals.CheckReleaseAsync(db, ctx, form, publicationChanged && form.IsPublished, ct) is { } refused) return refused;
+        if (await FormApprovals.CheckReleaseAsync(db, ctx, form, publicationChanged && form.IsReleased, ct) is { } refused) return refused;
         form.UpdatedAt = DateTime.UtcNow;
         form.EditRevision = Ids.NewShortId(12);
         if (publicationChanged) form.PublishedRevision = Ids.NewShortId(12);
-        if (publicationChanged && form.IsPublished) await RecordReleaseAsync(db, form, ctx, ct);
+        if (publicationChanged && form.IsReleased) await RecordReleaseAsync(db, form, ctx, ct);
         await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Stale(ctx); }
-        if (publicationChanged && !form.IsPublished)
+        if (publicationChanged && !form.IsReleased)
             await db.FormReleases.Where(r => r.FormId == form.Id && r.RevokedAt == null)
                 .ExecuteUpdateAsync(r => r.SetProperty(x => x.RevokedAt, form.UpdatedAt), ct);
         if (tx != null) await tx.CommitAsync(ct);

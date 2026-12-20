@@ -229,7 +229,7 @@ public static class PortalAdminEndpoints
                 if (owner != null) config["ownerField"] = owner;
                 foreach (var setting in generated.Config.EnumerateObject()) config[setting.Name] = setting.Value;
                 generated = generated with { Config = JsonSerializer.SerializeToElement(config), Actions = kind == FormKinds.List ? [] : operations };
-                form = (await FormDraftEndpoints.AddDraftAsync(db, ctx, table, kind, generated, ct)).Form.Id;
+                form = (await FormDraftEndpoints.AddDraftAsync(db, ctx, table, kind, generated, ct, FormDistribution.Apps)).Form.Id;
                 sources.Add((form, null, new(new FormConfig { Kind = kind }, table.Id, operations, null)));
             }
             return new(Ids.NewShortId(12), PortalBlock.Placement, "", form, release, operations, target);
