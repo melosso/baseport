@@ -258,7 +258,11 @@ public sealed class PortalSubjectTests : FormTestHost
         var document = current.Document.DeepClone();
         document["screens"]![0]!["columns"]![0]!.AsArray().Add(new JsonObject
         {
-            ["id"] = _button, ["type"] = "button", ["text"] = "Check", ["openFrom"] = _list, ["action"] = action.Id
+            ["id"] = _button,
+            ["type"] = "button",
+            ["text"] = "Check",
+            ["openFrom"] = _list,
+            ["action"] = action.Id
         });
         var saved = await SendAsync("PUT", AppRoute + "/draft", app: _app, body: document, tag: current.Tag);
         AssertStatus(200, saved);
