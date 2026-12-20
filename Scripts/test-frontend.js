@@ -2325,7 +2325,8 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [{id:'lines', rows:()=>[{Sku:'A'}], reset() {}}],
         checkAnswers = () => true, extractFormData = () => ({Reference:'X',Hidden:'inactive'}),
-        toast = () => {}, triggerReactiveUpdate = () => {};
+        toast = () => {}, triggerReactiveUpdate = () => {}, window = new EventTarget();
+        let validationMessage;
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
         )(formEl, fetch, class {}, portal);
@@ -2390,6 +2391,7 @@ test('PricedOrderIsReviewedBeforeSubmission', async () => {
         formConfig = {publishedRevision:'revision', requiresQuote:true, requiresSubmission:true}, randomUuid = () => crypto.randomUUID(),
         pendingChildTables = [], checkAnswers = () => true, extractFormData = () => ({...values}),
         orderSummary = () => ({ dataset: {}, append() {}, remove() {} }), toast = () => {}, triggerReactiveUpdate = () => {};
+        let validationMessage;
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
     )(formEl, fetch, class {}, document, values);
@@ -3734,6 +3736,44 @@ test('SafeHtmlStripsStyle', () => {
     const src = read('embed.js');
     const body = src.slice(src.indexOf('function setSafeHtml('), src.indexOf('function safeEval('));
     assert.ok(/name === 'style'/.test(body), 'setSafeHtml keeps style attributes');
+});
+
+test('BackClosesInnermostDialog', () => {
+    const src = read('embed.js');
+    const body = src.slice(src.indexOf('const sheets = [];'), src.indexOf('    function mountBaseportForm('));
+    const window = new EventTarget();
+    let entries = 0;
+    window.location = { href: '/portal' };
+    window.history = {
+        pushState: () => entries++,
+        back() {
+            entries--;
+            window.dispatchEvent(new Event('popstate'));
+        }
+    };
+    const document = {
+        createElement: () =>
+            Object.assign(new EventTarget(), {
+                open: true,
+                setAttribute() {},
+                append() {},
+                remove() {},
+                close() {
+                    this.open = false;
+                    this.dispatchEvent(new Event('close'));
+                }
+            })
+    };
+    const openSheet = new Function('window', 'document', `${body} return openSheet;`)(window, document);
+    const host = { append() {} };
+    const outer = openSheet('Feedback', host, true).dialog;
+    const inner = openSheet('Asset', host, true).dialog;
+
+    window.history.back();
+    assert.deepStrictEqual([inner.open, outer.open, entries], [false, true, 1]);
+
+    outer.close();
+    assert.equal(entries, 0);
 });
 
 let stray = 0;

@@ -116,7 +116,8 @@ public abstract class FormTestHost : IDisposable
         string? app = null,
         string? screen = null,
         string? appRevision = null,
-        string? user = null)
+        string? user = null,
+        string? context = null)
     {
         var route = Routes.Single(e => e.RoutePattern.RawText!.TrimEnd('/') == path &&
             e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
@@ -152,6 +153,7 @@ public abstract class FormTestHost : IDisposable
         if (app != null) values["appId"] = app;
         if (screen != null) values["screenId"] = screen;
         if (user != null) values["userId"] = user;
+        if (context != null) request.Headers[PortalSubject.Header] = context;
         if (appRevision != null) request.Headers[PortalAccess.RevisionHeader] = appRevision;
 
         if (query != null) request.QueryString = new QueryString(query);

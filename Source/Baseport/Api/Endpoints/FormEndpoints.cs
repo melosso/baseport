@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Baseport;
 
@@ -147,8 +148,9 @@ $$"""
         });
 
         MapOperations(app.MapGroup("/api/forms/{fpid}"), policy => policy);
-        MapOperations(app.MapGroup("/api/portal/apps/{appId}/screens/{screenId}/placements/{fpid}")
-            .AddEndpointFilter(PortalAccess.CheckAsync), _ => RateLimit.Portal);
+        var placements = app.MapGroup("/api/portal/apps/{appId}/screens/{screenId}/placements/{fpid}").AddEndpointFilter(PortalAccess.CheckAsync);
+        MapOperations(placements, _ => RateLimit.Portal);
+        placements.MapPost("/context", ContextAsync).RequireRateLimiting(RateLimit.Portal);
 
         static void MapOperations(RouteGroupBuilder group, Func<string, string> limit)
         {
@@ -182,7 +184,7 @@ $$"""
                 var (_, childFields, block) = await ChildTableBlockAsync(db, table, plan.Children.FirstOrDefault(c => c.ComponentId == component), ctx.RequestAborted);
                 field = block == null ? null : VisibleChildColumns(childFields, block).FirstOrDefault(f => f.Name == fieldName && FormPlan.Editable(f));
             }
-            if (field is null || FieldValidation.NormalizeType(field.DataType) != "reference") return Results.NotFound();
+            if (field is null || field.Id == loaded.Placement?.Subject || FieldValidation.NormalizeType(field.DataType) != "reference") return Results.NotFound();
 
             var targetId = FieldValidation.RefTableId(field.OptionsJson);
             if (targetId is null || string.IsNullOrWhiteSpace(q)) return Results.Ok(new { rows = Array.Empty<object>() });
@@ -573,6 +575,25 @@ $$"""
         ctx.Request.Headers.TryGetValue("X-Form-Revision", out var revision) && revision.ToString() != form.PublishedRevision
             ? RevisionConflict(ctx) : null;
 
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record ContextRequest(string Source, string Record);
+
+    private static async Task<IResult> ContextAsync(AppDbContext db, HttpContext ctx, string fpid, ContextRequest body, CancellationToken ct)
+    {
+        if (await LoadAsync(db, fpid, ctx) is not { Methods.Submit: true, Placement: { Subject: not null } placement } loaded ||
+            body.Source != placement.OpenFrom || body.Record == null || !FormAccess.IsId(body.Record) ||
+            loaded.Fields.Find(f => f.Id == placement.Subject) is not { } field ||
+            !await PortalSubject.IsListedAsync(db, ctx, placement, body.Record)) return Results.NotFound();
+        var labels = await ReferenceLabelsAsync(db, FormContract.Read(loaded.Form.ContractJson)!, loaded.Caller, [(field, body.Record)], ct);
+        return Results.Ok(new
+        {
+            token = PortalSubject.Issue(ctx, loaded.Caller.Id!, placement, body.Record),
+            field = field.Name,
+            record = body.Record,
+            label = labels.GetValueOrDefault(body.Record, "Selected record")
+        });
+    }
+
     private static async Task<IResult> CompleteAsync(AppDbContext db, HttpContext ctx, string fpid, CancellationToken ct)
     {
         if (await LoadAsync(db, fpid, ctx) is not { } initial || initial.Table.IsProxy) return Results.NotFound();
@@ -591,6 +612,14 @@ $$"""
                 current.Placement?.ReleaseId != initial.Placement?.ReleaseId)
                 return RevisionConflict(ctx);
             if (current.Table.IsProxy || !current.Methods.Submit) return Results.NotFound();
+            var subject = current.Placement?.Subject is { } id ? current.Fields.Find(f => f.Id == id)?.Name : null;
+            if (current.Placement is { Subject: not null } placement)
+            {
+                if (subject == null || placement.Selected is not { } selected)
+                    return ApiProblems.Write(ctx, ApiProblem.Conflict, "This selection expired. Close the form and select the row again.");
+                if (!await PortalSubject.IsListedAsync(db, ctx, placement, selected)) return Results.NotFound();
+                request.Parent[subject] = selected;
+            }
             var result = await FormSubmission.SaveAsync(db, ctx, current, request, installed, ct);
             if (result.Error is not null) return result.Error;
             ct.ThrowIfCancellationRequested();

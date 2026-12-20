@@ -47,6 +47,7 @@ public static class PortalAdminEndpoints
                         // The table of the containing form, when this form is saved with another one.
                         ParentTableId = await ParentTableAsync(db, source.Form, ct),
                         ParentField = RelatedForm.ParentOf(source.Form),
+                        Subjects = PortalSubject.Choices(source).Select(f => new { f.Id, Label = f.Label.Length > 0 ? f.Label : f.Name, TableId = FieldValidation.RefTableId(f.OptionsJson) }),
                         Fields = FormPlan.Read(source.Form.LayoutJson)?.Bindings.Keys ?? [],
                         Table = tables.GetValueOrDefault(source.TableId),
                         source.Operations,

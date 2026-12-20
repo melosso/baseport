@@ -102,6 +102,7 @@ public static class QueryEngine
         Cursor? cursor = null,
         string? systemSort = null,
         bool literal = false,
+        string? recordId = null,
         CancellationToken ct = default)
     {
         page = Math.Max(1, page);
@@ -112,6 +113,12 @@ public static class QueryEngine
 
         if (accessFields is not null && RecordAccess.ListClause(table, accessFields, "r", access, args) is { } clause)
             where += $" AND ({clause})";
+
+        if (recordId != null)
+        {
+            where += $" AND r.\"Id\" = {{{args.Count}}}";
+            args.Add(recordId);
+        }
 
         foreach (var f in filters ?? Array.Empty<Filter>())
         {

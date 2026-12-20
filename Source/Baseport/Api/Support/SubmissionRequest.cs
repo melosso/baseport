@@ -99,6 +99,7 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
 
         JsonNode? document = recordId == null ? Canonical(root) : new JsonArray(ctx.Request.Headers.IfMatch.ToString(), Canonical(root));
         if (published.Placement is { } placement) document = new JsonArray(placement.ReleaseId, document);
+        if (published.Placement?.Selected is { } selected) document = new JsonArray(selected, document);
         // The retry key stays out of storage so a digest cannot be used to guess a password input offline.
         var digest = Convert.ToHexString(HMACSHA256.HashData(Guid.Parse(key).ToByteArray(), JsonSerializer.SerializeToUtf8Bytes(new
         {

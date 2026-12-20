@@ -36,6 +36,24 @@ A screen has one or two columns. Two columns stack on narrow screens, left colum
 
 A list can open a screen that shows the selected record. **Back** returns to the same search and page.
 
+## Forms in a dialog
+
+**Open** on a form decides where it appears.
+
+| Open                 | Result                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| On the screen        | The form is part of the screen                                                                 |
+| From a button        | A button opens the form, such as **Request leave**                                             |
+| From a row of a list | Every row of a list on the same screen gets a button, such as **Give feedback** in a directory |
+
+A form in a dialog only creates records. It saves separately: other answers on the screen stay unsaved. Lists on the screen reload after saving and keep their search and page. Cancel, Escape and the browser's Back button close the dialog without saving.
+
+A form that opens from a row needs a reference field to the table of the list, without a condition. Select it under **Selected row fills**. Visitors see the selected row but cannot change it.
+
+To save rows together with a form instead, [reuse a form for the rows](forms.md#reuse-a-form-for-the-rows).
+
+## Appearance
+
 **More > App settings** sets the title, accent color, font and spacing for all screens.
 
 | Limit                 | Value |
@@ -69,4 +87,11 @@ Changing or deleting a table field is refused while a live app uses a form versi
 
 Every request checks the session, the membership, the screen, the published version and the allowed operations. A missing session returns `401` from the API and opens the sign-in page in the browser. An unknown, withdrawn or unshared app or screen returns `404`.
 
-The form remains available at its own address as well. Withdraw the form to close both.
+A form with the audience **Only in apps** has no address of its own. A form with another audience also remains available there. Withdraw the form to close both.
+
+A form that opens from a row needs proof of the selection. Request it with `POST …/placements/{placementId}/context` and the body `{"source": "<list placement>", "record": "<record ID>"}`. Send the returned `token` as `X-Portal-Context` with the submission within five minutes. The server checks that the row is still in the list and stores it, whatever the submission contains.
+
+| Response | Cause                                                             |
+| -------- | ----------------------------------------------------------------- |
+| `404`    | The row is not in the list, or is no longer visible to the member |
+| `409`    | The proof is missing, expired or belongs to another account       |

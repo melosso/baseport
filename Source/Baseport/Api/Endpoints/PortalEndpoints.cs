@@ -62,7 +62,8 @@ public static class PortalEndpoints
                         b.Type,
                         b.Text,
                         Operations = b.Operations ?? [],
-                        Target = view.Targets.GetValueOrDefault(b.Id)
+                        Target = view.Targets.GetValueOrDefault(b.Id),
+                        b.OpenFrom
                     }))
                 }
             }));
@@ -121,12 +122,17 @@ public static class PortalEndpoints
                 {
                     if (target != null) body.Append($"<p><a class=\"portal-button\" href=\"{root}/{target}\">{Html.Text(block.Text)}</a></p>");
                 }
-                else
+                else if (block.OpenFrom is null or PortalBlock.FromButton)
                 {
                     // A screen without a selected record shows the form as a new entry when that is allowed.
                     var open = record != null && block.Allows(FormActions.View) ? record : "";
                     var link = target ?? (block.Allows(FormActions.View) ? view.Screen.Id : null);
-                    body.Append($"<section><script src=\"/embed.js?id={block.Id}\" data-record=\"{open}\" data-app=\"{view.Id}\" data-screen=\"{view.Screen.Id}\" data-revision=\"{view.Revision}\" data-open=\"{(link == null ? "" : $"{root}/{link}")}\"></script></section>");
+                    var launches = view.Screen.Blocks.Where(b => b.OpenFrom == block.Id).Select(b => new { b.Id, Label = b.Text });
+                    var dialog = block.OpenFrom == null ? $"data-launch=\"{Html.Text(JsonSerializer.Serialize(launches, JsonSerializerOptions.Web))}\"" : $"data-button=\"{Html.Text(block.Text)}\"";
+                    // One list keeps its search and page in the address.
+                    var synced = view.Screen.Blocks.FirstOrDefault(b => b.Allows(PortalBlock.ListRecords))?.Id == block.Id ? " data-synced" : "";
+                    var tag = block.OpenFrom == null ? "section" : "p";
+                    body.Append($"<{tag}><script src=\"/embed.js?id={block.Id}\" {dialog}{synced} data-record=\"{open}\" data-app=\"{view.Id}\" data-screen=\"{view.Screen.Id}\" data-revision=\"{view.Revision}\" data-open=\"{(link == null ? "" : $"{root}/{link}")}\"></script></{tag}>");
                 }
             }
             body.Append("</div>");

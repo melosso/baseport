@@ -70,6 +70,13 @@ internal sealed partial record PortalDocument(int Version, string Title, PortalT
             if (source == null) { Report("This form version was withdrawn or no longer exists. Choose another version."); continue; }
             if (source.Problem is { } problem) { Report(problem); continue; }
             placed[block.Id] = source;
+            if (block.OpenFrom != null)
+            {
+                if (block.Operations is not [FormActions.Submit]) Report("A form in a dialog can only create records.");
+                if (block.Text.Trim().Length == 0) Report("Enter a button label.");
+                if (block.OpenFrom != PortalBlock.FromButton && await SubjectProblemAsync(db, screen, block, source, ct) is { } subject) Report(subject);
+                continue;
+            }
             var allowed = source.Operations;
             if (block.Operations is not { Count: > 0 }) Report("Allow at least one operation.");
             else if (block.Operations.Except(allowed).Any()) Report("The form does not support every selected operation.");
@@ -95,6 +102,14 @@ internal sealed partial record PortalDocument(int Version, string Title, PortalT
         }
         return issues;
     }
+
+    private static async Task<string?> SubjectProblemAsync(AppDbContext db, PortalScreen screen, PortalBlock block, PortalSource source, CancellationToken ct)
+    {
+        if (screen.Blocks.FirstOrDefault(b => b.Id == block.OpenFrom && b.Allows(PortalBlock.ListRecords)) is not { Form: { } form, Release: { } release } ||
+            await PortalAccess.SourceAsync(db, form, release, ct) is not { Problem: null } list) return "Choose a list on this screen.";
+        return PortalSubject.Choices(source).Any(f => f.Id == block.Subject && FieldValidation.RefTableId(f.OptionsJson) == list.TableId) ? null
+            : "Choose the field that receives the selected row.";
+    }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -107,15 +122,17 @@ internal sealed record PortalScreen(string Id, string Title, bool InMenu, IReadO
 }
 
 // Target is the screen a button opens, or the screen that shows a record from this form or list.
+// OpenFrom shows a form in a dialog, from a button or from the rows of a list. Subject is the field ID that receives the selected row.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record PortalBlock(string Id, string Type, string Text = "", string? Form = null, string? Release = null,
-    IReadOnlyList<string>? Operations = null, string? Target = null)
+    IReadOnlyList<string>? Operations = null, string? Target = null, string? OpenFrom = null, string? Subject = null)
 {
     internal const string Heading = "heading";
     internal const string Paragraph = "text";
     internal const string Button = "button";
     internal const string Placement = "form";
     internal const string ListRecords = "list";
+    internal const string FromButton = "button";
 
     internal static readonly string[] AllOperations = [FormActions.Submit, FormActions.View, FormActions.Update, ListRecords];
 
@@ -124,4 +141,4 @@ internal sealed record PortalBlock(string Id, string Type, string Text = "", str
 
 internal sealed record PortalIssue(string ScreenId, string BlockId, string Message);
 
-internal sealed record PortalSource(FormConfig Form, string TableId, IReadOnlyList<string> Operations, string? Problem);
+internal sealed record PortalSource(FormConfig Form, string TableId, IReadOnlyList<string> Operations, string? Problem, TableDefinition? Table = null);

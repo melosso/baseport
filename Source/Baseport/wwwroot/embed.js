@@ -23,6 +23,35 @@
         return /"t"\s*:\s*"(line_items|child_table)"/.test(layoutJson || '');
     }
 
+    // Open dialogs from outer to inner. Browser Back closes the innermost one.
+    const sheets = [];
+    let leaving = 0;
+    window.addEventListener('popstate', () => {
+        if (leaving) leaving--;
+        else sheets.pop()?.close();
+    });
+    function openSheet(label, host, tracked) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'baseport-sheet';
+        dialog.setAttribute('aria-label', label);
+        const body = document.createElement('div');
+        dialog.append(body);
+        host.append(dialog);
+        if (tracked) {
+            window.history.pushState(null, '', window.location.href);
+            sheets.push(dialog);
+        }
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            const at = sheets.indexOf(dialog);
+            if (at < 0) return;
+            sheets.splice(at, 1);
+            leaving++;
+            window.history.back();
+        });
+        return { dialog, body };
+    }
+
     function mountBaseportForm(
         container,
         formId,
@@ -136,7 +165,11 @@
             .baseport-embed .baseport-table-wrap:has(.baseport-combobox-list:not([hidden])) { overflow: visible; }
             .baseport-embed td :is(.baseport-combobox, .baseport-combobox-chip, input, select) { margin: 0; }
             .baseport-embed td .baseport-combobox-chip-remove { min-height: 0; }
+            .baseport-embed .baseport-table { overflow-wrap: break-word; }
             .baseport-embed td > button { padding-inline: .5rem; }
+            .baseport-embed td:has([data-edit-row]) { width: 0; white-space: nowrap; }
+            .baseport-embed td button[data-edit-row] { margin-right: .375rem; }
+            .baseport-embed td .baseport-btn { white-space: nowrap; }
             .baseport-embed [data-order] a { margin-right: 1rem; }
             .baseport-embed [data-order] dl { display: grid; grid-template-columns: 1fr auto; gap: .375rem 0; margin: 1rem 0 1.25rem auto; max-width: 20rem; font-variant-numeric: tabular-nums; }
             .baseport-embed [data-order] dd { margin: 0; text-align: right; }
@@ -186,6 +219,7 @@
             .baseport-sheet::backdrop { background: rgb(0 0 0 / .35); }
             .baseport-embed .baseport-sheet-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: .5rem; margin: 0 -1.25rem; padding: .75rem 1.25rem; background: var(--baseport-surface); border-top: 1px solid var(--baseport-border); }
             .baseport-embed .baseport-sheet-actions button { margin: 0; }
+            @media (max-width: 40rem) { .baseport-embed [data-row-form] :is(th, td):nth-child(n + 3):not(:last-child) { display: none; } }
             @media (max-width: 40rem) { .baseport-embed .baseport-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: .75rem .75rem 0 0; } }
             .baseport-embed [data-review] dt { font-size: .875rem; }
             .baseport-embed [data-review] dd { margin: 0; font-weight: 500; white-space: pre-wrap; }
@@ -332,6 +366,49 @@
             return `${portal ? portal.open : `${apiBase}/f/${encodeURIComponent(formId)}`}?record=${encodeURIComponent(id)}`;
         }
 
+        // A separate form. It saves its own record and never the answers behind the dialog.
+        async function launchForm(launch, record) {
+            const target = { ...portal, launch: null, button: null, synced: false };
+            if (record) {
+                target.select = { source: formId, record };
+                const selected = await selectRow(launch.id, target);
+                if (!selected) return toast('This row is no longer available. Reload the list.', 'error');
+                target.selected = selected;
+            }
+            const { dialog, body } = openSheet(launch.label, container, true);
+            target.close = () => dialog.close();
+            await mountBaseportForm(body, launch.id, apiBase, '', null, target);
+            dialog.showModal();
+            body.querySelector('input:not([type=hidden]), select, textarea, button')?.focus();
+        }
+
+        // The server checks the row again on submit. Its proof is short-lived, so each submission asks for a new one.
+        async function selectRow(placement, at) {
+            try {
+                const response = await fetch(
+                    `${apiBase}/api/portal/apps/${at.app}/screens/${at.screen}/placements/${placement}/context`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-App-Revision': at.revision },
+                        body: JSON.stringify(at.select)
+                    }
+                );
+                return response.ok ? await response.json() : null;
+            } catch {
+                return null;
+            }
+        }
+
+        if (portal?.button) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'portal-button';
+            button.textContent = portal.button;
+            button.onclick = () => launchForm({ id: formId, label: portal.button });
+            container.append(button);
+            return;
+        }
+
         function recordLink(parent, id) {
             const link = document.createElement('a');
             link.textContent = 'Open record';
@@ -379,6 +456,12 @@
             )
             .then(async (data) => {
                 tableSchema = data.table;
+                const locked = portal?.selected && tableSchema.fields.find((f) => f.name === portal.selected.field);
+                if (locked) {
+                    locked.isReadOnly = true;
+                    locked.defaultValue = portal.selected.record;
+                    referenceLabels.set(portal.selected.record, portal.selected.label);
+                }
                 formIsReadOnly = !!data.form.isReadOnly;
                 formCurrency = data.currency || 'EUR';
                 if (data.form.kind === 'list') {
@@ -739,7 +822,7 @@
             pager.className = 'baseport-pager';
 
             const query = new URLSearchParams(window.location.search);
-            let page = Math.max(1, parseInt((!preview && portal && query.get('page')) || '1', 10) || 1);
+            let page = Math.max(1, parseInt((portal?.synced && query.get('page')) || '1', 10) || 1);
             let timer = null;
             search.addEventListener('input', () => {
                 clearTimeout(timer);
@@ -758,6 +841,12 @@
                 });
             }
 
+            if (portal && !preview) {
+                window.addEventListener('baseport:saved', () => {
+                    if (wrap.isConnected) load();
+                });
+            }
+
             function load() {
                 if (preview) {
                     const columns = (cfg.columns || [])
@@ -773,7 +862,7 @@
                 }
                 const q = search.value.trim();
                 // Back returns to the same search and page.
-                if (portal) {
+                if (portal?.synced) {
                     const next = new URLSearchParams();
                     if (q) next.set('q', q);
                     if (page > 1) next.set('page', page);
@@ -790,6 +879,7 @@
                 fetch(url)
                     .then((r) => r.json())
                     .then((data) => {
+                        const { launch, launchRow } = document.activeElement.dataset;
                         body.innerHTML = '';
                         pager.innerHTML = '';
                         if (!data.rows || !data.rows.length) {
@@ -798,6 +888,8 @@
                         }
                         body.appendChild(buildListTable(data));
                         buildPager(data);
+                        if (launchRow)
+                            body.querySelector(`[data-launch="${launch}"][data-launch-row="${launchRow}"]`)?.focus();
                     })
                     .catch(() => toast('Could not load the list.', 'error'));
             }
@@ -816,7 +908,8 @@
                     th.innerText = c.label;
                     hr.appendChild(th);
                 });
-                if (actions.length) hr.appendChild(document.createElement('th'));
+                const launches = (!preview && portal?.launch) || [];
+                if (actions.length || launches.length) hr.appendChild(document.createElement('th'));
                 thead.appendChild(hr);
                 const tbody = document.createElement('tbody');
                 data.rows.forEach((row) => {
@@ -838,8 +931,19 @@
                         else link.textContent = 'Open';
                         first.appendChild(link);
                     }
-                    if (actions.length) {
+                    if (actions.length || launches.length) {
                         const td = document.createElement('td');
+                        for (const launch of launches) {
+                            const b = document.createElement('button');
+                            b.type = 'button';
+                            b.className = 'baseport-btn';
+                            b.textContent = launch.label;
+                            b.setAttribute('aria-label', `${launch.label}: ${tr.firstChild.textContent}`);
+                            b.dataset.launch = launch.id;
+                            b.dataset.launchRow = row.id;
+                            b.onclick = () => launchForm(launch, row.id);
+                            td.appendChild(b);
+                        }
                         actions.forEach((a) => {
                             const b = document.createElement('button');
                             b.type = 'button';
@@ -897,7 +1001,7 @@
             wrap.appendChild(pager);
             parent.appendChild(wrap);
 
-            const qs = (query.get('q') || '').trim();
+            const qs = ((!portal || portal.synced) && query.get('q')?.trim()) || '';
             if (preview) search.disabled = true;
             else if (qs) search.value = qs;
             load();
@@ -1184,6 +1288,7 @@
             if (!rowEditor && !navigation && !hasSubmitButton && (!preview || preview.design)) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
+                saveBtn.dataset.save = '';
                 saveBtn.disabled = !!preview;
                 saveBtn.innerText = formConfig.requiresQuote ? 'Review order' : editing ? 'Save changes' : 'Submit';
                 formEl.appendChild(saveBtn);
@@ -1205,19 +1310,23 @@
                 clearInvalid();
                 navigation?.restart();
             });
-            if (rowEditor) {
+            if (rowEditor || portal?.close) {
                 const actions = document.createElement('div');
                 actions.className = 'baseport-sheet-actions';
                 const cancel = document.createElement('button');
                 cancel.type = 'button';
                 cancel.className = 'baseport-btn-custom';
                 cancel.textContent = 'Cancel';
-                cancel.onclick = rowEditor.cancel;
+                cancel.onclick = rowEditor?.cancel || portal.close;
+                const save = formEl.querySelector('[data-save]');
+                actions.append(cancel, ...(save ? [save] : []));
+                formEl.append(actions);
+            }
+            if (rowEditor) {
                 const apply = document.createElement('button');
                 apply.type = 'submit';
                 apply.textContent = rowEditor.data ? 'Apply' : 'Add';
-                actions.append(cancel, apply);
-                formEl.append(actions);
+                formEl.lastChild.append(apply);
                 formEl.noValidate = true;
                 formEl.onsubmit = (e) => {
                     e.preventDefault();
@@ -1346,6 +1455,14 @@
                     if (typeof body === 'string') headers['Content-Type'] = 'application/json';
 
                     if (portal) headers['X-App-Revision'] = portal.revision;
+                    if (portal?.select) {
+                        const selected = await selectRow(formId, portal);
+                        if (!selected) {
+                            toast('This row is no longer available. Your answers were not saved.', 'error');
+                            return;
+                        }
+                        headers['X-Portal-Context'] = selected.token;
+                    }
                     const canOpen = portal ? portal.open : formConfig.actions?.includes('view');
                     const route = editing
                         ? 'form/' + encodeURIComponent(editing.recordId)
@@ -1383,6 +1500,7 @@
                     if (ok) {
                         key = undefined;
                         unsaved = false;
+                        validationMessage?.remove();
                         if (editing) {
                             container.replaceChildren();
                             mountBaseportForm(container, formId, apiBase, editing.recordId, null, portal);
@@ -1399,6 +1517,8 @@
                         toast('Thanks, your submission was received.', 'success');
                         closeQuote();
                         accepted = undefined;
+                        if (portal) window.dispatchEvent(new CustomEvent('baseport:saved'));
+                        if (portal?.close && !res.order) return portal.close();
                         if (res.order) {
                             const receipt = orderSummary(res.order.amounts, 'Order received');
                             const reference = document.createElement('p');
@@ -1427,7 +1547,8 @@
                         formEl.reset();
                     } else invalidInput = refused(res);
                 } catch {
-                    toast(
+                    validationMessage?.remove();
+                    validationMessage = toast(
                         linked
                             ? 'Submission could not be confirmed. Retry with the same answers.'
                             : 'Submit failed. Check whether it was received before retrying.',
@@ -1674,15 +1795,14 @@
             function openRow(row) {
                 const line = original.get(row);
                 const known = row && (line ? Object.keys(line.data) : columns.map((c) => c.name));
-                const dialog = document.createElement('dialog');
-                dialog.className = 'baseport-sheet';
-                dialog.setAttribute('aria-label', label);
-                const body = document.createElement('div');
-                dialog.append(heading(row ? 'Edit ' + label : label), body);
+                const { dialog, body } = openSheet(
+                    label,
+                    wrap.closest('.baseport-embed') || container,
+                    portal && !preview
+                );
+                dialog.prepend(heading(row ? 'Edit ' + label.toLowerCase() : label));
                 if (child.form.form.description) dialog.children[0].after(description(child.form.form.description));
-                (wrap.closest('.baseport-embed') || container).append(dialog);
                 dialog.addEventListener('close', () => {
-                    dialog.remove();
                     const at = rows.indexOf(row);
                     (
                         mount.querySelectorAll('[data-edit-row]')[at] ||
@@ -1725,7 +1845,7 @@
             function Table() {
                 const shown = child?.form ? columns.slice(0, 4) : columns;
                 return html`
-                    <div class="baseport-table-wrap" hidden=${!!child?.form && !rows.length}>
+                    <div class="baseport-table-wrap" data-row-form=${!!child?.form} hidden=${!!child?.form && !rows.length}>
                         <table class="baseport-table">
                             <thead><tr>
                                 ${shown.map((c) => html`<th>${c.label || c.name}</th>`)}
@@ -2656,14 +2776,24 @@
         const apiBase = urlParams.origin;
         const container = document.createElement('div');
         script.parentNode.insertBefore(container, script.nextSibling);
-        const { app, screen, revision, open } = script.dataset;
+        const { app, screen, revision, open, launch, button } = script.dataset;
         mountBaseportForm(
             container,
             formId,
             apiBase,
             script.dataset.record,
             null,
-            app ? { app, screen, revision, open } : null
+            app
+                ? {
+                      app,
+                      screen,
+                      revision,
+                      open,
+                      button,
+                      launch: launch && JSON.parse(launch),
+                      synced: 'synced' in script.dataset
+                  }
+                : null
         );
     }
 })();

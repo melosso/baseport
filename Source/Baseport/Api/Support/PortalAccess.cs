@@ -10,7 +10,8 @@ internal static class PortalAccess
 
     internal sealed record Opened(PortalApp App, PortalDocument Document, PortalScreen Screen, IReadOnlySet<string> Granted);
 
-    internal sealed record Placement(string Id, string ReleaseId, string Scope, FormConfig Form, IReadOnlyList<string> Operations)
+    internal sealed record Placement(string Id, string ReleaseId, string Scope, FormConfig Form, IReadOnlyList<string> Operations,
+        string? OpenFrom = null, string? Subject = null, string? Selected = null)
     {
         internal void Narrow(FormConfig form)
         {
@@ -75,7 +76,13 @@ internal static class PortalAccess
             !HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Headers[RevisionHeader].ToString() != opened.App.ActiveReleaseId ||
             opened.Screen.Blocks.FirstOrDefault(b => b.Id == placementId && b.Type == PortalBlock.Placement) is not { Form: { } formId, Release: { } pinned } block ||
             await SnapshotAsync(db, formId, pinned, ct) is not { } form) return null;
-        return new(placementId, opened.App.ActiveReleaseId!, $"{appId}/{placementId}", form, block.Operations ?? []);
+        var placement = new Placement(placementId, opened.App.ActiveReleaseId!, $"{appId}/{placementId}", form, block.Operations ?? []);
+        return block.Subject == null || block.OpenFrom is null or PortalBlock.FromButton ? placement : placement with
+        {
+            OpenFrom = block.OpenFrom,
+            Subject = block.Subject,
+            Selected = PortalSubject.Read(ctx, user, placement.ReleaseId, placementId)
+        };
     }
 
     internal static async Task<FormConfig?> SnapshotAsync(AppDbContext db, string formId, string releaseId, CancellationToken ct)
@@ -101,7 +108,7 @@ internal static class PortalAccess
             : operations.Count == 0 ? "This form only supports lookup. Choose a form that submits, shows or lists records."
             : !await contract.IsCurrentAsync(db, table, ct) ? "The table behind this form version changed. Publish the form again and choose the new version."
             : null;
-        return new(form, form.TableId, operations, problem);
+        return new(form, form.TableId, operations, problem, table);
     }
 
     private static IQueryable<PortalPin> LivePins(AppDbContext db) =>

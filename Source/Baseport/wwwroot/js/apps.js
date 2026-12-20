@@ -570,9 +570,16 @@ function appBlockPreview(block) {
     content.inert = true;
     if (block.type === 'heading') content.append(ui.el('h2', '', { textContent: block.text || 'Heading' }));
     else if (block.type === 'text') content.append(ui.el('p', 'portal-text', { textContent: block.text || 'Text' }));
-    else if (block.type === 'button')
+    else if (block.type === 'button' || block.openFrom === 'button')
         content.append(ui.el('span', 'portal-button', { textContent: block.text || 'Button' }));
-    else {
+    else if (block.openFrom) {
+        const list = appSource(appLists().find((b) => b.id === block.openFrom) || {});
+        content.append(
+            ui.el('p', 'app-hint', {
+                textContent: `${block.text || 'Button'}: on each row of ${list?.title || 'a removed list'}`
+            })
+        );
+    } else {
         const section = ui.el('section');
         content.append(section);
         paintPlacement(section, block);
@@ -775,7 +782,9 @@ function appPlacementPanel(block) {
             form: next?.formId || null,
             release: next?.releaseId || null,
             operations: next ? [next.operations[0]] : [],
-            target: null
+            target: null,
+            openFrom: null,
+            subject: null
         });
         renderApp();
     };
@@ -805,6 +814,8 @@ function appPlacementPanel(block) {
     if (source.kind === 'list')
         return [...parts, appTarget(block, 'Rows open', 'The screen that shows the selected record.')];
     const allowed = block.operations || [];
+    if (source.operations.includes('submit')) parts.push(...appOpenPanel(block, source));
+    if (block.openFrom) return parts;
     for (const operation of source.operations) {
         const box = ui.field(APP_OPERATIONS[operation], { type: 'checkbox', value: allowed.includes(operation) });
         box.ctrl.onchange = () => {
@@ -817,6 +828,53 @@ function appPlacementPanel(block) {
     }
     if (allowed.includes('submit'))
         parts.push(appTarget(block, 'After saving, link to', 'The screen that shows the new record.'));
+    return parts;
+}
+
+function appLists() {
+    return appScreen()
+        .columns.flat()
+        .filter((b) => b.type === 'form' && b.operations?.includes('list'));
+}
+
+// A dialog saves its own record. From a list, the server fills one reference field with the selected row.
+function appOpenPanel(block, source) {
+    const lists = appLists().map((b) => ({ id: b.id, source: appSource(b) }));
+    const fits = (list) => source.subjects.filter((f) => f.tableId === list.source?.tableId);
+    const usable = lists.filter((l) => l.source && (fits(l).length || l.id === block.openFrom));
+    const open = ui.field('Open', {
+        type: 'select',
+        value: block.openFrom || '',
+        options: [
+            ['', 'On the screen'],
+            ['button', 'In a dialog, from a button'],
+            ...usable.map((l) => [l.id, `In a dialog, from a row of ${l.source.title}`]),
+            ...(block.openFrom && block.openFrom !== 'button' && !usable.some((l) => l.id === block.openFrom)
+                ? [[block.openFrom, 'In a dialog, from a removed list']]
+                : [])
+        ],
+        help: block.openFrom ? 'Saves separately. Other answers on the screen stay unsaved.' : ''
+    });
+    open.ctrl.onchange = () => {
+        const list = usable.find((l) => l.id === open.ctrl.value);
+        block.openFrom = open.ctrl.value || null;
+        block.subject = list ? fits(list)[0]?.id || null : null;
+        if (block.openFrom)
+            Object.assign(block, { operations: ['submit'], target: null, text: block.text || source.title });
+        renderApp();
+    };
+    const parts = [open];
+    if (!block.openFrom) return parts;
+    parts.push(appField('Button label', block, 'text'));
+    const list = usable.find((l) => l.id === block.openFrom);
+    if (list)
+        parts.push(
+            appField('Selected row fills', block, 'subject', {
+                type: 'select',
+                options: fits(list).map((f) => [f.id, f.label]),
+                help: 'Visitors see this field but cannot change it.'
+            })
+        );
     return parts;
 }
 
