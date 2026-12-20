@@ -50,6 +50,7 @@ public static class AdminAuthMiddleware
 
         || path.StartsWith("/api/forms/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/api/portal/", StringComparison.OrdinalIgnoreCase)
+        || path.StartsWith("/api/hooks/", StringComparison.OrdinalIgnoreCase)
         || path.Equals("/api/openapi.json", StringComparison.OrdinalIgnoreCase)
         || path.Equals(HealthEndpoints.Live, StringComparison.OrdinalIgnoreCase)
         || path.Equals(HealthEndpoints.Ready, StringComparison.OrdinalIgnoreCase)

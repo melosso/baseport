@@ -44,6 +44,7 @@ public class AuthTests
     [InlineData("/api/healthz", true)]
     [InlineData("/api/readyz", true)]
     [InlineData("/api/healthz/x", false)]
+    [InlineData("/api/hooks/abc", true)]
     [InlineData("/api/something-new", false)]
     public void PublicPrefixesMatchRoutes(string path, bool anonymous) =>
         Assert.Equal(anonymous, AdminAuthMiddleware.IsPublicPath(path));
