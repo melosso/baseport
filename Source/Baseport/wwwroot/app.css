@@ -2722,6 +2722,23 @@ code {
 }
 
 #formLive,
+#formCanvas [data-slot] {
+    width: 100%;
+    min-height: 3.5rem;
+    border: 1px dashed hsl(var(--border));
+    background: transparent;
+}
+#formCanvas [data-block-id][aria-pressed='true'] {
+    outline: 2px solid #087759;
+}
+.block-properties .brow-fields {
+    display: grid;
+    gap: 1rem;
+}
+.block-properties .brow-fields > * {
+    width: 100%;
+    max-width: none;
+}
 #formConflict {
     margin-bottom: 1rem;
 }
@@ -2967,7 +2984,7 @@ code {
 #formCanvas [data-design-field] > div {
     display: flow-root;
 }
-#formCanvas button[data-field-name] {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]) {
     position: absolute;
     inset: -0.25rem;
     width: calc(100% + 0.5rem);
@@ -2978,13 +2995,13 @@ code {
     border: 0;
     background: transparent;
 }
-#formCanvas button[data-field-name]:hover {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]):hover {
     background: rgb(0 120 90 / 5%);
 }
-#formCanvas button[data-field-name][aria-pressed='true'] {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id])[aria-pressed='true'] {
     outline: 2px solid #087759;
 }
-#formCanvas button[data-field-name]:focus-visible {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]):focus-visible {
     outline: 2px dashed #075741;
 }
 #formCanvas [data-condition] {

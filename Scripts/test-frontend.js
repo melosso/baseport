@@ -136,7 +136,11 @@ function loadFormsModule() {
         'lookupStepMatch',
         'lookupStepShow',
         'lookupStepNotFound',
-        'formSuccessRedirect'
+        'formSuccessRedirect',
+        'formSubmitLabel',
+        'formSuccessMessage',
+        'formNoTables',
+        'formSetup'
     ];
     const dom = install(ids);
     global.window.Baseport = { previewForm: async () => {} };
@@ -554,6 +558,25 @@ test('FilterValueInputHasClass', () => {
         row.children.some((c) => (c.className || '').split(/\s+/).includes('filter-value')),
         'the text value input lacks the filter-value class'
     );
+});
+
+test('FilterValueInputFollowsTheChosenField', () => {
+    const { module } = loadFormsModule();
+    global.parseFieldOptions = JSON.parse;
+    module.setTableFields([
+        { name: 'status', dataType: 'select', optionsJson: '["Open","Closed"]' },
+        { name: 'amount', dataType: 'number' }
+    ]);
+    const row = module.filterRow({ field: 'status', op: 'eq', value: 'Open' }, 0);
+    const [field] = row.children;
+    const value = () => row.children.find((c) => (c.className || '').includes('filter-value'));
+    field.value = 'status';
+    field.onchange();
+    assert.equal(value().tagName, 'SELECT');
+    field.value = 'amount';
+    field.onchange();
+    assert.equal(value().tagName, 'INPUT');
+    assert.equal(value().type, 'number');
 });
 
 test('BothActionsDisplayBothPanels', () => {
@@ -2202,7 +2225,7 @@ test('PaletteOffersBlocks', () => {
 
 test('AddRowCreatesBlocks', () => {
     const forms = read('forms.js');
-    const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
+    const addRow = forms.slice(forms.indexOf('function newBlock('), forms.indexOf('function moveRowIn('));
     assert.ok(
         /type === 'container'[\s\S]*?rows:\s*\[/.test(addRow),
         "container is not created with a nested 'rows' array"
@@ -2232,7 +2255,7 @@ test('PaletteOffersChildTable', () => {
 
 test('AddRowCreatesChildTable', () => {
     const forms = read('forms.js');
-    const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
+    const addRow = forms.slice(forms.indexOf('function newBlock('), forms.indexOf('function moveRowIn('));
     assert.ok(
         /type === 'child_table'[\s\S]*?table:\s*''[\s\S]*?refField:\s*''[\s\S]*?columns:\s*\[\]/.test(addRow),
         "child_table is not created with 'table', 'refField' and 'columns'"

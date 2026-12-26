@@ -68,81 +68,87 @@
             <aside id="formPanel" aria-label="Form tools"></aside>
         </div>
         <div id="formOptions">
-            <div class="setting-row">
-                <div class="setting-label"><label for="formTable">Source table</label></div>
-                <select id="formTable" class="input"></select>
+            <div class="empty-hint muted hidden" id="formNoTables">
+                <p>A form saves its answers in a table. Create a table first.</p>
+                <button class="btn" data-click="newTable">New table</button>
             </div>
-            <div class="setting-row hidden" id="formDescriptionRow">
-                <div class="setting-label">
-                    <label for="formDescription">Description</label>
-                    <p class="muted">Shown below the form title.</p>
+            <div id="formSetup">
+                <div class="setting-row">
+                    <div class="setting-label"><label for="formTable">Table</label></div>
+                    <select id="formTable" class="input"></select>
                 </div>
-                <input type="text" id="formDescription" class="input" />
-            </div>
+                <div class="setting-row hidden" id="formDescriptionRow">
+                    <div class="setting-label">
+                        <label for="formDescription">Description</label>
+                        <p class="muted">Shown below the form title.</p>
+                    </div>
+                    <input type="text" id="formDescription" class="input" />
+                </div>
 
-            <!-- Kind is chosen once, at creation. A form renders fields; a
+                <!-- Kind is chosen once, at creation. A form renders fields; a
                          list renders rows. One cannot become the other, the
                          editor states it instead of offering it. -->
-            <div class="setting-row">
-                <div class="setting-label">
-                    <strong id="formKindLabel">Type</strong>
-                    <p class="muted" id="formKindHint"></p>
-                </div>
-                <div class="form-shape">
-                    <div class="segmented" id="formKinds" aria-labelledby="formKindLabel">
-                        <button
-                            type="button"
-                            class="seg-btn active"
-                            data-kind="form"
-                            data-click="chooseKind"
-                            data-args='["form"]'
-                        >
-                            Form
-                        </button>
-                        <button
-                            type="button"
-                            class="seg-btn"
-                            data-kind="list"
-                            data-click="chooseKind"
-                            data-args='["list"]'
-                        >
-                            List
-                        </button>
+                <div class="setting-row">
+                    <div class="setting-label">
+                        <strong id="formKindLabel">Type</strong>
+                        <p class="muted" id="formKindHint"></p>
                     </div>
-                    <span class="badge hidden" id="formKindBadge"></span>
-                    <div class="form-actions-pick" id="formActions">
-                        <label class="switch-row"
-                            ><span class="switch"
-                                ><input type="checkbox" value="submit" data-change="onActionsChange" /><span
-                                    class="track"
-                                ></span
-                                ><span class="thumb"></span></span
-                            ><span>Create records</span></label
-                        >
-                        <label class="switch-row"
-                            ><span class="switch"
-                                ><input type="checkbox" value="lookup" data-change="onActionsChange" /><span
-                                    class="track"
-                                ></span
-                                ><span class="thumb"></span></span
-                            ><span>Look up a record</span></label
-                        >
-                        <label class="switch-row"
-                            ><span class="switch"
-                                ><input type="checkbox" value="view" data-change="onActionsChange" /><span
-                                    class="track"
-                                ></span
-                                ><span class="thumb"></span></span
-                            ><span>View own records</span></label
-                        >
-                        <label class="switch-row"
-                            ><span class="switch"
-                                ><input type="checkbox" value="update" data-change="onActionsChange" /><span
-                                    class="track"
-                                ></span
-                                ><span class="thumb"></span></span
-                            ><span>Edit own records</span></label
-                        >
+                    <div class="form-shape">
+                        <div class="segmented" id="formKinds" aria-labelledby="formKindLabel">
+                            <button
+                                type="button"
+                                class="seg-btn active"
+                                data-kind="form"
+                                data-click="chooseKind"
+                                data-args='["form"]'
+                            >
+                                Form
+                            </button>
+                            <button
+                                type="button"
+                                class="seg-btn"
+                                data-kind="list"
+                                data-click="chooseKind"
+                                data-args='["list"]'
+                            >
+                                List
+                            </button>
+                        </div>
+                        <span class="badge hidden" id="formKindBadge"></span>
+                        <div class="form-actions-pick" id="formActions">
+                            <label class="switch-row"
+                                ><span class="switch"
+                                    ><input type="checkbox" value="submit" data-change="onActionsChange" /><span
+                                        class="track"
+                                    ></span
+                                    ><span class="thumb"></span></span
+                                ><span>Create records</span></label
+                            >
+                            <label class="switch-row"
+                                ><span class="switch"
+                                    ><input type="checkbox" value="lookup" data-change="onActionsChange" /><span
+                                        class="track"
+                                    ></span
+                                    ><span class="thumb"></span></span
+                                ><span>Look up a record</span></label
+                            >
+                            <label class="switch-row"
+                                ><span class="switch"
+                                    ><input type="checkbox" value="view" data-change="onActionsChange" /><span
+                                        class="track"
+                                    ></span
+                                    ><span class="thumb"></span></span
+                                ><span>View own records</span></label
+                            >
+                            <label class="switch-row"
+                                ><span class="switch"
+                                    ><input type="checkbox" value="update" data-change="onActionsChange" /><span
+                                        class="track"
+                                    ></span
+                                    ><span class="thumb"></span></span
+                                ><span>Edit own records</span></label
+                            >
+                        </div>
                     </div>
                 </div>
             </div>
@@ -168,11 +174,26 @@
                     <details class="form-section">
                         <summary>After submission</summary>
                         <div class="setting-row">
+                            <div class="setting-label"><label for="formSubmitLabel">Button text</label></div>
+                            <input type="text" id="formSubmitLabel" class="input" maxlength="40" placeholder="Submit" />
+                        </div>
+                        <div class="setting-row">
                             <div class="setting-label">
-                                <label for="formSuccessRedirect">Redirect address</label>
-                                <p class="muted">
-                                    A URL expression, evaluated against the submitted data. Blank stays on the form.
-                                </p>
+                                <label for="formSuccessMessage">Message after sending</label>
+                                <p class="muted">Visitors see this when their answers are saved.</p>
+                            </div>
+                            <textarea
+                                id="formSuccessMessage"
+                                class="input textarea"
+                                rows="2"
+                                maxlength="500"
+                                placeholder="Your answers were sent."
+                            ></textarea>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="formSuccessRedirect">Open another page</label>
+                                <p class="muted">Enter an address expression, or leave blank to show the message.</p>
                             </div>
                             <div class="input-group">
                                 <input
@@ -193,11 +214,16 @@
                                 <h4>Blocks</h4>
                                 <ul class="palette-list">
                                     <li class="palette-item" draggable="true" data-block="row">Row</li>
+                                    <li class="palette-item" draggable="true" data-block="text">Text</li>
                                     <li class="palette-item" draggable="true" data-block="group">Group</li>
-                                    <li class="palette-item" draggable="true" data-block="container">Container</li>
+                                    <li class="palette-item" draggable="true" data-block="container">Section</li>
                                     <li class="palette-item" draggable="true" data-block="line_items">Line items</li>
-                                    <li class="palette-item" draggable="true" data-block="child_table">Child table</li>
-                                    <li class="palette-item" draggable="true" data-block="subtotal">Subtotal</li>
+                                    <li class="palette-item" draggable="true" data-block="child_table">
+                                        Linked records
+                                    </li>
+                                    <li class="palette-item" draggable="true" data-block="subtotal">
+                                        Calculated value
+                                    </li>
                                     <li class="palette-item" draggable="true" data-block="button">Button</li>
                                     <li class="palette-item" draggable="true" data-block="button_bar">Button bar</li>
                                 </ul>
@@ -282,20 +308,14 @@
                     <div class="setting-row" id="lookupStepMatch">
                         <div class="setting-label">
                             <label>Match on</label>
-                            <p class="muted">
-                                The visitor types one of these values. Only fields the visitor could already hold, such
-                                as an id, a reference, or an e-mail.
-                            </p>
+                            <p class="muted">Visitors type one of these, such as an order number or email.</p>
                         </div>
                         <div class="check-grid" id="lookupMatchFields"></div>
                     </div>
                     <div class="setting-row" id="lookupStepShow">
                         <div class="setting-label">
                             <label>Show</label>
-                            <p class="muted">
-                                Choose the fields visitors see when a record is found. Use Up and Down to change their
-                                order.
-                            </p>
+                            <p class="muted">Choose the fields visitors see when a record is found.</p>
                         </div>
                         <div class="builder">
                             <div class="builder-palette">
@@ -312,9 +332,7 @@
                     <div class="setting-row" id="lookupStepNotFound">
                         <div class="setting-label">
                             <label for="lookupNotFound">Not-found message</label>
-                            <p class="muted">
-                                Shown when nothing matches. Keep it identical for every miss so it reveals nothing.
-                            </p>
+                            <p class="muted">Visitors see this when nothing matches.</p>
                         </div>
                         <input
                             type="text"
@@ -338,20 +356,17 @@
                             </div>
                         </div>
                     </div>
-                    <p class="muted field-hint">
-                        Choose fields to add columns. Use Up and Down or drag to reorder them.
-                    </p>
                     <div class="setting-row">
                         <div class="setting-label">
                             <label>Searchable</label>
-                            <p class="muted">Choose which columns to search. Leave empty to search everything shown.</p>
+                            <p class="muted">Leave empty to search every column.</p>
                         </div>
                         <div class="check-grid" id="listSearchFields"></div>
                     </div>
                     <div class="setting-row stack">
                         <div class="setting-label">
                             <label>Filters</label>
-                            <p class="muted">Limits the records displayed in the list.</p>
+                            <p class="muted">Show only records that match.</p>
                         </div>
                         <div>
                             <div id="listFilters"></div>
@@ -363,9 +378,7 @@
                     <div class="setting-row stack">
                         <div class="setting-label">
                             <label>Row actions</label>
-                            <p class="muted">
-                                A button per row, e.g. "View" or "Approve". The URL is built from that row's data.
-                            </p>
+                            <p class="muted">Add a link to every row, such as View.</p>
                         </div>
                         <div>
                             <div id="listActions"></div>
@@ -390,7 +403,7 @@
                     <div class="setting-row">
                         <div class="setting-label">
                             <label for="listPageSize">Rows per page</label>
-                            <p class="muted">Sets the maximum limit a visitor can request.</p>
+                            <p class="muted">Choose from 1 to 200.</p>
                         </div>
                         <input type="number" id="listPageSize" class="input" min="0" max="200" value="25" />
                     </div>

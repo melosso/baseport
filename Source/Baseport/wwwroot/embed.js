@@ -545,7 +545,7 @@
                 }
                 if (preview?.design) {
                     for (const control of container.querySelectorAll('input,select,textarea,button,a')) {
-                        if (!control.hasAttribute('data-field-name') && !control.hasAttribute('data-repair'))
+                        if (!control.matches('[data-field-name], [data-repair], [data-block-id], [data-slot]'))
                             control.inert = true;
                     }
                 }
@@ -1346,7 +1346,7 @@
                     : editing
                       ? 'Save changes'
                       : cfg.submitLabel || 'Submit';
-                formEl.appendChild(saveBtn);
+                formEl.appendChild(preview?.design ? preview.design.submit(saveBtn) : saveBtn);
             }
 
             formEl.addEventListener('input', (e) => {
@@ -2004,6 +2004,7 @@
             let node = renderLayoutRowInner(row, table);
             if (preview?.design) {
                 if (!node) node = preview.design.repair(row);
+                else node = preview.design.block(node, row);
                 node.dataset.componentId = row.id;
                 if (row.showIf) preview.design.condition(node, row);
             }
@@ -2091,6 +2092,7 @@
                     renderField(item, table, example);
                     colDiv.append(preview.design.field(row, item, example));
                 });
+                if (preview?.design && !col.items?.length) colDiv.append(preview.design.slot(row, index));
                 wrap.appendChild(colDiv);
             });
             return wrap;

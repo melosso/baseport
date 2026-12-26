@@ -115,7 +115,14 @@ function contractDetails(body, contract, doc) {
               ? 'Sign-in required'
               : 'Public'
     );
-    formProperty(body, 'Actions', operations.join(', ') || 'None');
+    const labels = {
+        submit: 'Create records',
+        lookup: 'Look up a record',
+        list: 'Show a list',
+        view: 'View own records',
+        update: 'Edit own records'
+    };
+    formProperty(body, 'Visitors can', operations.map((name) => labels[name] || name).join(', ') || 'Do nothing yet');
     for (const row of doc.layout.rows?.filter((r) => r.form) || []) {
         const source = relatedForms.find((s) => s.formId === row.form);
         const version = source?.releaseId === row.release ? `version ${source.version}` : 'an older version';
@@ -133,13 +140,24 @@ function contractDetails(body, contract, doc) {
         );
     }
     for (const destination of contract.destinations) {
-        const fields = contract.bindings.filter((b) => b.tableId === destination.tableId).map((b) => b.publicName);
+        const fields = contract.bindings
+            .filter((b) => b.tableId === destination.tableId)
+            .map((b) => {
+                const field = currentTables
+                    .find((t) => t.id === b.tableId)
+                    ?.fields?.find((f) => f.name === b.publicName);
+                return (
+                    (b.tableId === formSession.editor.tableId && doc.layout.fieldSettings?.[b.publicName]?.label) ||
+                    field?.label ||
+                    b.publicName
+                );
+            });
         const access = [
-            destination.readVersion && (destination.readVersion === 'local' ? 'Read' : 'Proxy GET'),
+            destination.readVersion && (destination.readVersion === 'local' ? 'Reads' : 'Proxy GET'),
             destination.writeMethod === 'local'
-                ? 'Write'
+                ? 'Saves'
                 : destination.writeMethod && 'Proxy ' + destination.writeMethod,
-            destination.scope && 'Scope ' + destination.scope
+            destination.scope && 'Limited by ' + destination.scope
         ].filter(Boolean);
         formProperty(
             body,
@@ -160,7 +178,7 @@ function contractDetails(body, contract, doc) {
     }
     for (const workflow of contract.workflows)
         formProperty(body, 'Workflow · ' + tableName(workflow.tableId), workflow.trigger + ' · ' + workflow.actionId);
-    if (doc.config.onSuccessRedirect) formProperty(body, 'Success redirect', doc.config.onSuccessRedirect);
+    if (doc.config.onSuccessRedirect) formProperty(body, 'Opens another page', doc.config.onSuccessRedirect);
 }
 
 async function releaseChange(session, path, success, method = 'POST', body, headers) {
@@ -233,6 +251,9 @@ async function reviewForm() {
                             selectDesignField(issue.path.slice('layout.fieldSettings.'.length), issue.componentId)
                         )
                             return;
+                        const block = layout.rows.find((r) => r.id === issue.componentId);
+                        if (block && BLOCKS[block.t] && block.t !== 'group' && session.mode === 'design')
+                            return selectDesignBlock(block.id);
                         if (row || issue.path.startsWith('layout')) openStructure(issue.componentId);
                         else if (issue.path !== 'title') workspaceMode('settings');
                         if (
@@ -280,11 +301,11 @@ async function reviewForm() {
     formProperty(
         body,
         doc.title,
-        editor.latestVersion ? 'Changes to ' + (comparison.changes.join(', ') || 'form content') : 'First publication'
+        editor.latestVersion ? 'Changes to ' + (comparison.changes.join(', ') || 'form content') : 'First version'
     );
     contractDetails(body, comparison.proposed, doc);
-    if (comparison.previous) body.append(documentDetails('Previous contract', comparison.previous));
-    body.append(documentDetails('Proposed contract', comparison.proposed));
+    if (comparison.previous) body.append(documentDetails('Technical details of the live form', comparison.previous));
+    body.append(documentDetails('Technical details', comparison.proposed));
     const { approval } = editor;
     let confirm;
     actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }));
@@ -305,14 +326,14 @@ async function reviewForm() {
             ['permissions', 'availability', 'actions', 'fields', 'related forms', 'file storage'].includes(c)
         )
     ) {
-        const consent = ui.field('Allow this audience to use the fields and actions shown', { type: 'checkbox' });
+        const consent = ui.field('Let these visitors use the fields and actions above', { type: 'checkbox' });
         confirm.disabled = true;
         consent.addEventListener('change', (e) => {
             confirm.disabled = !e.target.checked;
         });
         body.append(consent);
     }
-    ui.sheet('Review publication', body, actions, { trackChanges: false });
+    ui.sheet('Review and publish', body, actions, { trackChanges: false });
 }
 
 function approvalControls(session, body, actions) {
