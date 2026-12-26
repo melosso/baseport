@@ -8,18 +8,24 @@ internal static class ApiHttp
 {
     internal static bool IsPublic(PathString path) =>
         path.StartsWithSegments("/api/v1") || path.StartsWithSegments("/api/auth/v1")
+        || path.StartsWithSegments("/api/forms") || path.StartsWithSegments("/api/portal") || path.StartsWithSegments("/api/hooks")
         || path.StartsWithSegments("/api/transaction") || path.Equals("/api/openapi.json");
 
     internal static void UseApiHttp(this IApplicationBuilder app)
     {
-        app.UseExceptionHandler(errorApp => errorApp.Run(async ctx =>
+        app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
-            var status = ex is BadHttpRequestException bad ? bad.StatusCode : 500;
-            if (ex != null && status >= 500) Serilog.Log.Error(ex, "Unhandled exception on {Path}", ctx.Request.Path);
-            ctx.Response.StatusCode = status;
-            if (ctx.Request.Path.StartsWithSegments("/api")) await WriteErrorAsync(ctx);
-        }));
+            // The handler logs faults itself. The framework logs a refused parameter as an error.
+            SuppressDiagnosticsCallback = _ => true,
+            ExceptionHandler = async ctx =>
+            {
+                var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+                var status = ex is BadHttpRequestException bad ? bad.StatusCode : 500;
+                if (ex != null && status >= 500) Serilog.Log.Error(ex, "Unhandled exception on {Path}", ctx.Request.Path);
+                ctx.Response.StatusCode = status;
+                if (ctx.Request.Path.StartsWithSegments("/api")) await WriteErrorAsync(ctx);
+            }
+        });
 
         // Include empty framework responses such as routing's 405 and binding's 415.
         app.UseWhen(ctx => IsPublic(ctx.Request.Path) ||

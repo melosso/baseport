@@ -15,7 +15,7 @@ function importFileRow(onPick) {
     const row = ui.field('File', {
         id: 'impFile',
         type: 'file',
-        help: 'CSV, tab or semicolon separated, JSON or XML. Column types are read from the file.'
+        help: 'Choose a CSV, JSON or XML file. Column types come from the file.'
     });
     row.ctrl.accept = IMPORT_ACCEPT;
     row.ctrl.onchange = () => {
@@ -175,8 +175,7 @@ function openImportRecords() {
     );
     body.appendChild(
         ui.el('p', 'sheet-note', {
-            textContent:
-                'Columns are matched to this table’s fields by name. Every row is checked before any row is stored, a file with a bad row imports nothing.'
+            textContent: 'Columns match fields by name. One bad row stops the whole import.'
         })
     );
 

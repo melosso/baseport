@@ -92,8 +92,8 @@ ORDERS_DOC = """Order headers taken through the portal.
 
 ## Identifiers
 
-Every order has an `OrderNo` that is unique across the table and safe to
-show a customer. The `id` in a response is the record's own identifier: it is
+The server gives every order an `OrderNo` that is safe to show a customer.
+A value sent by a client is ignored. The `id` in a response is the record's own identifier: it is
 unguessable and stable, and it is what the single-record routes take.
 
 ## Totals
@@ -241,11 +241,13 @@ LOCATIONS = [
 ZONES = ["Receiving", "Bulk storage", "Pick face", "Pack", "Shipping"]
 
 
-def call(method, path, body=None, expect_json=True):
+def call(method, path, body=None, expect_json=True, etag=None):
     global _cookie
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(BASE + path, data=data, method=method)
     request.add_header("Content-Type", "application/json")
+    if etag:
+        request.add_header("If-Match", etag)
     if _cookie:
         request.add_header("Cookie", _cookie)
     try:
@@ -260,7 +262,7 @@ def call(method, path, body=None, expect_json=True):
     except urllib.error.HTTPError as error:
         raw = error.read().decode()
         try:
-            detail = json.loads(raw).get("errors", [raw])
+            detail = json.loads(raw).get("errors") or [raw[:300]]
         except json.JSONDecodeError:
             detail = [raw[:200]]
         raise SystemExit(f"  {method} {path} failed ({error.code}): {'; '.join(detail)}")
@@ -439,26 +441,26 @@ def main():
         _auto_detect_from_log(args.db)
     sign_in()
 
-    locations, fresh_loc = table("Locations", "The warehouse's own bins", location_fields())
+    locations, _ = table("Locations", "The warehouse's own bins", location_fields())
     publish(locations, "locations", "Locations", "Warehousing", LOCATIONS_DOC, methods=("GET",))
 
-    products, fresh_p = table("Products", "Catalogue the order lines sell from", product_fields())
+    products, _ = table("Products", "Catalogue the order lines sell from", product_fields())
     publish(products, "products", "Products", "Catalogue", PRODUCTS_DOC)
 
-    customers, fresh_c = table("Customers", "Accounts that place orders", customer_fields())
+    customers, _ = table("Customers", "Accounts that place orders", customer_fields())
     publish(customers, "customers", "Customers", "Accounts", CUSTOMERS_DOC)
 
-    stock_levels, fresh_sl = table("StockLevels", "On-hand quantity by product and location",
+    stock_levels, _ = table("StockLevels", "On-hand quantity by product and location",
                                     stock_level_fields(products, locations))
     publish(stock_levels, "stock-levels", "Stock levels", "Warehousing", STOCK_LEVELS_DOC, methods=("GET",))
 
     orders, fresh_o = table("Orders", "Order headers taken through the portal", order_fields(customers))
     publish(orders, "sales-orders", "Sales orders", "Sales", ORDERS_DOC)
 
-    lines, fresh_l = table("OrderLines", "The lines of an order", line_fields(orders, products))
+    lines, _ = table("OrderLines", "The lines of an order", line_fields(orders, products))
     publish(lines, "order-lines", "Order lines", "Sales", LINES_DOC)
 
-    shipments, fresh_s = table("Shipments", "Packing slips against an order", shipment_fields(orders, locations))
+    shipments, _ = table("Shipments", "Packing slips against an order", shipment_fields(orders, locations))
     publish(shipments, "shipments", "Shipments", "Warehousing", SHIPMENTS_DOC)
 
     # has no forms: a table scoped per customer refuses public ones
@@ -470,19 +472,9 @@ def main():
     # published forms lock the actions on their table, so actions come first
     seed_actions(orders)
 
-    if fresh_loc:
-        location_forms(locations)
-    if fresh_p:
-        product_forms(products)
-    if fresh_c:
-        customer_forms(customers)
-    if fresh_sl:
-        stock_level_forms(stock_levels)
-    track_id = order_forms(orders) if fresh_o else None
-    if fresh_l:
-        line_forms(lines, track_id)
-    if fresh_s:
-        shipment_forms(shipments)
+    if fresh_o:
+        public_forms(products, customers, stock_levels, orders, lines, shipments)
+        sales_desk(products, customers, stock_levels, orders, lines, shipments)
 
     ours = {locations, products, customers, stock_levels, orders, lines, shipments, invoices}
     if not any(t["recordCount"] for t in call("GET", "/api/_admin/tables")[0] if t["id"] in ours):
@@ -526,9 +518,9 @@ def seed_scope(db_path, invoices):
 def product_fields():
     return [
         {"name": "Sku", "label": "SKU", "dataType": "text", "isRequired": True,
-         "isUnique": True, "isIdentifier": True, "helpText": "Printed on the packing slip."},
+         "isUnique": True, "isIdentifier": True, "helpText": "Your own article code, such as P-00080."},
         {"name": "Gtin", "label": "GTIN", "dataType": "text", "isUnique": True,
-         "pattern": r"^\d{13}$", "helpText": "13-digit GS1 barcode (EAN-13/GTIN-13), the identifier that travels outside this system - a PO, a carrier label, a retailer's own catalogue."},
+         "pattern": r"^\d{13}$", "helpText": "The 13 digits under the barcode."},
         {"name": "Name", "label": "Description", "dataType": "text", "isRequired": True},
         {"name": "Slug", "dataType": "slug", "optionsJson": json.dumps({"sourceField": "Name"}),
          "helpText": "Auto-generated from the name; used in the storefront product URL."},
@@ -537,7 +529,7 @@ def product_fields():
         {"name": "UnitPrice", "label": "List price", "dataType": "currency", "min": 0},
         {"name": "Active", "dataType": "boolean", "defaultValue": "true"},
         {"name": "Body", "label": "Description (long)", "dataType": "richtext",
-         "helpText": "Storefront copy. Sanitized on save."},
+         "helpText": "Shown to customers."},
         # free-form on purpose: attributes differ per category, no one schema to declare
         {"name": "Attributes", "dataType": "json",
          "helpText": "Category-specific spec sheet, e.g. thread size or bore diameter."},
@@ -571,8 +563,7 @@ def customer_fields():
     return [
         # dataType email replaces the hand-rolled pattern this field used before the type existed
         {"name": "Email", "label": "Email address", "dataType": "email",
-         "isRequired": True, "isUnique": True, "isIdentifier": True,
-         "helpText": "We use this to find your account."},
+         "isRequired": True, "isUnique": True, "isIdentifier": True},
         {"name": "Name", "label": "Account name", "dataType": "text", "isRequired": True},
         # City/Country stay top-level: reports group by them, and only a top-level field is indexed
         {"name": "City", "dataType": "text"},
@@ -601,9 +592,7 @@ def customer_fields():
 
 def order_fields(customers):
     return [
-        {"name": "OrderNo", "label": "Order number", "dataType": "text",
-         "isRequired": True, "isUnique": True, "isIdentifier": True,
-         "helpText": "Printed on your confirmation email."},
+        {"name": "OrderNo", "label": "Order number", "dataType": "systemid"},
         {"name": "Customer", "dataType": "reference",
          "optionsJson": json.dumps({"tableId": customers}), "isRequired": True},
         {"name": "OrderDate", "label": "Order date", "dataType": "date"},
@@ -626,6 +615,8 @@ def order_fields(customers):
             {"name": "Gross", "dataType": "currency", "min": 0},
         ]}), "helpText": "Net, VAT and gross at the moment the order was taken."},
         {"name": "Notes", "label": "Internal notes", "dataType": "longtext", "isHidden": True},
+        # the account that took the order in the Sales desk app; the server fills it
+        {"name": "TakenBy", "label": "Taken by", "dataType": "text", "isHidden": True},
         # stamped by the seeded "Orders - stamp last update" action on every write, not by hand
         {"name": "LastTouched", "label": "Last touched", "dataType": "date", "isHidden": True},
         # set by the seeded "Orders - flag large orders" action on create; bulk rows get the same value
@@ -635,8 +626,7 @@ def order_fields(customers):
 
 def line_fields(orders, products):
     return [
-        {"name": "LineNo", "label": "Line number", "dataType": "text",
-         "isRequired": True, "isUnique": True, "isIdentifier": True},
+        {"name": "LineNo", "label": "Line number", "dataType": "systemid"},
         {"name": "Order", "dataType": "reference",
          "optionsJson": json.dumps({"tableId": orders}), "isRequired": True},
         {"name": "Product", "dataType": "reference",
@@ -660,8 +650,7 @@ def stock_level_fields(products, locations):
 
 def shipment_fields(orders, locations):
     return [
-        {"name": "PackingSlipNo", "label": "Packing slip number", "dataType": "text",
-         "isRequired": True, "isUnique": True, "isIdentifier": True},
+        {"name": "PackingSlipNo", "label": "Packing slip number", "dataType": "systemid"},
         {"name": "Order", "dataType": "reference",
          "optionsJson": json.dumps({"tableId": orders}), "isRequired": True},
         {"name": "Location", "label": "Shipped from", "dataType": "reference",
@@ -685,135 +674,167 @@ def invoice_fields(customers, orders):
     ]
 
 
-def product_forms(products):
-    # Slug derives server-side; Attributes/Tags are PIM data filled via the admin grid or import, not typed here
-    form(products, kind="form", actions=["submit"], title="Products - Create new",
-         description="A new article for the catalogue.",
-         layoutJson=layout(["Sku", "Gtin", "Name"], ["Category", "UnitPrice", "Active"],
-                            ["Body"], ["Datasheet"]))
-    form(products, kind="form", actions=["lookup"], title="Products - Look up", isReadOnly=True,
-         description="Enter a SKU or scan a barcode.",
-         configJson={"matchFields": ["Sku", "Gtin"], "resultFields": ["Sku", "Gtin", "Name", "Category", "UnitPrice", "Active"],
-                     "notFoundText": "No product with that SKU or barcode."})
-    form(products, kind="list", title="Products - Catalogue",
-         description="Every article, by description.",
-         configJson={"columns": ["Sku", "Gtin", "Name", "Category", "UnitPrice", "Active"],
+def public_forms(products, customers, stock_levels, orders, lines, shipments):
+    """What a visitor sees without an account. Every list row leads somewhere."""
+    def opens(form_id, field):
+        return f"'{BASE}/f/{form_id}?q=' + encodeURIComponent(data.{field})"
+
+    product = form(products, kind="form", actions=["lookup"], title="Find a product", isReadOnly=True,
+                   description="Enter an SKU or scan a barcode.",
+                   configJson={"matchFields": ["Sku", "Gtin"],
+                               "resultFields": ["Sku", "Name", "Category", "UnitPrice", "Active", "Body", "Datasheet"],
+                               "notFoundText": "No product has that SKU or barcode."})
+    form(products, kind="list", title="Catalogue", description="Search by name, SKU or barcode.",
+         configJson={"columns": ["Sku", "Name", "Category", "UnitPrice"],
                      "searchFields": ["Sku", "Gtin", "Name"],
+                     "filters": [{"field": "Active", "op": "eq", "value": "true"}],
+                     "actions": [{"label": "View", "hrefExpr": opens(product, "Sku")}],
                      "sortField": "Name", "sortDir": "asc", "pageSize": 25})
 
+    form(customers, kind="form", actions=["submit"], title="Become a customer",
+         description="Tell us who you are. We open your account the same day.",
+         layoutJson=layout(["Name", "Email"], ["City", "Country"]),
+         configJson={"submitLabel": "Open my account", "successMessage": "Thanks. Your account is ready to order."})
 
-def location_forms(locations):
-    form(locations, kind="list", title="Locations - Overview",
-         description="Every bin in the warehouse.",
-         configJson={"columns": ["Code", "Zone", "Description"],
-                     "searchFields": ["Code"],
-                     "sortField": "Code", "sortDir": "asc", "pageSize": 25})
-
-
-def customer_forms(customers):
-    form(customers, kind="form", actions=["submit"], title="Customers - Create new",
-         description="Tell us who you are and we will set up an account.",
-         layoutJson=layout(["Name", "Email"], ["City", "Country", "SignedUp"]))
-    form(customers, kind="form", actions=["lookup"], title="Customers - Search", isReadOnly=True,
-         description="Enter the email address you signed up with.",
-         configJson={"matchFields": ["Email"], "resultFields": ["Name", "City", "Country", "Reference"],
-                     "notFoundText": "No account matches that email address."})
-    form(customers, kind="list", title="Customers - Overview",
-         description="Every account. Search by name or email address.",
-         configJson={"columns": ["Name", "Email", "City", "Country"],
-                     "searchFields": ["Name", "Email"],
-                     "sortField": "Name", "sortDir": "asc", "pageSize": 25})
-
-
-def order_forms(orders):
-    form(orders, kind="form", actions=["submit"], title="Orders - Create new",
-         description="The header. Lines are added against the order number.",
-         layoutJson={"rows": [
-             {"t": "row", "cols": [{"t": "col", "w": 12, "items": ["OrderNo", "Customer"]}]},
-             {"t": "row", "cols": [{"t": "col", "w": 12, "items": ["OrderDate", "Channel", "Status"]}]},
-             {"t": "button", "label": "Place order", "action": "submit"},
-         ]})
-    # returned so line_forms() can wire OrderLines - Overview's followLookup to it (the /order page embeds both)
-    track_id = form(orders, kind="form", actions=["lookup"], title="Orders - Look up", isReadOnly=True,
-                     description="Enter your order number.",
-                     configJson={"matchFields": ["OrderNo"], "resultFields": ["OrderNo", "OrderDate", "Status", "Total"],
-                                 "notFoundText": "We could not find that order."})
-    form(orders, kind="list", title="Orders - Overview status open",
-         description="Everything still open, newest first.",
+    track = form(orders, kind="form", actions=["lookup"], title="Track your order", isReadOnly=True,
+                 description="Enter your order number.",
+                 configJson={"matchFields": ["OrderNo"], "resultFields": ["OrderNo", "OrderDate", "Status", "Total"],
+                             "notFoundText": "We could not find that order."})
+    form(orders, kind="list", title="Open orders", description="Newest first.",
          configJson={"columns": ["OrderNo", "OrderDate", "Channel", "Total", "Status"],
                      "searchFields": ["OrderNo"],
                      "filters": [{"field": "Status", "op": "eq", "value": "open"}],
                      # a renderer turns a bare value into markup; row data is escaped first
-                     "renderers": {"Status": "'<strong>' + data.Status.toUpperCase() + '</strong>'"},
-                     # targets the /order page on customers.site.com, which embeds Orders - Look up and answers ?q=
-                     "actions": [{"label": "View order",
-                                  "hrefExpr": "'http://127.0.0.1:8081/order?q=' + encodeURIComponent(data.OrderNo)"}],
+                     "renderers": {"Status": "'<strong>' + data.Status + '</strong>'"},
+                     "actions": [{"label": "View order", "hrefExpr": opens(track, "OrderNo")}],
                      "sortField": "OrderDate", "sortDir": "desc", "pageSize": 25})
+    form(orders, kind="form", actions=["submit"], title="Place an order",
+         description="Choose your company, then add what you need.",
+         layoutJson=order_layout(lines),
+         configJson={"submitLabel": "Place order", "successMessage": "Thanks. We are picking your order."})
+    # shown beside the order on the demo site; it follows the number entered there
+    form(lines, kind="list", title="Order lines", description="Everything on this order.",
+         configJson={"columns": ["LineNo", "Product", "Quantity", "UnitPrice", "LineTotal"],
+                     "searchFields": ["LineNo"], "requireQuery": True, "followLookup": track,
+                     "sortField": "LineNo", "sortDir": "asc", "pageSize": 25})
 
-    form(orders, kind="list", title="Orders - Worklist",
-         description="Everything still open, for picking and packing.",
-         configJson={"columns": ["OrderNo", "OrderDate", "Channel", "Total", "Status"],
-                     "searchFields": ["OrderNo"],
-                     "filters": [{"field": "Status", "op": "eq", "value": "open"}],
-                     "renderers": {"Status": "'<strong>' + data.Status.toUpperCase() + '</strong>'"},
-                     # targets /order-lines on wms.site.com; LineNo is "{OrderNo}-{n}" so an OrderNo search already narrows to it
-                     "actions": [{"label": "View lines",
-                                  "hrefExpr": "'http://127.0.0.1:8082/order-lines?q=' + encodeURIComponent(data.OrderNo)"}],
-                     "sortField": "OrderDate", "sortDir": "desc", "pageSize": 25})
-
-    return track_id
-
-
-def line_forms(lines, track_id=None):
-    form(lines, kind="form", actions=["submit"], title="OrderLines - Create new",
-         description="Everything except the line total, which we calculate.",
-         layoutJson={"rows": [
-             {"t": "row", "cols": [{"t": "col", "w": 12, "items": ["LineNo", "Order", "Product"]}]},
-             {"t": "row", "cols": [{"t": "col", "w": 12, "items": ["Quantity", "UnitPrice"]}]},
-             {"t": "subtotal", "label": "Line total", "expr": "data.Quantity * data.UnitPrice",
-              "format": "currency"},
-             {"t": "button", "label": "Add line", "action": "submit"},
-         ]})
-    form(lines, kind="form", actions=["lookup"], title="OrderLines - Search", isReadOnly=True,
-         description="Enter the line number from your confirmation.",
-         configJson={"matchFields": ["LineNo"], "resultFields": ["LineNo", "Quantity", "UnitPrice", "LineTotal"],
-                     "notFoundText": "No line with that number."})
-    lines_cfg = {"columns": ["LineNo", "Quantity", "UnitPrice", "LineTotal"],
-                 "searchFields": ["LineNo"],
-                 # drill-down only (never browsed standalone): empty query waits, doesn't dump a quarter-million lines
-                 "requireQuery": True,
-                 # LineTotal is calculated, not currency, so it skips the built-in formatting; toLocaleString adds EU thousands grouping
-                 "renderers": {"LineTotal": "'€ ' + Number(data.LineTotal.toFixed(0)).toLocaleString('nl-NL')"},
-                 "sortField": "LineNo", "sortDir": "asc", "pageSize": 25}
-    if track_id:
-        # the /order page embeds both Orders - Look up and this list; re-filter live on submit
-        lines_cfg["followLookup"] = track_id
-    form(lines, kind="list", title="OrderLines - Overview",
-         description="Every line, by line number or order number.",
-         configJson=lines_cfg)
-
-
-def stock_level_forms(stock_levels):
-    form(stock_levels, kind="list", title="StockLevels - By location",
-         description="On-hand quantity, by product and by warehouse bin.",
+    form(stock_levels, kind="list", title="Stock on hand", description="Lowest stock first.",
          configJson={"columns": ["Product", "Location", "Qty"],
                      "sortField": "Qty", "sortDir": "asc", "pageSize": 25})
-
-
-def shipment_forms(shipments):
-    form(shipments, kind="form", actions=["submit"], title="Shipments - Create new",
-         description="Record what shipped against an order.",
-         layoutJson=layout(["PackingSlipNo", "Order"], ["Location", "ShipDate", "Tracking"], ["Notes"]))
-    form(shipments, kind="form", actions=["lookup"], title="Shipments - Look up", isReadOnly=True,
-         description="Enter a packing slip number.",
-         configJson={"matchFields": ["PackingSlipNo"],
-                     "resultFields": ["PackingSlipNo", "Location", "ShipDate", "Tracking"],
-                     "notFoundText": "No shipment with that packing slip number."})
-    form(shipments, kind="list", title="Shipments - Overview",
-         description="Every packing slip, newest first.",
-         configJson={"columns": ["PackingSlipNo", "Location", "ShipDate", "Tracking"],
-                     "searchFields": ["PackingSlipNo"],
+    parcel = form(shipments, kind="form", actions=["lookup"], title="Find a shipment", isReadOnly=True,
+                  description="Enter a packing slip number.",
+                  configJson={"matchFields": ["PackingSlipNo", "Tracking"],
+                              "resultFields": ["PackingSlipNo", "Order", "Location", "ShipDate", "Tracking"],
+                              "notFoundText": "No shipment has that number."})
+    form(shipments, kind="list", title="Shipments", description="Newest first.",
+         configJson={"columns": ["PackingSlipNo", "Order", "ShipDate", "Tracking"],
+                     "searchFields": ["PackingSlipNo", "Tracking"],
+                     "actions": [{"label": "View", "hrefExpr": opens(parcel, "PackingSlipNo")}],
                      "sortField": "ShipDate", "sortDir": "desc", "pageSize": 25})
+    print("  Forms: 10 public")
+
+
+LINES = "orderlines01"
+
+
+def order_layout(lines):
+    rows = layout(["Customer"], ["OrderDate", "Channel"])["rows"]
+    rows.append({"t": "child_table", "id": LINES, "title": "Products", "table": lines, "refField": "Order",
+                 "columns": ["Product", "Quantity"]})
+    return {"rows": rows}
+
+
+def sales_desk(products, customers, stock_levels, orders, lines, shipments):
+    """An app for the people behind the counter. Its forms have no public address."""
+    if any(a["title"] == "Sales desk" for a in call("GET", "/api/_admin/apps")[0]):
+        print("  App: already present, skipping")
+        return
+
+    # members sign in with an end-user session
+    call("PUT", "/api/_admin/settings", {"publicAuthEnabled": True})
+
+    def staff(table_pid, config=None, **spec):
+        return form(table_pid, distribution="apps", configJson={"audience": "authenticated", **(config or {})}, **spec)
+
+    def listing(table_pid, title, columns, search, sort, direction="asc", **config):
+        return staff(table_pid, {"columns": columns, "searchFields": search, "sortField": sort,
+                                 "sortDir": direction, "pageSize": 25, **config}, kind="list", title=title)
+
+    order_columns = ["OrderNo", "Customer", "OrderDate", "Total", "Status"]
+    open_orders = listing(orders, "Orders to ship", order_columns, ["OrderNo"], "OrderDate", "desc",
+                          filters=[{"field": "Status", "op": "eq", "value": "open"}])
+    my_orders = listing(orders, "Orders I took", order_columns, ["OrderNo"], "OrderDate", "desc", ownerField="TakenBy")
+    order = staff(orders, {
+        "ownerField": "TakenBy", "statusField": "Status", "editableStatuses": ["open"],
+        "submitLabel": "Place order", "successMessage": "The order is placed.",
+        "pricing": {"component": LINES, "product": "Product", "quantity": "Quantity", "price": "UnitPrice",
+                    "available": "Active", "currency": "EUR", "taxPercent": 21,
+                    "linePrice": "UnitPrice", "subtotal": "Total"},
+    }, kind="form", actions=["submit", "view", "update"], title="Order", layoutJson=order_layout(lines))
+    product_list = listing(products, "All products", ["Sku", "Name", "Category", "UnitPrice", "Active"],
+                           ["Sku", "Gtin", "Name"], "Name")
+    new_product = staff(products, {"submitLabel": "Add product"}, kind="form", actions=["submit"], title="New product",
+                        layoutJson=layout(["Sku", "Name"], ["Category", "UnitPrice"], ["Gtin", "Active"], ["Body"]))
+    customer_list = listing(customers, "All customers", ["Name", "Email", "City", "Country"], ["Name", "Email"], "Name")
+    new_customer = staff(customers, {"submitLabel": "Add customer"}, kind="form", actions=["submit"],
+                         title="New customer", layoutJson=layout(["Name", "Email"], ["City", "Country"]))
+    new_shipment = staff(shipments, {"submitLabel": "Save shipment"}, kind="form", actions=["submit"],
+                         title="New shipment",
+                         layoutJson=layout(["Order"], ["Location", "ShipDate"], ["Tracking"], ["Notes"]))
+    shipment_list = listing(shipments, "All shipments", ["PackingSlipNo", "Order", "Location", "ShipDate", "Tracking"],
+                            ["PackingSlipNo", "Tracking"], "ShipDate", "desc")
+    stock_list = listing(stock_levels, "Stock by location", ["Product", "Location", "Qty"], ["Qty"], "Qty")
+
+    ship = button_action(orders, "Orders - mark as shipped", {"Status": "'shipped'"})
+    toggle = button_action(products, "Products - start or stop selling", {"Active": "!data.Active"})
+
+    released = {r["formId"]: r for r in call("GET", "/api/_admin/apps/sources")[0]["rows"]}
+
+    def place(form_id, *operations, **extra):
+        return {"id": short_id(), "type": "form", "form": form_id, "release": released[form_id]["releaseId"],
+                "operations": list(operations), **extra}
+
+    def dialog(form_id, label, source="button", **extra):
+        return place(form_id, "submit", text=label, openFrom=source, **extra)
+
+    def screen(title, *blocks, menu=True, pid=None):
+        return {"id": pid or short_id(), "title": title, "inMenu": menu,
+                "columns": [list(blocks)]}
+
+    detail, new_order = short_id(), short_id()
+    queue = place(open_orders, "list")
+    catalogue = place(product_list, "list")
+    order_field = next(f["id"] for f in released[new_shipment]["subjects"] if f["label"] == "Order")
+    screens = [
+        screen("Open orders", {"id": short_id(), "type": "button", "text": "New order", "target": new_order}, queue,
+               {"id": short_id(), "type": "button", "text": "Mark as shipped", "openFrom": queue["id"], "action": ship},
+               dialog(new_shipment, "Add shipment", queue["id"], subject=order_field)),
+        screen("New order", place(order, "submit", target=detail), pid=new_order),
+        screen("My orders", place(my_orders, "list", target=detail)),
+        screen("Products", dialog(new_product, "New product"), catalogue,
+               {"id": short_id(), "type": "button", "text": "Start or stop selling", "openFrom": catalogue["id"], "action": toggle}),
+        screen("Customers", dialog(new_customer, "New customer"), place(customer_list, "list")),
+        screen("Stock", place(stock_list, "list")),
+        screen("Shipments", place(shipment_list, "list")),
+        screen("Order", place(order, "view", "update"), menu=False, pid=detail),
+    ]
+
+    app, headers = call("POST", "/api/_admin/apps", {"title": "Sales desk"})
+    draft = {"version": 1, "title": "Sales desk", "theme": {"accent": "#0b6b4f", "font": "sans", "spacing": "comfortable"},
+             "screens": screens}
+    _, headers = call("PUT", f"/api/_admin/apps/{app['id']}/draft", draft, etag=headers["ETag"])
+    call("POST", f"/api/_admin/apps/{app['id']}/publish", {}, etag=headers["ETag"])
+    me = call("GET", "/api/auth/me")[0]["username"]
+    account = next(a["id"] for a in call("GET", "/api/_admin/accounts")[0] if a["username"] == me)
+    call("PUT", f"/api/_admin/apps/{app['id']}/members/{account}", {"screens": [s["id"] for s in screens]})
+    print(f"  App: Sales desk, {len(screens)} screens, open it as {me} at {BASE}/portal/{app['id']}")
+
+
+def button_action(table_pid, name, values):
+    action = call("POST", "/api/_admin/actions/flows", {"tableId": table_pid, "name": name, "definition": {
+        "version": 2, "trigger": {"type": "button"}, "steps": [{"id": "change", "type": "update", "set": values}]}})[0]["id"]
+    call("POST", f"/api/_admin/actions/{action}/publish", {})
+    return action
 
 
 def fill(db_path, counts, locations, products, customers, stock_levels, orders, lines, shipments, invoices):

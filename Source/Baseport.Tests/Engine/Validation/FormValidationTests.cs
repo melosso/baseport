@@ -26,6 +26,49 @@ public class FormValidationTests
         Assert.Contains(errors, e => e.Contains("title", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("{}", "[]")]
+    [InlineData("""{"submitLabel":"Send","successMessage":"We reply today."}""", """{"rows":[{"t":"text","title":"Your order"},{"t":"text","text":"Read this first."}]}""")]
+    public void FormAcceptsTextAndMessages(string config, string layout)
+    {
+        var form = Form(FormKinds.Form, config);
+        form.LayoutJson = layout;
+        Assert.DoesNotContain(FieldValidation.ValidateForm(form, Fields), e => !e.Contains("at least one field"));
+    }
+
+    [Theory]
+    [InlineData("""{"submitLabel":5}""", "[]", "'submitLabel' must be text")]
+    [InlineData("""{"successMessage":{"html":"x"}}""", "[]", "'successMessage' must be text")]
+    [InlineData("""{"submitLabel":"01234567890123456789012345678901234567890"}""", "[]", "'submitLabel' is too long")]
+    [InlineData("""{"hourlyLimit":0}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":100001}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":1.5}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":"5"}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":null}""", "[]", "hourly limit")]
+    [InlineData("{}", """{"rows":[{"t":"text"}]}""", "enter a heading or text")]
+    [InlineData("{}", """{"rows":[{"t":"text","text":["x"]}]}""", "'text' must be text")]
+    public void FormRejectsInvalidTextAndMessages(string config, string layout, string error)
+    {
+        var form = Form(FormKinds.Form, config);
+        form.LayoutJson = layout;
+        Assert.Contains(FieldValidation.ValidateForm(form, Fields), e => e.Contains(error, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GeneratedFormOmitsFreeFormObject()
+    {
+        var table = new TableDefinition { Name = "T" };
+        table.Fields.Add(new() { Id = "a", Name = "Address", DataType = "json", OptionsJson = """{"fields":[{"name":"Street","dataType":"text"}]}""" });
+        table.Fields.Add(new() { Id = "b", Name = "Meta", DataType = "json" });
+        table.Fields.Add(new() { Id = "c", Name = "Payload", DataType = "json", IsRequired = true });
+
+        var layout = FormDocument.Generate(table, FormKinds.Form, "T").Layout.GetRawText();
+
+        Assert.Contains("Address", layout);
+        Assert.Contains("Payload", layout);
+        Assert.DoesNotContain("Meta", layout);
+    }
+
     [Fact]
     public void LookupRequiresIdentifier()
     {

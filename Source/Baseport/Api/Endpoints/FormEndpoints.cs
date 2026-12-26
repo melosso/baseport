@@ -140,7 +140,7 @@ $$"""
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <title>Embed Preview</title>
 </head>
-<body style="font-family:system-ui; margin:0; padding:1rem;">
+<body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
     <script src="/embed.js?id={{fpid}}"></script>
 </body>
 </html>
@@ -218,6 +218,7 @@ $$"""
             if (current.Form.PublishedRevision != loaded.Form.PublishedRevision || current.Table.IsProxy != loaded.Table.IsProxy)
                 return RevisionConflict(ctx);
             var (_, table, fields, plan) = current;
+            if (!table.IsProxy && await FormSubmission.LimitRefusalAsync(db, ctx, current.Form, ct) is { } full) return full;
             inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f) && f.Name != table.ScopeField).ToList();
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
@@ -226,7 +227,7 @@ $$"""
             if (await FormSubmission.PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
 
             if (table.IsProxy)
-                return await ForwardAsync(http, table, obj);
+                return await ForwardAsync(ctx, http, table, obj);
 
             var id = Ids.NewShortId(12);
             // Flat embeds have no retry key. Count each committed submission once.
@@ -281,7 +282,8 @@ $$"""
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
-            if (loaded.Policy != null || plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
+            // Rows sent here have no receipt, so a limited form cannot count them.
+            if (loaded.Policy != null || plan.RequiresSubmission || QueryEngine.ParseConfig(loaded.Form.ConfigJson).ContainsKey(FormSubmission.HourlyLimit)) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
             if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();
@@ -336,7 +338,7 @@ $$"""
 
             if (table.IsProxy)
             {
-                var (remote, error) = await ProxyQuery.LookupAsync(http, table, matchFields, q);
+                var (remote, error) = await ProxyQuery.LookupAsync(http, table, matchFields, q, ctx.RequestAborted);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 if (remote == null) return Results.NotFound(new { found = false, message = notFound });
                 return Results.Ok(new { found = true, proxy = true, Data = ProxyQuery.Project(remote, visible) });
@@ -347,13 +349,15 @@ $$"""
                 return Results.NotFound(new { found = false, message = notFound });
 
             record = (await RecordAccess.RedactAsync(db, table, fields, loaded.Caller, [record], ctx.RequestAborted))[0];
+            var data = QueryEngine.Project(record, visible);
             return Results.Ok(new
             {
+                labels = await LabelsAsync(db, loaded, visible, [data], ctx.RequestAborted),
                 childToken = FormAccess.ChildToken(ctx, form, loaded.Plan, loaded.Caller, record.Id),
                 found = true,
                 record.Id,
                 record.CreatedAt,
-                Data = QueryEngine.Project(record, visible)
+                Data = data
             });
         }
 
@@ -362,22 +366,9 @@ $$"""
         static async Task<IResult> PageAsync(AppDbContext db, HttpContext ctx, string fpid, string? q, int? page)
         {
             var record = ctx.Request.Query["record"].ToString();
-            if (record.Length > 0 && !FormAccess.IsId(record)) return Results.NotFound();
-            if (await LoadAsync(db, fpid, ctx) is not { } loaded)
-            {
-                // Missing and private forms have the same sign-in page and status.
-                if (!FormAccess.IsId(fpid) || !ctx.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)
-                    || await db.SettingsAsync() is not { PublicAuthEnabled: true }) return Results.NotFound();
-                var href = $"/auth/login?form={fpid}" + (record.Length == 0 ? "" : $"&record={record}");
-                return Results.Content($"""
-                    <!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-                    <title>Form unavailable</title><link rel="stylesheet" href="/ui.css">
-                    <main><h1>Form unavailable</h1><a href="{Html.Text(href)}">Sign in to try again</a></main></html>
-                    """, "text/html; charset=utf-8", statusCode: 404);
-            }
-            if (record.Length > 0 && (!loaded.Methods.View ||
+            if (record.Length > 0 && !FormAccess.IsId(record) || await LoadAsync(db, fpid, ctx) is not { } loaded || record.Length > 0 && (!loaded.Methods.View ||
                 !await RecordAccess.AllowsAsync(db, loaded.Table, loaded.Fields, Permission.Read, loaded.Caller, record)))
-                return Results.NotFound();
+                return await UnavailableAsync();
             var (form, table, fields, _) = loaded;
 
             var body = new System.Text.StringBuilder();
@@ -399,12 +390,25 @@ $$"""
 <title>{{Html.Text(form.Title.Length > 0 ? form.Title : table.Name)}}</title>
 <meta name='description' content='{{Html.Text(Html.Shorten(form.Description, 160))}}'>
 </head>
-<body style="font-family:system-ui; margin:0; padding:1rem;">
+<body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
 <div id='baseport-ssr'>{{body}}</div>
 <script src="{{origin}}/embed.js?id={{Html.Text(fpid)}}" data-record="{{Html.Text(record)}}"></script>
 </body>
 </html>
 """, "text/html; charset=utf-8");
+
+            // A missing form, a private form and a refused record have the same page and status.
+            async Task<IResult> UnavailableAsync()
+            {
+                if (!ctx.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)) return Results.NotFound();
+                var link = FormAccess.IsId(fpid) && await db.SettingsAsync() is { PublicAuthEnabled: true }
+                    ? $"<p><a href=\"/auth/login?form={fpid}{(FormAccess.IsId(record) ? "&amp;record=" + record : "")}\">Sign in to try again</a></p>" : "";
+                return Results.Content($"""
+                    <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>Not available</title></head><body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
+                    <h1>Not available</h1><p>This page does not exist or is not shared with you.</p>{link}</body></html>
+                    """, "text/html; charset=utf-8", statusCode: 404);
+            }
         }
 
         static async Task<string> ListTableAsync(AppDbContext db, PublishedForm loaded, string? q, int? page, CancellationToken ct)
@@ -424,9 +428,13 @@ $$"""
             var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ct);
 
             var head = Html.Row([.. columns.Select(c => $"<th>{Html.Text(string.IsNullOrWhiteSpace(c.Label) ? c.Name : c.Label)}</th>")]);
-            var rows = result.Records
-                .Select(r => QueryEngine.Project(r, columns))
-                .Select(data => Html.Row([.. columns.Select(c => Html.Cell(Html.DisplayValue(data[c.Name])))]));
+            var records = result.Records.Select(r => QueryEngine.Project(r, columns)).ToArray();
+            var labels = await LabelsAsync(db, loaded, columns, records, ct);
+            var rows = records.Select(data => Html.Row([.. columns.Select(c =>
+            {
+                var text = Html.DisplayValue(data[c.Name]);
+                return Html.Cell(labels.GetValueOrDefault(text, text));
+            })]));
 
             return result.Records.Count == 0
                 ? "<p>No records.</p>"
@@ -474,7 +482,7 @@ $$"""
 
             if (table.IsProxy)
             {
-                var (remotePage, error) = await ProxyQuery.ListAsync(http, table, searchFields, q, page ?? 1, effective, filters, sortField, descending);
+                var (remotePage, error) = await ProxyQuery.ListAsync(http, table, searchFields, q, page ?? 1, effective, filters, sortField, descending, ctx.RequestAborted);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 return Results.Ok(new
                 {
@@ -491,11 +499,13 @@ $$"""
             }
 
             var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ctx.RequestAborted);
+            var rows = result.Records.Select(r => new { r.Id, r.CreatedAt, Data = QueryEngine.Project(r, projectionFields) }).ToArray();
             return Results.Ok(new
             {
                 columns = columnDtos,
                 actions,
-                rows = result.Records.Select(r => new { r.Id, r.CreatedAt, Data = QueryEngine.Project(r, projectionFields) }),
+                rows,
+                labels = await LabelsAsync(db, loaded, columns, rows.Select(r => r.Data), ctx.RequestAborted),
                 Paged = paged,
                 result.Page,
                 result.PageSize,
@@ -724,13 +734,24 @@ $$"""
             if (contract.LabelOf(field) is not { } labelId || FieldValidation.RefTableId(field.OptionsJson) is not { } targetId ||
                 await db.Tables.AsNoTracking().Include(t => t.Fields).SingleOrDefaultAsync(t => t.Id == targetId, ct) is not { } target ||
                 target.Fields.Find(f => f.Id == labelId) is not { } label) continue;
-            foreach (var id in group.Select(r => r.Id).Distinct())
-                if (await RecordAccess.AllowsAsync(db, target, target.Fields, Permission.Read, caller, id) &&
-                    await db.Records.AsNoTracking().SingleOrDefaultAsync(r => r.TableId == targetId && r.Id == id, ct) is { } record &&
-                    QueryEngine.Project(record, [label])[label.Name]?.ToString() is { Length: > 0 } text)
-                    labels[id] = text;
+            var args = new List<object> { targetId };
+            var ids = string.Join(", ", group.Select(r => r.Id).Distinct().Select(id => { args.Add(id); return $"{{{args.Count - 1}}}"; }));
+            var access = RecordAccess.ListClause(target, target.Fields, "r", caller, args) is { } clause ? $" AND ({clause})" : "";
+            var sql = $"SELECT r.* FROM \"_records\" r WHERE r.\"TableId\" = {{0}} AND r.\"Id\" IN ({ids}){access}";
+            foreach (var record in await db.Records.FromSqlRaw(sql, args.ToArray()).AsNoTracking().ToListAsync(ct))
+                if (QueryEngine.Project(record, [label])[label.Name]?.ToString() is { Length: > 0 } text)
+                    labels[record.Id] = text;
         }
         return labels;
+    }
+
+    private static async Task<Dictionary<string, string>> LabelsAsync(AppDbContext db, PublishedForm loaded,
+        IReadOnlyList<FieldDefinition> shown, IEnumerable<JsonObject> rows, CancellationToken ct)
+    {
+        var references = shown.Where(f => FieldValidation.NormalizeType(f.DataType) == "reference").ToArray();
+        if (references.Length == 0 || FormContract.Read(loaded.Form.ContractJson) is not { } contract) return [];
+        return await ReferenceLabelsAsync(db, contract, loaded.Caller,
+            rows.SelectMany(row => references.Select(f => (f, row[f.Name]?.ToString() ?? ""))).Where(r => r.Item2.Length > 0), ct);
     }
 
     internal sealed record ChildTableBlock(FieldDefinition RefField, IReadOnlyList<string> Columns, RelatedForm? Form = null);
@@ -913,48 +934,55 @@ $$"""
         return chosen.Where(FormPlan.Readable).ToArray();
     }
 
-    internal static async Task<IResult> ForwardAsync(HttpClient http, TableDefinition table, JsonObject obj)
+    internal static async Task<IResult> ForwardAsync(HttpContext ctx, HttpClient http, TableDefinition table, JsonObject obj)
     {
         if (ProxyTarget.Problem(table.ProxyUrl) is { } blocked)
-            return Results.BadRequest(new { errors = new[] { blocked } });
+        {
+            Serilog.Log.Warning("Proxy write {Table} refused: {Error}", table.Name, blocked);
+            return Unreachable();
+        }
 
         using var req = new HttpRequestMessage(
             new HttpMethod(string.IsNullOrWhiteSpace(table.ProxyMethod) ? "POST" : table.ProxyMethod),
             table.ProxyUrl);
         req.Headers.Accept.ParseAdd("application/json");
-        req.Headers.UserAgent.ParseAdd("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36");
+        req.Headers.UserAgent.ParseAdd(OpenApiProxy.BrowserUserAgent);
         if (Secrets.Unprotect(table.ProxyTokenProtected) is { Length: > 0 } token)
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Content = JsonContent.Create(obj);
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        HttpResponseMessage resp;
-        try { resp = await http.SendAsync(req); }
+        string raw;
+        int status;
+        try
+        {
+            using var resp = await http.SendAsync(req, ctx.RequestAborted);
+            status = (int)resp.StatusCode;
+            raw = await resp.Content.ReadAsStringAsync(ctx.RequestAborted);
+        }
         catch (HttpRequestException ex)
         {
             Serilog.Log.Warning("Proxy write {Table} {Method} {Url} -> {Error}", table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), ex.Message);
-            return Results.BadRequest(new { errors = new[] { "The remote service could not be reached." } });
+            return Unreachable();
         }
-        catch (TaskCanceledException)
+        catch (TaskCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
         {
             Serilog.Log.Warning("Proxy write {Table} {Method} {Url} -> timed out", table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl));
-            return Results.BadRequest(new { errors = new[] { "Proxy request timed out." } });
+            return ApiProblems.Write(ctx, ApiProblem.GatewayTimeout, "The remote service took too long. Check whether it was received before retrying.");
         }
 
         Serilog.Log.Information("Proxy write {Table} {Method} {Url} -> {Status} in {Elapsed:0}ms",
-            table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), (int)resp.StatusCode,
+            table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), status,
             System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
-        var raw = await resp.Content.ReadAsStringAsync();
-        if (!resp.IsSuccessStatusCode)
-        {
-            var detail = OpenApiProxy.TryParseError(raw);
-            var msg = detail != null
-                ? $"Remote API rejected the submission ({resp.StatusCode}). {detail}"
-                : $"Remote API rejected the submission ({resp.StatusCode}).";
-            return Results.BadRequest(new { errors = new[] { msg } });
-        }
-        return Results.Ok(new { success = true, proxy = true, status = (int)resp.StatusCode });
+        // Only these answers are about the visitor's input. Others describe the connection or its credential.
+        if (status is 400 or 409 or 422)
+            return Results.BadRequest(new { errors = new[] { $"The remote service rejected the submission. {Html.Shorten(OpenApiProxy.TryParseError(raw) ?? "", 300)}".Trim() } });
+        if (status is < 200 or > 299)
+            return ApiProblems.Write(ctx, ApiProblem.BadGateway, "The remote service could not accept the submission. Try again later.");
+        return Results.Ok(new { success = true, proxy = true, status });
+
+        IResult Unreachable() => ApiProblems.Write(ctx, ApiProblem.BadGateway, "The remote service could not be reached.");
     }
 
     private static string ActionsFrom(JsonObject body)

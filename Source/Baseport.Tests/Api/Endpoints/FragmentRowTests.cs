@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Baseport.Tests;
@@ -84,5 +85,42 @@ public sealed class FragmentRowTests : FormTestHost
 
         Assert.Contains("2026-01-02 05:00:00", rows);
         Assert.Contains("status-bad", rows);
+    }
+
+    [Fact]
+    public async Task HiddenFieldIsShownToAdmins()
+    {
+        var field = Field("Status", "text");
+        field.IsHidden = true;
+
+        Assert.Contains(">New<", await RecordRowsAsync("""{"Status":"New"}""", field));
+    }
+
+    [Fact]
+    public async Task AttachmentCellLinksToTheAdminDownload()
+    {
+        const string path = "/api/forms/form12345678/attachments/file12345678";
+        await RecordRowsAsync($$"""{"Photo":"{{path}}"}""", Field("Photo", "file"));
+        await using var db = TestDb.Open(Connection);
+        var record = await db.Records.SingleAsync(r => r.JsonData.Contains(path), Ct);
+        db.FormAttachments.Add(new FormAttachment { Id = "file12345678", RecordId = record.Id, FormId = "form12345678", FieldId = "f", Name = "a<b.png" });
+        await db.SaveChangesAsync(Ct);
+
+        var response = await SendAsync("GET", RecordsFragment, record.TableId);
+
+        Assert.Contains("href=\"/api/_admin/attachments/file12345678\" download>a&lt;b.png</a>", response.Body!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/uploads/a.png", "href=\"/uploads/a.png\"")]
+    [InlineData("javascript:alert(1)//uploads/a.png", "href=\"/uploads/a.png\"")]
+    [InlineData("https://evil.example/a.png", "<td>https://evil.example/a.png</td>")]
+    public async Task FileCellLinksToThisOriginOnly(string value, string expected)
+    {
+        var rows = await RecordRowsAsync($$"""{"Photo":"{{value}}"}""", Field("Photo", "file"));
+
+        Assert.Contains(expected, rows);
+        Assert.DoesNotContain("href=\"http", rows);
+        Assert.DoesNotContain("href=\"javascript", rows);
     }
 }

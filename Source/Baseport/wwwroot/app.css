@@ -21,7 +21,9 @@
         U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-:root {
+/* The form canvas is a white page in both themes. */
+:root,
+#formCanvas {
     --background: 0 0% 100%;
     --foreground: 0 0% 13.3%;
     --strong: 0 0% 0%;
@@ -1155,6 +1157,10 @@ li.CodeMirror-hint-active {
     color: hsl(var(--muted-foreground));
 }
 
+#jobsBody .input {
+    min-width: 8rem;
+}
+
 .cell-actions.end {
     justify-content: flex-end;
 }
@@ -1649,6 +1655,10 @@ textarea.input {
 
 .table .r {
     text-align: right;
+}
+
+.table td a {
+    color: inherit;
 }
 
 .table .actions {
@@ -2709,32 +2719,30 @@ code {
     border: 0;
 }
 
-.column-row {
-    cursor: grab;
-}
-
-.column-row.dragging {
-    opacity: 0.4;
-}
-
-.column-row .brow-field-label {
-    margin-top: 0.5rem;
-}
-
-#formLive,
 #formConflict {
     margin-bottom: 1rem;
 }
 
+#formCanvas [data-slot] {
+    width: 100%;
+    min-height: 3.5rem;
+    border: 1px dashed hsl(var(--track));
+    background: transparent;
+}
+#formCanvas [data-block-id][aria-pressed='true'] {
+    outline: 2px solid #087759;
+}
+.block-properties .brow-fields {
+    display: grid;
+    gap: 1rem;
+}
+.block-properties .brow-fields > * {
+    width: 100%;
+    max-width: none;
+}
+
 #formSaveState:empty {
     display: none;
-}
-
-#formSaveState {
-}
-
-#formDeleteBtn {
-    margin-top: 1.5rem;
 }
 
 .sheet-body .builder-raw-json pre {
@@ -2817,21 +2825,11 @@ code {
     font-size: 0.8125rem;
 }
 
-.lookup-onboard-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
-    padding-bottom: 0.75rem;
-    margin-bottom: 0.75rem;
-    border-bottom: 1px solid hsl(var(--border));
-}
-
 .form-actions-pick {
-    display: flex;
-    gap: 1rem;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: 0.5rem 1rem;
+    flex: 1 1 100%;
 }
 
 @media (max-width: 720px) {
@@ -2948,6 +2946,7 @@ code {
     width: 100%;
     max-width: 64rem;
     margin: auto;
+    color-scheme: light;
     background: white;
     padding: 2rem;
     border: 1px solid hsl(var(--border));
@@ -2967,7 +2966,7 @@ code {
 #formCanvas [data-design-field] > div {
     display: flow-root;
 }
-#formCanvas button[data-field-name] {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]) {
     position: absolute;
     inset: -0.25rem;
     width: calc(100% + 0.5rem);
@@ -2978,13 +2977,13 @@ code {
     border: 0;
     background: transparent;
 }
-#formCanvas button[data-field-name]:hover {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]):hover {
     background: rgb(0 120 90 / 5%);
 }
-#formCanvas button[data-field-name][aria-pressed='true'] {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id])[aria-pressed='true'] {
     outline: 2px solid #087759;
 }
-#formCanvas button[data-field-name]:focus-visible {
+#formCanvas :is([data-field-name], [data-design-field] > [data-block-id]):focus-visible {
     outline: 2px dashed #075741;
 }
 #formCanvas [data-condition] {
@@ -2999,6 +2998,109 @@ code {
 #formPanel .field,
 #formOptions > .row {
     margin-bottom: 1rem;
+}
+#formOptions > * {
+    max-width: 60rem;
+    margin-inline: auto;
+}
+/* The settings row already names this choice. */
+#formAccess > .field:first-child > .field-label-text {
+    display: none;
+}
+#formOptions:focus {
+    outline: none;
+}
+.kind-settings {
+    display: grid;
+    gap: 1.25rem;
+}
+.kind-settings h3 {
+    margin: 0 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+.kind-settings h3 label {
+    font: inherit;
+}
+.kind-settings .check-grid {
+    grid-template-columns: 1fr;
+}
+.kind-settings .form-section {
+    padding-bottom: 0.875rem;
+    border-bottom: 0;
+    border-top: 1px solid hsl(var(--border));
+    margin-bottom: -1.25rem;
+}
+.kind-settings .form-section > summary {
+    padding-bottom: 0;
+}
+.kind-settings .form-section > summary + * {
+    margin-top: 0.75rem;
+}
+.kind-settings .filter-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.kind-settings .filter-row > :first-child {
+    grid-column: 1 / -1;
+}
+.kind-settings :is(.filter-row, .brow-fields) {
+    margin-bottom: 0.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid hsl(var(--border));
+}
+.kind-settings #listSortDir {
+    margin-top: 0.375rem;
+}
+.kind-settings .brow-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: end;
+}
+.kind-settings .brow-field-label {
+    grid-column: 1;
+}
+.kind-settings .brow-field-label .input {
+    width: 100%;
+    max-width: none;
+}
+.picked {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.picked > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.375rem;
+    min-height: 2.25rem;
+    border-bottom: 1px solid hsl(var(--border));
+}
+.picked > li:last-child {
+    border-bottom: 0;
+    padding-top: 0.5rem;
+}
+.picked > li > .field {
+    flex-basis: 100%;
+}
+.picked-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.picked-actions {
+    display: flex;
+}
+.picked .drag-handle {
+    display: inline-flex;
+    color: hsl(var(--muted-foreground));
+    cursor: grab;
+}
+@media (min-width: 1024px) {
+    #formSettings[data-panel] > .kind-settings {
+        display: none;
+    }
 }
 #formPanel .palette-item {
     cursor: pointer;
@@ -3126,6 +3228,15 @@ td.cell-actions > * {
     .toolbar > .input,
     .toolbar > .search-box {
         flex: 1 1 9rem;
+    }
+
+    .api-table-row {
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+    }
+
+    .api-table-row .api-table-name {
+        flex-basis: 100%;
     }
 
     .grid-form,

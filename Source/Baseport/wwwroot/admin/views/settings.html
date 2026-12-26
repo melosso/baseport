@@ -49,10 +49,7 @@
                 <div class="setting-row">
                     <div class="setting-label">
                         <label for="settingsTimeZone">Time zone</label>
-                        <p class="muted">
-                            Timestamps are stored in UTC and rendered in this zone, here and in published forms. Starts
-                            on the server's own zone.
-                        </p>
+                        <p class="muted">Times in the console and in published forms use this zone.</p>
                     </div>
                     <select class="input" id="settingsTimeZone"></select>
                 </div>
@@ -189,11 +186,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsPublicRegistrationEnabled">Sign-up</label>
-                    <p class="muted">
-                        Allow new users to register via <code>/auth/register</code>. This applies only to the standard
-                        password form; single sign-on providers configured with automatic account creation on first
-                        sign-in remain operational.
-                    </p>
+                    <p class="muted">Let visitors create an account with a username and password.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsPublicRegistrationEnabled" />
@@ -204,11 +197,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsAnonymousAuthEnabled">Anonymous accounts</label>
-                    <p class="muted">
-                        Allow visitors to test the application without creating an account.
-                        <code>POST /api/auth/v1/anonymous</code> generates a temporary token pair without credentials.
-                        Signing up while using this token converts the temporary account, preserving any existing data.
-                    </p>
+                    <p class="muted">Let visitors start without an account. Signing up later keeps their data.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsAnonymousAuthEnabled" />
@@ -219,10 +208,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsAnonymousRetention">Anonymous retention (days)</label>
-                    <p class="muted">
-                        Retention period for unclaimed anonymous accounts after their last session expires. Set to zero
-                        to retain accounts indefinitely.
-                    </p>
+                    <p class="muted">Days to keep unused guest accounts. Set 0 to keep them forever.</p>
                 </div>
                 <input type="number" id="settingsAnonymousRetention" class="input" min="0" max="3650" />
             </div>
@@ -238,19 +224,14 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsAuthTokenLifetime">Token lifetime (seconds)</label>
-                    <p class="muted">
-                        Validity duration for access tokens. Valid range is between 60 and 86400 seconds.
-                    </p>
+                    <p class="muted">How long an access token works, from 60 to 86400 seconds.</p>
                 </div>
                 <input type="number" id="settingsAuthTokenLifetime" class="input" min="60" max="86400" />
             </div>
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsAuthRefreshLifetime">Refresh lifetime (days)</label>
-                    <p class="muted">
-                        Validity duration during which a refresh token can be exchanged for new access tokens. Valid
-                        range is between 1 and 365 days.
-                    </p>
+                    <p class="muted">How long people stay signed in, from 1 to 365 days.</p>
                 </div>
                 <input type="number" id="settingsAuthRefreshLifetime" class="input" min="1" max="365" />
             </div>
@@ -258,8 +239,8 @@
                 <div class="setting-label">
                     <label>Signing key</label>
                     <p class="muted">
-                        Signed using ES256. Expose <code id="settingsAuthJwks">/api/auth/v1/jwks.json</code> for JWT
-                        middleware verification. Rotating this key terminates all active user sessions.
+                        Other apps verify sign-ins at <code id="settingsAuthJwks">/api/auth/v1/jwks.json</code>.
+                        Rotating signs everyone out.
                     </p>
                 </div>
                 <button class="btn btn-outline" data-click="rotateAuthKey" data-args='["$el"]'>Rotate</button>
@@ -271,10 +252,7 @@
         <div class="card">
             <div class="toolbar">
                 <h2>Single sign-on</h2>
-                <p class="muted">
-                    OpenID Connect providers on your authentication routes using discovery-compliant provider. Accounts
-                    are matched using the subject identifier issued by the provider.
-                </p>
+                <p class="muted">Let people sign in with an account from another service.</p>
                 <button class="btn btn-outline" data-click="openOidcSheet">Add provider</button>
             </div>
             <div class="table-wrap">
@@ -300,10 +278,7 @@
         <div class="card">
             <div class="toolbar">
                 <h2>PostgreSQL</h2>
-                <p class="muted">
-                    Enable the PostgreSQL wire protocol on this port. Tokens travel in cleartext, so it binds to
-                    loopback unless <code>Baseport:AllowRemoteProviders</code> is set.
-                </p>
+                <p class="muted">Read tables with a PostgreSQL client. Tokens travel unencrypted, so keep it local.</p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
@@ -337,10 +312,7 @@
         <div class="card">
             <div class="toolbar">
                 <h2>SQL Server (TDS)</h2>
-                <p class="muted">
-                    Enable the TDS wire protocol on this port. Tokens travel in cleartext, so it binds to loopback
-                    unless <code>Baseport:AllowRemoteProviders</code> is set.
-                </p>
+                <p class="muted">Read tables with a SQL Server client. Tokens travel unencrypted, so keep it local.</p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
@@ -379,11 +351,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsProxyPrivateTargetsEnabled">Allow private targets</label>
-                    <p class="muted">
-                        When disabled, proxies can only reach public addresses. When enabled, proxies can access
-                        localhost, local area networks, and cloud metadata endpoints. Enable only if trusted targets
-                        reside on these networks.
-                    </p>
+                    <p class="muted">Lets proxies reach your internal network. Turn on only for addresses you trust.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsProxyPrivateTargetsEnabled" />
@@ -551,10 +519,7 @@
                 <div class="setting-row">
                     <div class="setting-label">
                         <label for="settingsS3ServiceUrl">Service URL</label>
-                        <p class="muted">
-                            Set this for an S3-compatible service (Hetzner, Garage, Backblaze, ...). Falls back to AWS
-                            S3 itself.
-                        </p>
+                        <p class="muted">Leave empty for AWS. Enter the address of any other S3 service.</p>
                     </div>
                     <input
                         type="text"
@@ -586,9 +551,7 @@
                 <div class="setting-row">
                     <div class="setting-label">
                         <label for="settingsS3Prefix">Key prefix</label>
-                        <p class="muted">
-                            Prepended to every object key. Allows you to split your data in the same bucket.
-                        </p>
+                        <p class="muted">Added before every file name, so several uses can share one bucket.</p>
                     </div>
                     <input type="text" class="input" id="settingsS3Prefix" placeholder="prod/" />
                 </div>

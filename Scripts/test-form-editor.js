@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { firefox } = require('playwright');
 
+// node Scripts/test-form-editor.js --width=375 runs one width, so both can run at the same time.
+const only = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8));
 const before = process.argv.includes('--baseline');
 let legacy = before;
 const root = 'Source/Baseport/wwwroot';
@@ -33,7 +35,7 @@ async function run() {
     console.log('Firefox', browser.version());
     const failures = [];
     try {
-        for (const width of [1280, 375]) {
+        for (const width of only ? [only] : [1280, 375]) {
             const p = await browser.newPage({ viewport: { width, height: 840 }, hasTouch: width === 375 });
             p.setDefaultTimeout(5000);
             const errors = [],
@@ -268,6 +270,38 @@ async function run() {
                 assert.ok(await p.locator('#formCanvas .baseport-btn-custom').isDisabled());
                 assert.equal(await field('Gone').count(), 1);
                 await variant({
+                    layout: { rows: [{ id: 'nameRow00001', t: 'row', cols: [{ t: 'col', w: 12, items: ['Name'] }] }] }
+                });
+                await choose('Name');
+                await dismiss();
+                const addBlock = async (hint) => {
+                    await click('formAdd');
+                    await tool.locator('.palette-item').filter({ hasText: hint }).click();
+                };
+                const blocks = () => p.evaluate(() => layout.rows.map((row) => row.t));
+                await addBlock('A heading or instructions');
+                await tool.getByLabel('Heading').fill('Before you start');
+                await p.locator('#formCanvas .baseport-text').getByText('Before you start').waitFor();
+                await tool.getByRole('button', { name: 'Move up' }).click();
+                await p.waitForFunction(() => layout.rows[0].t === 'text');
+                await dismiss();
+                await addBlock('Fields in a titled box');
+                await p.locator('#formCanvas [data-slot]').click();
+                await tool.locator('.palette-item').filter({ hasText: 'City' }).click();
+                await field('City').waitFor();
+                assert.deepEqual(await blocks(), ['text', 'group', 'row']);
+                assert.equal(await p.locator('#formOptions').isVisible(), false, 'a block opened the settings');
+                await dismiss();
+                await p.locator('#formCanvas [data-block-id=submit]').click();
+                await tool.getByLabel('Button text').fill('Send request');
+                await tool.getByLabel('Message after sending').fill('We reply today.');
+                await p.locator('#formCanvas').getByText('Send request').waitFor();
+                assert.equal(await p.evaluate(() => formSnapshot().config.successMessage), 'We reply today.');
+                await dismiss();
+                await p.locator('#formCanvas [data-block-id]').first().click();
+                await tool.getByRole('button', { name: 'Remove' }).click();
+                await p.waitForFunction(() => layout.rows.length === 2);
+                await variant({
                     actions: ['lookup'],
                     layout: { rows: [] },
                     config: { matchFields: ['Email'], resultFields: ['City'] }
@@ -423,10 +457,12 @@ async function run() {
                 await phoneWidth();
                 await click('formPreviewBtn');
                 const answer = (name) => p.locator('.baseport-embed [data-name=' + name + ']');
-                await button('Check answers').waitFor();
+                await p.locator('.baseport-embed [data-check-answers]:visible').waitFor();
                 assert.equal(await p.locator('#formCanvas button[type=submit]').count(), 0);
                 assert.equal(await field('Name').count(), 0);
-                await button('Check answers').click();
+                // The server evaluates conditions in Test, so the button moves when Details hides.
+                await answer('Details').waitFor({ state: 'hidden' });
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 await p.locator('[data-name=Name].baseport-invalid').waitFor();
                 await p.getByText(/Account name is required/).waitFor();
                 await answer('Name').fill('Sample only');
@@ -440,7 +476,7 @@ async function run() {
                 await answer('Country').selectOption('Other');
                 await answer('Details').waitFor();
                 assert.equal(await answer('Details').inputValue(), '');
-                await button('Check answers').click();
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 await p.locator('[data-name=Details].baseport-invalid').waitFor();
                 await shot('test');
                 await click('formPreviewBtn');
@@ -621,7 +657,7 @@ async function run() {
                 await answer('Details').fill('Test');
                 await next.click();
                 await review.getByText('Test', { exact: true }).waitFor();
-                await button('Check answers').click();
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 assert.equal(writes(), 0);
                 await click('formPreviewBtn');
                 await field('Name').waitFor();
@@ -780,6 +816,8 @@ async function run() {
                     const pending = response();
                     await button('Submit').click();
                     assert.equal((await pending).status(), 200);
+                    await p.getByText('Thank you').waitFor();
+                    await button('Send another response').click();
                     await answer('Name').waitFor();
                     assert.equal(await answer('Name').inputValue(), '');
                     assert.equal(await items.locator('tbody tr').count(), 0);
@@ -802,7 +840,7 @@ async function run() {
     } catch (e) {
         console.error(e);
         const page = browser.contexts().at(-1)?.pages().at(-1);
-        if (page) await page.screenshot({ path: output + '/error.png' });
+        if (page) await page.screenshot({ path: output + '/error-' + (only || 'all') + '.png' });
         throw e;
     } finally {
         await browser.close();

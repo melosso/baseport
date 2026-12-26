@@ -59,4 +59,13 @@ public class AllowedOriginsTests
             "https://shop.example.com http://localhost:3000",
             AllowedOrigins.FrameAncestors(AllowedOrigins.Parse("shop.example.com\nhttp://localhost:3000")));
     }
+
+    [Fact]
+    public void StarAllowsEverySite()
+    {
+        var allowed = AllowedOrigins.Parse("https://shop.example.com\n*");
+
+        Assert.True(AllowedOrigins.Allows(allowed, "https://other.example"));
+        Assert.Equal("*", AllowedOrigins.FrameAncestors(allowed));
+    }
 }

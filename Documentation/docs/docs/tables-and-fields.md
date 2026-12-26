@@ -44,12 +44,14 @@ Nested members cannot be `calculated`, `derived`, `systemid`, `slug` or `passwor
 
 ## Constraints
 
+The field editor shows the name, label, type and **Required** first. **More options** and **Advanced** contain the other settings. A section opens by itself if one of its settings has a value.
+
 Every field has `Label`, `HelpText`, `DefaultValue`, `Min`, `Max` and `Pattern`, and these switches:
 
 - **Required**: rejects a write that leaves the field empty.
 - **Unique**: rejects a write that repeats a stored value.
 - **Identifier**: the field a lookup form matches on. Implies **Required**.
-- **Hidden**: excluded from forms.
+- **Hidden**: excluded from forms. Admins see and edit it in **Records**.
 - **Read only**: displayed in a form, not editable.
 
 Forms, the REST API and the console share one validation path.

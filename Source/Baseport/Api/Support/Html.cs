@@ -67,7 +67,7 @@ public static class Html
         $"<i class=\"ph ph-{name}{(extra is null ? "" : " " + extra)}\" aria-hidden=\"true\"></i>";
 
     public static string Object(string icon, string color, string name) =>
-        $"<span class=\"object\">{Icon(icon + "-fill", color)}<strong>{Text(name)}</strong></span>";
+        $"<span class=\"object\">{Icon(icon, color)}<strong>{Text(name)}</strong></span>";
 
     public static string IconButton(string icon, string title, string function, params string[] args) =>
         $"<button type=\"button\" class=\"icon-btn{(icon == "trash" ? " danger" : "")}\" title=\"{Text(title)}\" aria-label=\"{Text(title)}\"{Click(function, args)}>{Icon(icon)}</button>";

@@ -40,7 +40,7 @@ const ui = (() => {
         const actions = document.createElement('div');
         actions.className = 'toast-actions';
         actions.append(
-            toastButton('Copy', ICONS.copy, () => copy(el, text)),
+            toastButton('Copy message', ICONS.copy, () => copy(el, text)),
             toastButton('Dismiss', ICONS.dismiss, () => dismiss(el))
         );
         el.appendChild(actions);
@@ -553,6 +553,7 @@ const ui = (() => {
                 })
             );
         wrap.ctrl = hidden;
+        hidden.show = showChip;
 
         let controller = null;
         let debounceTimer = null;
@@ -719,6 +720,7 @@ const ui = (() => {
 
         search.addEventListener('blur', () => {
             setTimeout(() => {
+                if (document.activeElement === search) return;
                 closeList();
                 if (!hidden.value && pendingValue) {
                     hidden.value = pendingValue;
@@ -742,6 +744,13 @@ const ui = (() => {
             });
         }
 
+        return wrap;
+    }
+
+    // A collapsed group of settings. Open it when it already has a value, so nothing in use is hidden.
+    function section(title, open, ...children) {
+        const wrap = el('details', 'form-section', { open: !!open });
+        wrap.append(el('summary', '', { textContent: title }), ...children);
         return wrap;
     }
 
@@ -1087,6 +1096,7 @@ const ui = (() => {
         fragment,
         escape,
         el,
+        section,
         field,
         menu,
         combobox,

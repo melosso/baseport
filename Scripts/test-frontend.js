@@ -118,25 +118,25 @@ function loadFormsModule() {
         'listPageSize',
         'lookupNotFound',
         'listFilters',
-        'listPalette',
-        'listCanvas',
+        'listColumns',
         'formTable',
         'formLayout',
         'layoutCanvas',
         'paletteFields',
-        'submitInactiveHint',
         'lookupMatchFields',
         'listSearchFields',
-        'lookupResultPalette',
-        'lookupResultCanvas',
-        'lookupOnboardNav',
-        'lookupOnboardBack',
-        'lookupOnboardNext',
-        'lookupOnboardSkip',
-        'lookupStepMatch',
-        'lookupStepShow',
-        'lookupStepNotFound',
-        'formSuccessRedirect'
+        'lookupResults',
+        'formSuccessRedirect',
+        'formSubmitLabel',
+        'formHourlyLimit',
+        'formLimits',
+        'formPricingSection',
+        'listMore',
+        'listButtons',
+        'listFilterSection',
+        'formSuccessMessage',
+        'formNoTables',
+        'formSetup'
     ];
     const dom = install(ids);
     global.window.Baseport = { previewForm: async () => {} };
@@ -155,6 +155,12 @@ function loadFormsModule() {
             input.ctrl = input;
             dom.byId[id] = input;
             return input;
+        },
+        section: (title, open, ...children) => {
+            const e = dom.element('details');
+            e.open = !!open;
+            e.append(...children);
+            return e;
         },
         el: (t, c) => {
             const e = dom.element(t);
@@ -202,14 +208,9 @@ module.applyKindConfig = applyKindConfig;
 module.filterRow = filterRow;
 module.collectListFilters = collectListFilters;
 module.setTableFields = (f) => { formTableFields = f; };
-module.lookupOnboardNext = lookupOnboardNext;
-module.lookupOnboardBack = lookupOnboardBack;
-module.lookupOnboardSkip = lookupOnboardSkip;
 module.insertLookupResultField = insertLookupResultField;
 module.getLookupResultOrder = () => lookupResultOrder;
-module.getLookupOnboardStep = () => lookupOnboardStep;
 module.checkedValues = checkedValues;
-module.goToLookupStep = goToLookupStep;
 module.insertColumn = insertColumn;
 module.getListColumns = () => listColumns;
 module.undoLayout = undoLayout;
@@ -504,24 +505,12 @@ test('ConditionPickerRoundTripsQuotedTextAndPreservesAdvancedExpressions', () =>
     assert.equal(module.simpleCondition('data.Number >= 10'), null);
 });
 
-test('LookupOnlyFormDisplaysInactiveBuilder', () => {
+test('LookupOnlyFormHidesFieldLayout', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['lookup']);
     assert.ok(dom.byId.kindLookup.classList.contains('hidden') === false, 'lookup panel hidden');
-    assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'), 'submit builder hidden for a lookup-only form');
-    assert.ok(
-        !dom.byId.submitInactiveHint.classList.contains('hidden'),
-        'no hint that the layout is currently inactive'
-    );
+    assert.ok(dom.byId.kindSubmit.classList.contains('hidden'), 'a lookup shows settings it does not use');
     assert.ok(dom.byId.kindList.classList.contains('hidden'), 'list panel shown');
-});
-
-test('SubmitOnlyFormHasNoInactiveHint', () => {
-    const { dom, module } = loadFormsModule();
-    module.applyFormShape('form', ['submit']);
-    assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'));
-    assert.ok(dom.byId.kindLookup.classList.contains('hidden'));
-    assert.ok(dom.byId.submitInactiveHint.classList.contains('hidden'), 'the inactive hint shows while submit is on');
 });
 
 test('EnumFilterReadsSelectValue', () => {
@@ -556,11 +545,51 @@ test('FilterValueInputHasClass', () => {
     );
 });
 
+test('FilterValueInputFollowsTheChosenField', () => {
+    const { module } = loadFormsModule();
+    global.parseFieldOptions = JSON.parse;
+    module.setTableFields([
+        { name: 'status', dataType: 'select', optionsJson: '["Open","Closed"]' },
+        { name: 'amount', dataType: 'number' }
+    ]);
+    const row = module.filterRow({ field: 'status', op: 'eq', value: 'Open' }, 0);
+    const [field] = row.children;
+    const value = () => row.children.find((c) => (c.className || '').includes('filter-value'));
+    field.value = 'status';
+    field.onchange();
+    assert.equal(value().tagName, 'SELECT');
+    field.value = 'amount';
+    field.onchange();
+    assert.equal(value().tagName, 'INPUT');
+    assert.equal(value().type, 'number');
+});
+
 test('BothActionsDisplayBothPanels', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['submit', 'lookup']);
     assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'), 'submit panel hidden');
     assert.ok(!dom.byId.kindLookup.classList.contains('hidden'), 'lookup panel hidden');
+});
+
+test('ChosenFieldsHaveOneLineAndAnAddMenu', () => {
+    const { dom, module } = loadFormsModule();
+    module.setTableFields([
+        { name: 'Sku', label: 'Code', dataType: 'text' },
+        { name: 'Name', dataType: 'text' }
+    ]);
+    module.applyFormShape('list');
+    module.applyKindConfig({ columns: ['Sku'] });
+    const rows = dom.byId.listColumns.children;
+    assert.equal(rows.length, 2, 'expected one column and the add menu');
+    const menu = rows[1].children[0];
+    assert.equal(menu.children.length, 2, 'the menu offers a field that is already chosen');
+    menu.value = 'Name';
+    dom.byId.listColumns.querySelector = () => ({ focus() {} });
+    menu.onchange();
+    assert.deepEqual(
+        module.getListColumns().map((c) => c.name),
+        ['Sku', 'Name']
+    );
 });
 
 test('ListDisplaysOnlyListPanel', () => {
@@ -688,7 +717,7 @@ test('EmbedToastsStackUpToLimit', () => {
 test('EmbedMarksInvalidFields', () => {
     const src = read('embed.js');
     assert.ok(src.includes('markInvalid(result.invalid)'), 'client-side invalid fields are not marked');
-    assert.ok(src.includes('markInvalid(res.invalid || [])'), 'server invalid fields are not marked');
+    assert.ok(src.includes('markInvalid(res.invalid, res.errors)'), 'server invalid fields are not marked');
     assert.ok(src.includes("el.classList.add('baseport-invalid')"), 'invalid class is never added');
     assert.ok(src.includes("classList.remove('baseport-invalid')"), 'invalid class is never cleared on input');
     const css = read('embed.js');
@@ -1309,7 +1338,7 @@ test('ToastIsCopyable', () => {
     const css = read('ui.css');
     assert.ok(js.includes('navigator.clipboard.writeText'), 'a toast cannot be copied');
     assert.ok(/el\.onclick = \(\) => copy\(el, text\)/.test(js), 'clicking a toast no longer copies it');
-    assert.ok(/toastButton\('Copy'/.test(js), 'copying is mouse-only again');
+    assert.ok(/toastButton\('Copy message'/.test(js), 'copying is mouse-only again');
     assert.ok(/ev\.stopPropagation\(\)/.test(js), 'dismissing a toast also copies it');
     assert.ok(
         /\.toast-text\s*{[^}]*user-select:\s*text/.test(css),
@@ -2202,7 +2231,7 @@ test('PaletteOffersBlocks', () => {
 
 test('AddRowCreatesBlocks', () => {
     const forms = read('forms.js');
-    const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
+    const addRow = forms.slice(forms.indexOf('function newBlock('), forms.indexOf('function moveRowIn('));
     assert.ok(
         /type === 'container'[\s\S]*?rows:\s*\[/.test(addRow),
         "container is not created with a nested 'rows' array"
@@ -2232,7 +2261,7 @@ test('PaletteOffersChildTable', () => {
 
 test('AddRowCreatesChildTable', () => {
     const forms = read('forms.js');
-    const addRow = forms.slice(forms.indexOf('function addRow('), forms.indexOf('function moveRowIn('));
+    const addRow = forms.slice(forms.indexOf('function newBlock('), forms.indexOf('function moveRowIn('));
     assert.ok(
         /type === 'child_table'[\s\S]*?table:\s*''[\s\S]*?refField:\s*''[\s\S]*?columns:\s*\[\]/.test(addRow),
         "child_table is not created with 'table', 'refField' and 'columns'"
@@ -2308,6 +2337,7 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
                 selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control],
             setAttribute() {},
             removeAttribute() {},
+            before() {},
             reset: () => resets++
         };
         const fetch = async (url, options) => {
@@ -2321,6 +2351,8 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
             'fetch',
             'File',
             'portal',
+            'document',
+            'heading',
             `const formId = 'orders', api = ${src.slice(src.indexOf('apiBase +\n'), src.indexOf(';', src.indexOf('apiBase +\n'))).replace('apiBase', "''")};
         const navigation = null, preview = null, editing = null, formIsReadOnly = false, cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
@@ -2330,7 +2362,14 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
         let validationMessage;
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
-        )(formEl, fetch, class {}, portal);
+        )(
+            formEl,
+            fetch,
+            class {},
+            portal,
+            { createElement: () => Object.assign(element(), { focus() {}, after() {} }) },
+            element
+        );
         await Promise.all([submit(), submit()]);
         assert.equal(calls.length, 1);
         assert.equal(resets, 0);
@@ -2464,6 +2503,98 @@ test('LookupShowsChildRows', () => {
     assert.ok(rows.includes('cellText(c, row[c.name])'), 'child cells skip the shared value formatting');
 });
 
+test('EmbedSkipsEmptyGroups', () => {
+    const node = () => ({
+        childNodes: [],
+        style: {},
+        appendChild(child) {
+            this.childNodes.push(child);
+        }
+    });
+    const render = new Function(
+        'document',
+        'preview',
+        'renderField',
+        `const renderLayoutRow = ${loadFunction('embed.js', 'renderLayoutRowInner')}; return renderLayoutRow;`
+    )({ createElement: node }, null, (name, table, parent) => parent.appendChild(name));
+    const group = (...items) => ({ t: 'group', title: 'Group', cols: [{ items }] });
+    assert.strictEqual(render(group(), {}), null);
+    assert.strictEqual(render({ t: 'container', title: 'Section', rows: [group()] }, {}), null);
+    assert.ok(render({ t: 'container', title: 'Section', rows: [group('Name')] }, {}));
+});
+
+test('FormCanvasUsesLightTokens', () => {
+    assert.ok(/:root,\s*#formCanvas \{/.test(read('app.css')), 'canvas text is unreadable in the dark theme');
+});
+
+test('ConsoleHelpIsShorterThanFifteenWords', () => {
+    const views = fs.readdirSync(path.join(wwwroot, 'admin/views')).map((name) => read('admin/views/' + name));
+    const texts = views.flatMap((view) =>
+        [...view.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim())
+    );
+    for (const name of [...fs.readdirSync(path.join(wwwroot, 'js')).filter((n) => n.endsWith('.js')), '../forms.js'])
+        for (const m of read('js/' + name).matchAll(/'([A-Z](?:[^'\\\n]|\\.)* (?:[^'\\\n]|\\.)*)'/g)) texts.push(m[1]);
+    assert.deepStrictEqual(
+        texts.filter((text) => text.split(/\s+/).length >= 15),
+        []
+    );
+});
+
+test('ReconnectKeepsUnsavedEdits', () => {
+    const js = read('js/connection.js');
+    const start = js.indexOf('function resumeAfterConnection');
+    const source = js.slice(start, js.indexOf('window.addEventListener', start));
+    const renders = (unsaved) => {
+        let count = 0;
+        new Function('document', 'render', 'hasUnsavedChanges', source + 'resumeAfterConnection();')(
+            { getElementById: () => ({ hidden: false }) },
+            () => count++,
+            () => unsaved
+        );
+        return count;
+    };
+    assert.equal(renders(true), 0);
+    assert.equal(renders(false), 1);
+});
+
+test('FieldNameIsMadeFromItsLabel', () => {
+    const js = read('js/tables.js');
+    const start = js.indexOf('function fieldNameFrom');
+    const name = new Function(js.slice(start, js.indexOf('async function addField')) + 'return fieldNameFrom;')();
+    assert.deepStrictEqual(['E-mail', 'Internal status', 'Café', '2nd line', '_ok', '!?'].map(name), [
+        'E_mail',
+        'Internal_status',
+        'Cafe',
+        '_2nd_line',
+        '_ok',
+        ''
+    ]);
+});
+
+test('EmbedInHeadRendersInBody', () => {
+    const embed = read('embed.js');
+    const from = embed.indexOf("const container = document.createElement('div');\n        // Content in the head");
+    const place = new Function('document', 'script', embed.slice(from, embed.indexOf('const { app, screen', from)));
+    const placed = [];
+    const page = {
+        createElement: () => 'form',
+        addEventListener: (event, run) => run(),
+        body: { append: (el) => placed.push('body ' + el) }
+    };
+    place(page, { closest: () => ({}) });
+    place(page, { closest: () => null, after: (el) => placed.push('script ' + el) });
+    assert.deepStrictEqual(placed, ['body form', 'script form']);
+});
+
+test('EmbedReportsFailedList', () => {
+    const embed = read('embed.js');
+    const load = embed.slice(
+        embed.indexOf('const url = `${api}/list?page='),
+        embed.indexOf('function buildListTable(')
+    );
+    assert.ok(load.includes('r.ok ? r.json() : Promise.reject'), 'a failed list request displays as an empty list');
+});
+
 test('EmbedLoadsPreact', () => {
     const embed = read('embed.js');
     assert.ok(embed.includes('function ensurePreactHtm('), 'ensurePreactHtm is missing');
@@ -2475,7 +2606,7 @@ test('EmbedLoadsPreact', () => {
     assert.ok(embed.includes('function usesPreact('), 'usesPreact is missing');
     assert.ok(/line_items\|child_table/.test(embed), 'usesPreact no longer checks for both Preact-based block types');
     assert.ok(
-        /usesPreact\(data\.form\.layoutJson\) \? ensurePreactHtm\(apiBase\)/.test(embed),
+        /usesPreact\(data\.form\.layoutJson\)[\s\S]{0,200}\? ensurePreactHtm\(apiBase\)/.test(embed),
         'the schema fetch no longer waits for ensurePreactHtm before rendering'
     );
 });
@@ -2636,77 +2767,6 @@ test('SaveKeepsLayout', async () => {
     }
 });
 
-test('NewLookupStartsWizard', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-
-    module.applyKindConfig({});
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'a fresh lookup should start onboarding at step 0');
-    assert.ok(!dom.byId.lookupOnboardNav.classList.contains('hidden'), 'onboarding nav should show for a fresh lookup');
-    assert.ok(!dom.byId.lookupStepMatch.classList.contains('hidden'), 'step 0 should show Match on');
-    assert.ok(dom.byId.lookupStepShow.classList.contains('hidden'), 'step 0 should hide Show');
-    assert.ok(dom.byId.lookupStepNotFound.classList.contains('hidden'), 'step 0 should hide Not-found');
-
-    module.applyKindConfig({
-        matchFields: ['Sku'],
-        resultFields: ['Name']
-    });
-    assert.strictEqual(module.getLookupOnboardStep(), -1, 'an already-configured lookup should skip onboarding');
-    assert.ok(
-        dom.byId.lookupOnboardNav.classList.contains('hidden'),
-        'onboarding nav should hide once already configured'
-    );
-    assert.ok(!dom.byId.lookupStepMatch.classList.contains('hidden'), 'the flat panel should show Match on');
-    assert.ok(!dom.byId.lookupStepShow.classList.contains('hidden'), 'the flat panel should show Show');
-    assert.ok(!dom.byId.lookupStepNotFound.classList.contains('hidden'), 'the flat panel should show Not-found');
-});
-
-test('WizardNextRequiresCompleteStep', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-    module.applyKindConfig({});
-
-    module.lookupOnboardNext();
-    assert.strictEqual(module.getLookupOnboardStep(), 1, 'Next did not advance from Match on to Show');
-    assert.strictEqual(dom.byId.lookupOnboardNext.disabled, true, 'Next is enabled with nothing chosen to show yet');
-
-    module.insertLookupResultField('Name');
-    assert.strictEqual(
-        dom.byId.lookupOnboardNext.disabled,
-        false,
-        'Next stays disabled once a field is chosen to show'
-    );
-
-    module.lookupOnboardBack();
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'Back did not return to the previous step');
-
-    module.lookupOnboardSkip();
-    assert.strictEqual(module.getLookupOnboardStep(), -1, 'Skip did not drop straight to the flat panel');
-    assert.ok(dom.byId.lookupOnboardNav.classList.contains('hidden'), 'the wizard nav is still showing after Skip');
-});
-
 test('ShowFieldOrderRoundTrips', () => {
     const { module } = loadFormsModule();
     module.setTableFields([
@@ -2823,59 +2883,6 @@ test('RunButtonDisplaysToast', () => {
         !/row\.action === 'run'\)[\s\S]{0,350}window\.location\.href/.test(embed),
         'the run action forces navigation like a link, defeating the point of a blank button'
     );
-});
-
-test('CanvasFieldLabelsHaveOwnStyle', () => {
-    const forms = read('forms.js');
-    assert.ok(
-        !forms.includes("label.className = 'brow-type';"),
-        'a field-name label still borrows the block-type eyebrow style'
-    );
-    const matches = forms.match(/label\.className = 'brow-field-name';/g) || [];
-    assert.strictEqual(
-        matches.length,
-        2,
-        'expected exactly the list-column and lookup-result canvases to use brow-field-name'
-    );
-    const appCss = read('app.css');
-    assert.ok(
-        /\.brow-field-name\s*\{[^}]*text-transform/.test(appCss) === false,
-        'brow-field-name still forces a text-transform like the eyebrow tag it replaced'
-    );
-});
-
-test('StepIndicatorIsClickable', () => {
-    const html = read('admin/views/forms.html');
-    assert.ok(
-        /data-step='0' data-click='goToLookupStep' data-args='\[0\]'/.test(html),
-        'step 0 indicator has no click handler'
-    );
-    assert.ok(
-        /data-step='1' data-click='goToLookupStep' data-args='\[1\]'/.test(html),
-        'step 1 indicator has no click handler'
-    );
-    assert.ok(
-        /data-step='2' data-click='goToLookupStep' data-args='\[2\]'/.test(html),
-        'step 2 indicator has no click handler'
-    );
-
-    const { module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-    module.applyKindConfig({});
-    assert.strictEqual(module.getLookupOnboardStep(), 0);
-
-    module.goToLookupStep(2);
-    assert.strictEqual(module.getLookupOnboardStep(), 2, 'clicking the step indicator does not jump to that step');
-
-    module.goToLookupStep(0);
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'the step indicator cannot jump backward either');
 });
 
 for (const kind of ['list', 'lookup']) {
@@ -3462,9 +3469,23 @@ test('ComputedTypeDisablesFields', () => {
     assert.ok(/el\.checked = false/.test(fn), 'a ticked switch survives the change to a computed type');
 });
 
+test('FormSectionsOpenForStoredValues', () => {
+    const { dom, module } = loadFormsModule();
+    module.applyKindConfig({ hourlyLimit: 5, sortDir: 'asc' });
+    assert.equal(dom.byId.formLimits.open, true);
+    assert.equal(dom.byId.listMore.open, true);
+    assert.ok(!dom.byId.formStructure.open && !dom.byId.listButtons.open, 'an unused section opened');
+});
+
+test('ValidationRuleAcceptsItsOwnField', () => {
+    const src = read('js/tables.js');
+    const save = src.slice(src.indexOf('    if (newValidationExpr) {'), src.indexOf('const newPattern ='));
+    assert.ok(/fieldDraft\.map\(\(x\) => \(x === draft \? newName : x\.name\)\)/.test(save));
+});
+
 test('IdentifierSelectsRequired', () => {
     const src = read('js/tables.js');
-    const editor = src.slice(src.indexOf("settingSwitch('feUnique'"), src.indexOf("settingSwitch('feHidden'"));
+    const editor = src.slice(src.indexOf('const identifierRow ='), src.indexOf("fieldInputRow('Read rule'"));
     assert.ok(/required\.checked = true/.test(editor), 'ticking Identifier no longer ticks Required');
 
     const body = src.slice(
@@ -3593,7 +3614,7 @@ test('EveryIconIsInTheStylesheet', () => {
         ...[...source.matchAll(/\bph-([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]),
         ...[...source.matchAll(/\bicon\('([a-z-]+)'\)/g)].map((m) => m[1]),
         ...[...server.matchAll(/IconButton\("([a-z-]+)"/g)].map((m) => m[1]),
-        ...[...server.matchAll(/Html\.Object\("([a-z-]+)"/g)].map((m) => `${m[1]}-fill`)
+        ...[...server.matchAll(/Html\.Object\("([a-z-]+)"/g)].map((m) => m[1])
     ];
     assert.deepStrictEqual(
         [...new Set(used)].filter((n) => !css.includes(`.ph-${n} {`)),

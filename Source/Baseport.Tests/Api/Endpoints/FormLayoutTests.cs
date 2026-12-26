@@ -325,4 +325,43 @@ public sealed class FormLayoutTests : FormTestHost
         AssertStatus(422, await PublishAsync(id, invalid.Tag));
         Assert.Equal("Sample name", await Label("First"));
     }
+
+    [Theory]
+    [InlineData("list", "", "Sample name")]
+    [InlineData("list", "0", null)]
+    [InlineData("form", "", "Sample name")]
+    [InlineData("form", "0", null)]
+    public async Task ReferenceShowsLabelOfReadableRecordOnly(string kind, string readRule, string? expected)
+    {
+        await using var db = TestDb.Open(Connection);
+        var target = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Options",
+            ReadRule = readRule,
+            Fields = [new() { Id = Ids.NewShortId(12), Name = "Name" }]
+        };
+        var option = Ids.NewShortId(12);
+        db.Tables.Add(target);
+        db.Records.Add(new Record { TableId = target.Id, Id = option, JsonData = """{"Name":"Sample name"}""" });
+        db.Records.Add(new Record { TableId = ContactsId, Id = Ids.NewShortId(12), JsonData = $$"""{"Subject":"Example","Choice":"{{option}}"}""" });
+        db.Fields.Add(ReferenceField("Choice", target.Id, ContactsId));
+        await db.SaveChangesAsync(Ct);
+        await RecordIndexes.SyncAsync(db, await db.Tables.Include(t => t.Fields).SingleAsync(t => t.Id == ContactsId, Ct));
+
+        var created = await SendAsync("POST", DraftsRoute, body: new JsonObject { ["tableId"] = ContactsId, ["kind"] = kind });
+        var document = created.Document;
+        if (kind == "form") document["actions"] = new JsonArray("lookup");
+        document["config"] = kind == "form"
+            ? new JsonObject { ["matchFields"] = new JsonArray("Subject"), ["resultFields"] = new JsonArray("Subject", "Choice") }
+            : new JsonObject { ["columns"] = new JsonArray("Subject", "Choice"), ["searchFields"] = new JsonArray("Subject") };
+        document["config"]!["audience"] = "public";
+        var saved = await SaveDraftAsync(created.Id, document, created.Tag);
+        AssertStatus(200, await PublishAsync(created.Id, saved.Tag));
+
+        var result = await SendAsync("GET", kind == "form" ? SubmitRoute : ListRoute, created.Id);
+
+        AssertStatus(200, result);
+        Assert.Equal(expected, (string?)result.Body!["labels"]![option]);
+    }
 }

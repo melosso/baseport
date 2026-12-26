@@ -15,10 +15,10 @@ let formOriginalSnapshot = null; // set once the editor finishes loading; hasUns
 let blockDragFrom = null; // { array, index } of the canvas block currently being dragged, same-array reorder only
 
 const ACTION_HINTS = {
-    submit: 'Select a field to edit its settings or move it to another column.',
-    lookup: 'Finds one record by an identifier the visitor already has. An unknown value returns the same not-found message every time.',
-    both: 'Does both: the visitor can look an existing record up, or create a new one, from the same embed.',
-    list: 'A paged overview of records. Choose the columns, what the search box matches, and how many rows a page holds.'
+    submit: 'Collects answers and saves each one as a record.',
+    lookup: 'Finds one record by a value the visitor already knows.',
+    both: 'Visitors can find a record or send a new one.',
+    list: 'Shows records in a table with search and pages.'
 };
 
 /* listing */
@@ -80,8 +80,7 @@ function newForm() {
     document.getElementById('formAudienceHint').textContent = '';
     document.getElementById('formDeleteBtn').classList.add('hidden');
     document.getElementById('formEditorTitle').innerText = 'New form';
-    document.getElementById('formEditorHint').innerText =
-        'Choose a source. The draft starts with fields from this table.';
+    document.getElementById('formEditorHint').innerText = 'The form starts with the fields of the table you choose.';
     document.getElementById('formTitle').value = '';
     document.getElementById('formDescription').value = '';
     document.getElementById('formEditor').classList.remove('hidden');
@@ -143,7 +142,7 @@ function showDraft(editor, tag) {
     document.getElementById('formKindBadge').innerText = editor.kind === 'list' ? 'List' : 'Form';
     fillTableSelect(editor.tableId);
     document.getElementById('formTable').disabled = true;
-    document.getElementById('formStructure').open = false;
+    document.querySelectorAll('#formSettings .form-section').forEach((section) => (section.open = false));
     document.getElementById('builderViewport').value = 'desktop';
     setBuilderViewport();
     layout = structuredClone(doc.layout);
@@ -178,6 +177,7 @@ function showDraft(editor, tag) {
 }
 
 function closeFormEditor() {
+    parkKindSettings();
     formSession?.testMessage?.remove();
     document.getElementById('formCanvas').replaceChildren();
     document.getElementById('formPanel').replaceChildren();
@@ -201,18 +201,28 @@ function fillTableSelect(selected) {
         .join('');
 }
 
+// A list or a lookup has no field layout, so its own settings take the place of the field panel.
+function kindInPanel() {
+    return formKind === 'list' || !formActions.some((a) => a === 'submit' || a === 'view');
+}
+
+// These controls keep their state, so they move between the panel and the settings page.
+function parkKindSettings() {
+    document
+        .getElementById('formSettings')
+        .append(document.getElementById('kindLookup'), document.getElementById('kindList'));
+}
+
 function applyFormShape(kind, actions) {
     formKind = kind === 'list' ? 'list' : 'form';
     formActions = formKind === 'list' ? [] : normalizeActions(actions);
 
     const doesSubmit = formActions.includes('submit');
     const doesLookup = formActions.includes('lookup');
-    document.getElementById('kindSubmit').classList.toggle('hidden', formKind !== 'form');
+    document.getElementById('kindSubmit').classList.toggle('hidden', kindInPanel());
+    document.getElementById('formSettings').toggleAttribute('data-panel', kindInPanel());
     document.getElementById('kindLookup').classList.toggle('hidden', formKind !== 'form' || !doesLookup);
     document.getElementById('kindList').classList.toggle('hidden', formKind !== 'list');
-    document
-        .getElementById('submitInactiveHint')
-        .classList.toggle('hidden', formKind !== 'form' || doesSubmit || formActions.includes('view'));
 
     document
         .querySelectorAll('#formKinds .seg-btn')
@@ -223,7 +233,7 @@ function applyFormShape(kind, actions) {
     document.getElementById('formActions').classList.toggle('hidden', formKind !== 'form');
 
     document.getElementById('formKindHint').innerText = formActions.includes('view')
-        ? 'The layout also controls which fields owners can see when they open a record.'
+        ? 'Owners see only the fields on this form.'
         : formKind === 'list'
           ? ACTION_HINTS.list
           : doesSubmit && doesLookup
@@ -263,7 +273,7 @@ function loadTableFields(tableId) {
     formTableIsProxy = !!(table && table.isProxy);
     renderPalette();
     renderKindFieldPickers();
-    renderListBuilder();
+    renderListColumns();
     applyProxyNotice(table);
 }
 
@@ -285,7 +295,7 @@ function selectableFields() {
 
 function identifierCandidates() {
     return selectableFields().filter(
-        (f) => f.isIdentifier || !['multiselect', 'file', 'calculated', 'systemid', 'boolean'].includes(f.dataType)
+        (f) => f.isIdentifier || !['multiselect', 'file', 'calculated', 'password', 'boolean'].includes(f.dataType)
     );
 }
 
@@ -301,7 +311,6 @@ function checkGrid(containerId, fields, checked, emptyText) {
         <label class="check-inline">
             <input type="checkbox" value="${escapeHtml(f.name)}" ${checked.includes(f.name) ? 'checked' : ''}>
             ${escapeHtml(f.label || f.name)}
-            <span class="muted">${escapeHtml(f.dataType)}${f.isIdentifier ? ' · identifier' : ''}</span>
         </label>`
         )
         .join('');
@@ -317,12 +326,16 @@ function renderKindFieldPickers(config) {
         'lookupMatchFields',
         identifierCandidates(),
         cfg.matchFields || [],
-        'This table has no field a visitor could type. Mark one as an identifier in the table builder.'
+        'Visitors need a field to search by. Mark one as identifier in the table.'
     );
-    document.getElementById('lookupMatchFields').onchange = () => syncLookupOnboardNav();
     lookupResultOrder = (cfg.resultFields || []).filter((n) => selectableFields().some((f) => f.name === n));
-    renderLookupResultBuilder();
-    checkGrid('listSearchFields', selectableFields(), cfg.searchFields || [], 'This table has no visible fields yet.');
+    renderLookupResults();
+    checkGrid(
+        'listSearchFields',
+        selectableFields(),
+        cfg.searchFields?.length ? cfg.searchFields : cfg.columns || [],
+        'This table has no visible fields yet.'
+    );
 
     const sort = document.getElementById('listSortField');
     sort.innerHTML =
@@ -374,9 +387,7 @@ function renderFormAccess(cfg, distribution) {
                         ? [[cfg.parentField, cfg.parentField + ' (unavailable)']]
                         : [])
                 ],
-                help: cfg.parentField
-                    ? 'Publish this form, then select it in a Child table block of the other form.'
-                    : ''
+                help: cfg.parentField ? 'Publish this form, then select it under Linked records in another form.' : ''
             })
         );
     if (!owned) return;
@@ -448,296 +459,143 @@ function applyKindConfig(cfg, distribution) {
         hrefExpr: a.hrefExpr || ''
     }));
     renderKindFieldPickers(cfg);
-    renderListBuilder();
+    renderListColumns();
     renderListActions();
     renderListFilters(cfg.filters);
     document.getElementById('lookupNotFound').value = cfg.notFoundText || '';
     document.getElementById('listSortDir').value = cfg.sortDir === 'asc' ? 'asc' : 'desc';
     document.getElementById('listPageSize').value = cfg.pageSize || 25;
     document.getElementById('formSuccessRedirect').value = cfg.onSuccessRedirect || '';
-
-    lookupOnboardStep = (cfg.matchFields || []).length === 0 && (cfg.resultFields || []).length === 0 ? 0 : -1;
-    renderLookupOnboardNav();
-}
-
-let lookupOnboardStep = -1; // -1 = flat panel (default for an already-configured lookup), 0-2 = wizard step
-
-function renderLookupOnboardNav() {
-    const nav = document.getElementById('lookupOnboardNav');
-    const onboarding = lookupOnboardStep >= 0;
-    nav.classList.toggle('hidden', !onboarding);
-    ['lookupStepMatch', 'lookupStepShow', 'lookupStepNotFound'].forEach((id, i) => {
-        document.getElementById(id).classList.toggle('hidden', onboarding && lookupOnboardStep !== i);
-    });
-    if (!onboarding) return;
-    nav.querySelectorAll('.seg-btn').forEach((b) =>
-        b.classList.toggle('active', Number(b.dataset.step) === lookupOnboardStep)
-    );
-    document.getElementById('lookupOnboardBack').classList.toggle('hidden', lookupOnboardStep === 0);
-    document.getElementById('lookupOnboardNext').innerText = lookupOnboardStep === 2 ? 'Finish setup' : 'Next';
-    syncLookupOnboardNav();
-}
-
-function syncLookupOnboardNav() {
-    if (lookupOnboardStep < 0) return;
-    const nextBtn = document.getElementById('lookupOnboardNext');
-    if (lookupOnboardStep === 0) nextBtn.disabled = checkedValues('lookupMatchFields').length === 0;
-    else if (lookupOnboardStep === 1) nextBtn.disabled = lookupResultOrder.length === 0;
-    else nextBtn.disabled = false;
-}
-
-function lookupOnboardNext() {
-    lookupOnboardStep = lookupOnboardStep >= 2 ? -1 : lookupOnboardStep + 1;
-    renderLookupOnboardNav();
-}
-
-function lookupOnboardBack() {
-    if (lookupOnboardStep > 0) lookupOnboardStep--;
-    renderLookupOnboardNav();
-}
-
-function goToLookupStep(step) {
-    if (lookupOnboardStep < 0) return; // no wizard active (already-configured lookup); nothing to jump between
-    lookupOnboardStep = step;
-    renderLookupOnboardNav();
-}
-
-function lookupOnboardSkip() {
-    lookupOnboardStep = -1;
-    renderLookupOnboardNav();
+    document.getElementById('formSubmitLabel').value = cfg.submitLabel || '';
+    document.getElementById('formSuccessMessage').value = cfg.successMessage || '';
+    document.getElementById('formHourlyLimit').value = cfg.hourlyLimit || '';
+    // Settings in use are never hidden behind a closed section.
+    const used = {
+        formLimits: cfg.hourlyLimit,
+        formPricingSection: cfg.pricing,
+        formStructure: cfg.onSuccessRedirect,
+        listButtons: cfg.actions?.length,
+        listFilterSection: cfg.filters?.length,
+        listMore: cfg.sortField || cfg.sortDir === 'asc' || (cfg.pageSize || 25) !== 25
+    };
+    for (const [id, value] of Object.entries(used)) if (value) document.getElementById(id).open = true;
 }
 
 let lookupResultOrder = []; // field names, in display order
-let lookupResultDragFrom = null;
+let listColumns = []; // [{ name, render }] in display order
 
-function renderLookupResultPalette() {
-    const ul = document.getElementById('lookupResultPalette');
-    if (!ul) return;
-    ul.innerHTML = '';
-    selectableFields()
-        .filter((f) => f.dataType !== 'password' && !lookupResultOrder.includes(f.name))
-        .forEach((f) => {
-            const li = document.createElement('li');
-            li.className = 'palette-item';
-            li.draggable = true;
-            li.innerText = `${f.name} · ${f.dataType}`;
-            li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/lookup-result', f.name));
-            paletteChoice(li, () => {
-                insertLookupResultField(f.name);
-                document
-                    .getElementById('lookupResultCanvas')
-                    .lastElementChild?.querySelector('button:enabled')
-                    ?.focus();
-            });
-            ul.appendChild(li);
-        });
-    if (!ul.children.length) {
-        const li = document.createElement('li');
-        li.className = 'muted';
-        li.innerText = 'Every field is already shown.';
-        ul.appendChild(li);
-    }
-}
-
-function renderLookupResultCanvas() {
-    const canvas = document.getElementById('lookupResultCanvas');
-    if (!canvas) return;
-    canvas.innerHTML = '';
-    if (!lookupResultOrder.length) {
-        const empty = document.createElement('div');
-        empty.className = 'canvas-empty';
-        empty.innerText = 'Select the fields to show when a record is found.';
-        canvas.appendChild(empty);
-    }
-
-    lookupResultOrder.forEach((name, index) => {
+// One line per chosen field, then a menu with the fields that are left.
+function renderPicked(hostId, items, { nameOf, add, removed, extra }) {
+    const host = document.getElementById(hostId);
+    const refresh = () => renderPicked(hostId, items, { nameOf, add, removed, extra });
+    const labelOf = (name) => {
         const field = formTableFields.find((f) => f.name === name);
-        const row = document.createElement('div');
-        row.className = 'brow column-row';
-        row.draggable = true;
-        row.dataset.index = index;
-
-        const head = document.createElement('div');
-        head.className = 'brow-head';
-        const label = document.createElement('span');
-        label.className = 'brow-field-name';
-        label.innerText = `${field ? field.label || field.name : name}${field ? ' · ' + field.dataType : ''}`;
-        const actions = document.createElement('div');
-        actions.className = 'brow-actions';
-
-        moveControls(actions, lookupResultOrder, index, (to) => {
-            renderLookupResultBuilder();
-            canvas.children[to].querySelector('button:enabled')?.focus();
+        return field ? field.label || field.name : name + ' (unavailable)';
+    };
+    host.replaceChildren();
+    items.forEach((item, index) => {
+        const name = nameOf(item);
+        const row = ui.el('li');
+        const handle = ui.el('span', 'drag-handle', { title: 'Drag to reorder' });
+        handle.innerHTML = ui.icon('dots-six-vertical');
+        const actions = ui.el('span', 'picked-actions');
+        const more = extra?.(item, labelOf(name));
+        if (more) actions.append(more.button);
+        moveControls(actions, items, index, (to) => {
+            refresh();
+            host.children[to].querySelector('button[data-move]:enabled')?.focus();
         });
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'icon-btn danger';
+        const remove = ui.el('button', 'icon-btn', { type: 'button', title: 'Remove' });
         remove.innerHTML = ui.icon('x');
-        remove.setAttribute('aria-label', 'Remove');
-        remove.setAttribute('aria-label', 'Remove ' + name);
+        remove.setAttribute('aria-label', 'Remove ' + labelOf(name));
         remove.onclick = () => {
-            lookupResultOrder.splice(index, 1);
-            renderLookupResultBuilder();
-            document.querySelector('#lookupResultPalette li[role=button]')?.focus();
+            items.splice(index, 1);
+            removed?.(name);
+            refresh();
+            host.querySelector('select').focus();
         };
-        actions.appendChild(remove);
-        head.appendChild(label);
-        head.appendChild(actions);
-        row.appendChild(head);
+        actions.append(remove);
+        row.append(handle, ui.el('span', 'picked-name', { textContent: labelOf(name) }), actions);
+        if (more) row.append(more.body);
 
-        wireLookupResultDrag(row);
-        canvas.appendChild(row);
+        row.draggable = true;
+        row.addEventListener('dragstart', (ev) => {
+            ev.dataTransfer.setData('text/plain', '');
+            host.dataset.from = index;
+        });
+        row.addEventListener('dragover', (ev) => host.dataset.from && ev.preventDefault());
+        row.addEventListener('dragend', () => delete host.dataset.from);
+        row.addEventListener('drop', (ev) => {
+            if (!host.dataset.from) return;
+            ev.preventDefault();
+            items.splice(index, 0, ...items.splice(Number(host.dataset.from), 1));
+            delete host.dataset.from;
+            refresh();
+        });
+        host.append(row);
     });
+
+    const left = selectableFields().filter(
+        (f) => f.dataType !== 'password' && !items.some((item) => nameOf(item) === f.name)
+    );
+    const line = ui.el('li');
+    const select = ui.el('select', 'input');
+    select.setAttribute('aria-label', 'Add a field');
+    select.disabled = !left.length;
+    select.append(
+        ui.el('option', '', { value: '', textContent: left.length ? 'Add a field…' : 'Every field is added' }),
+        ...left.map((f) => ui.el('option', '', { value: f.name, textContent: f.label || f.name }))
+    );
+    select.onchange = () => {
+        add(select.value);
+        host.querySelector('select').focus();
+    };
+    line.append(select);
+    host.append(line);
 }
 
-function renderLookupResultBuilder() {
-    renderLookupResultPalette();
-    renderLookupResultCanvas();
-    syncLookupOnboardNav();
+function renderLookupResults() {
+    renderPicked('lookupResults', lookupResultOrder, { nameOf: (name) => name, add: insertLookupResultField });
 }
 
-function wireLookupResultDrag(row) {
-    row.addEventListener('dragstart', (ev) => {
-        lookupResultDragFrom = Number(row.dataset.index);
-        row.classList.add('dragging');
-        ev.dataTransfer.setData('text/move-lookup-result', String(lookupResultDragFrom));
-    });
-    row.addEventListener('dragend', () => {
-        lookupResultDragFrom = null;
-        document.querySelectorAll('#lookupResultCanvas .column-row').forEach((r) => r.classList.remove('dragging'));
-    });
-    row.addEventListener('dragover', (ev) => ev.preventDefault());
-    row.addEventListener('drop', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const over = Number(row.dataset.index);
-
-        const added = ev.dataTransfer.getData('text/lookup-result');
-        if (added) return insertLookupResultField(added, over);
-
-        if (lookupResultDragFrom === null) return;
-        const moved = lookupResultOrder.splice(lookupResultDragFrom, 1)[0];
-        lookupResultOrder.splice(over, 0, moved);
-        renderLookupResultBuilder();
-    });
-}
-
-function insertLookupResultField(name, at) {
+function insertLookupResultField(name) {
     if (lookupResultOrder.includes(name)) return;
-    lookupResultOrder.splice(at === undefined ? lookupResultOrder.length : at, 0, name);
-    renderLookupResultBuilder();
+    lookupResultOrder.push(name);
+    renderLookupResults();
     rememberFormEdit();
 }
 
-(function wireLookupResultCanvasDrop() {
-    const canvas = document.getElementById('lookupResultCanvas');
-    if (!canvas) return;
-    canvas.addEventListener('dragover', (ev) => ev.preventDefault());
-    canvas.addEventListener('drop', (ev) => {
-        ev.preventDefault();
-        const added = ev.dataTransfer.getData('text/lookup-result');
-        if (added) insertLookupResultField(added);
+function renderListColumns() {
+    renderPicked('listColumns', listColumns, {
+        nameOf: (column) => column.name,
+        add: insertColumn,
+        removed: (name) => setColumnSearch(name, false),
+        extra: columnDisplay
     });
-})();
+}
 
-let listColumns = []; // [{ name, render }] in display order
+// Most columns need no expression, so the input stays closed until it is used.
+function columnDisplay(column, label) {
+    const body = ui.field('Display expression', {
+        value: column.render,
+        placeholder: `'<strong>' + data.${column.name} + '</strong>'`
+    });
+    body.ctrl.classList.add('mono');
+    body.ctrl.oninput = () => (column.render = body.ctrl.value.trim());
+    body.hidden = !column.render;
+    const button = ui.el('button', 'icon-btn', { type: 'button', title: 'Change how it looks' });
+    button.innerHTML = ui.icon('pencil-simple');
+    button.setAttribute('aria-label', 'Change how ' + label + ' looks');
+    button.setAttribute('aria-expanded', String(!body.hidden));
+    button.onclick = () => {
+        body.hidden = !body.hidden;
+        button.setAttribute('aria-expanded', String(!body.hidden));
+        if (!body.hidden) body.ctrl.focus();
+    };
+    return { body, button };
+}
+
 let listActions = []; // [{ label, hrefExpr }] — per-row buttons, not bound to a single column
-
-function renderListPalette() {
-    const ul = document.getElementById('listPalette');
-    if (!ul) return;
-    ul.innerHTML = '';
-    selectableFields()
-        .filter((f) => f.dataType !== 'password' && !listColumns.some((c) => c.name === f.name))
-        .forEach((f) => {
-            const li = document.createElement('li');
-            li.className = 'palette-item';
-            li.draggable = true;
-            li.innerText = `${f.name} · ${f.dataType}`;
-            li.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/column', f.name));
-            paletteChoice(li, () => {
-                insertColumn(f.name);
-                document.getElementById('listCanvas').lastElementChild?.querySelector('button:enabled')?.focus();
-            });
-            ul.appendChild(li);
-        });
-    if (!ul.children.length) {
-        const li = document.createElement('li');
-        li.className = 'muted';
-        li.innerText = 'Every field is already a column.';
-        ul.appendChild(li);
-    }
-}
-
-function renderListCanvas() {
-    const canvas = document.getElementById('listCanvas');
-    if (!canvas) return;
-    canvas.innerHTML = '';
-
-    if (!listColumns.length) {
-        const empty = document.createElement('div');
-        empty.className = 'canvas-empty';
-        empty.innerText = 'Select fields to add columns.';
-        canvas.appendChild(empty);
-    }
-
-    listColumns.forEach((col, index) => {
-        const field = formTableFields.find((f) => f.name === col.name);
-        const row = document.createElement('div');
-        row.className = 'brow column-row';
-        row.draggable = true;
-        row.dataset.index = index;
-
-        const head = document.createElement('div');
-        head.className = 'brow-head';
-        const label = document.createElement('span');
-        label.className = 'brow-field-name';
-        label.innerText = `${col.name}${field ? ' · ' + field.dataType : ''}`;
-        const actions = document.createElement('div');
-        actions.className = 'brow-actions';
-
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'icon-btn danger';
-        remove.innerHTML = ui.icon('x');
-        remove.setAttribute('aria-label', 'Remove');
-        moveControls(actions, listColumns, index, (to) => {
-            renderListBuilder();
-            canvas.children[to].querySelector('button:enabled')?.focus();
-        });
-        remove.setAttribute('aria-label', 'Remove ' + col.name);
-        remove.onclick = () => {
-            listColumns.splice(index, 1);
-            renderListBuilder();
-            document.querySelector('#listPalette li[role=button]')?.focus();
-        };
-        actions.appendChild(remove);
-        head.appendChild(label);
-        head.appendChild(actions);
-        row.appendChild(head);
-
-        const renderRow = document.createElement('label');
-        renderRow.className = 'brow-field-label';
-        renderRow.innerText = 'Render expression (optional)';
-        const input = document.createElement('input');
-        input.className = 'input input-sm mono';
-        input.value = col.render || '';
-        input.placeholder = `'<strong>' + data.${col.name} + '</strong>'`;
-        input.oninput = () => {
-            col.render = input.value.trim();
-        };
-        renderRow.appendChild(input);
-        row.appendChild(renderRow);
-
-        wireColumnDrag(row);
-        canvas.appendChild(row);
-    });
-}
-
-function renderListBuilder() {
-    renderListPalette();
-    renderListCanvas();
-}
 
 const LINK_EXPR_PLACEHOLDER = "'/view?ref=' + encodeURIComponent(data.YourIdentifierField)";
 
@@ -760,14 +618,14 @@ function renderListActions() {
         const labelLab = labeledInput('Label', action, 'label', 'View');
         row.appendChild(labelLab);
 
-        const hrefLab = labeledInput('URL expression', action, 'hrefExpr', LINK_EXPR_PLACEHOLDER);
+        const hrefLab = labeledInput('Address expression', action, 'hrefExpr', LINK_EXPR_PLACEHOLDER);
         hrefLab.appendChild(testExprButton(() => action.hrefExpr));
         row.appendChild(hrefLab);
 
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'icon-btn danger';
-        rm.title = 'Remove action';
+        rm.title = 'Remove button';
         rm.innerHTML = ui.icon('x');
         rm.setAttribute('aria-label', 'Remove');
         rm.onclick = () => {
@@ -780,54 +638,19 @@ function renderListActions() {
     });
 }
 
-let columnDragFrom = null;
-
-function wireColumnDrag(row) {
-    row.addEventListener('dragstart', (ev) => {
-        columnDragFrom = Number(row.dataset.index);
-        row.classList.add('dragging');
-        ev.dataTransfer.setData('text/move-column', String(columnDragFrom));
-    });
-    row.addEventListener('dragend', () => {
-        columnDragFrom = null;
-        document.querySelectorAll('.column-row').forEach((r) => r.classList.remove('dragging'));
-    });
-    row.addEventListener('dragover', (ev) => ev.preventDefault());
-    row.addEventListener('drop', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const over = Number(row.dataset.index);
-
-        const added = ev.dataTransfer.getData('text/column');
-        if (added) return insertColumn(added, over);
-
-        if (columnDragFrom === null) return;
-        const moved = listColumns.splice(columnDragFrom, 1)[0];
-        listColumns.splice(over, 0, moved);
-        renderListBuilder();
-    });
+// Search follows the columns, so removing a column also stops visitors from searching it.
+function setColumnSearch(name, on) {
+    const box = [...document.querySelectorAll('#listSearchFields input')].find((input) => input.value === name);
+    if (box) box.checked = on;
 }
 
-function insertColumn(name, at) {
+function insertColumn(name) {
     if (listColumns.some((c) => c.name === name)) return;
-    listColumns.splice(at === undefined ? listColumns.length : at, 0, {
-        name,
-        render: ''
-    });
-    renderListBuilder();
+    listColumns.push({ name, render: '' });
+    setColumnSearch(name, true);
+    renderListColumns();
     rememberFormEdit();
 }
-
-(function wireListCanvasDrop() {
-    const canvas = document.getElementById('listCanvas');
-    if (!canvas) return;
-    canvas.addEventListener('dragover', (ev) => ev.preventDefault());
-    canvas.addEventListener('drop', (ev) => {
-        ev.preventDefault();
-        const added = ev.dataTransfer.getData('text/column');
-        if (added) insertColumn(added);
-    });
-})();
 
 /* list filters */
 
@@ -861,14 +684,14 @@ function filterRow(f, index) {
     const op = document.createElement('select');
     op.className = 'input';
 
-    const value = document.createElement('input');
-    value.className = 'input filter-value';
+    let value = document.createElement('input');
 
     function syncToField() {
+        const next = document.createElement('input');
         const chosen = formTableFields.find((x) => x.name === field.value);
         const type = chosen ? chosen.dataType : 'text';
         const numeric = type === 'number' || type === 'currency';
-        const enumerated = type === 'select' || type === 'multiselect';
+        const enumerated = type === 'select' || type === 'multiselect' || type === 'boolean';
 
         const allowed = numeric
             ? FILTER_OPS
@@ -881,21 +704,32 @@ function filterRow(f, index) {
             .join('');
 
         if (enumerated) {
-            const options = parseFieldOptions(chosen?.optionsJson);
+            const options =
+                type === 'boolean'
+                    ? [
+                          ['true', 'Yes'],
+                          ['false', 'No']
+                      ]
+                    : parseFieldOptions(chosen?.optionsJson).map((o) => [o, o]);
             const current = value.value;
             const select = document.createElement('select');
             select.className = 'input filter-value';
             select.innerHTML = options
                 .map(
-                    (o) =>
-                        `<option value="${escapeHtml(o)}" ${o === current ? 'selected' : ''}>${escapeHtml(o)}</option>`
+                    ([o, text]) =>
+                        `<option value="${escapeHtml(o)}" ${o === current ? 'selected' : ''}>${escapeHtml(text)}</option>`
                 )
                 .join('');
             value.replaceWith(select);
+            value = select;
             return;
         }
-        value.type = numeric ? 'number' : 'text';
-        value.placeholder = numeric ? '0' : 'Value';
+        next.className = 'input filter-value';
+        next.type = numeric ? 'number' : 'text';
+        next.placeholder = numeric ? '0' : 'Value';
+        next.value = value.value;
+        value.replaceWith(next);
+        value = next;
     }
 
     field.onchange = syncToField;
@@ -953,6 +787,10 @@ function collectConfig() {
         }
         if (formActions.includes('submit')) {
             cfg.onSuccessRedirect = document.getElementById('formSuccessRedirect').value.trim();
+            cfg.submitLabel = document.getElementById('formSubmitLabel').value.trim();
+            cfg.successMessage = document.getElementById('formSuccessMessage').value.trim();
+            const limit = document.getElementById('formHourlyLimit').value.trim();
+            if (limit) cfg.hourlyLimit = Number(limit);
         }
         return cfg;
     }
@@ -1024,6 +862,8 @@ function updateFormState() {
     toggle('formSettings', !creating);
     toggle('formDescriptionRow', !creating);
     toggle('formActions', !creating && formKind === 'form');
+    toggle('formNoTables', creating && !currentTables.length);
+    toggle('formSetup', !creating || currentTables.length);
     toggle('formConflict', conflict);
     document.querySelector('#formLive [data-click=withdrawForm]')?.toggleAttribute('disabled', !!conflict);
     toggle('formLive', editor?.isPublished);
@@ -1036,7 +876,7 @@ function updateFormState() {
     save.innerText = creating ? 'Create draft' : failed ? 'Retry save' : 'Save draft';
     save.classList.toggle('btn-outline', !creating);
     document.getElementById('discardFormBtn').disabled = !!(saving || busy);
-    save.disabled = !!(saving || busy);
+    save.disabled = !!(saving || busy || (creating && !currentTables.length));
     document.getElementById('formDeleteBtn').disabled = !!(conflict || saving);
     document.getElementById('formEditor').inert = !!busy;
     document.getElementById('formSaveState').innerText = creating
@@ -1097,13 +937,15 @@ for (const event of ['input', 'change', 'click', 'drop']) {
     document.getElementById('formEditor').addEventListener(
         event,
         (e) => {
-            if (event === 'click' && !e.target.closest('#formSettings, #formActions')) return;
+            if (event === 'click' && !e.target.closest('#formSettings, #formActions, .kind-settings')) return;
             const session = formSession;
-            if (e.target.closest('#formWorkspace,#builderViewport') || !session?.ready) return;
-            queueMicrotask(() => {
+            const kind = e.target.closest('.kind-settings');
+            if ((!kind && e.target.closest('#formWorkspace,#builderViewport')) || !session?.ready) return;
+            // Runs after the handler of the control itself.
+            setTimeout(() => {
                 if (session !== formSession) return;
                 if (event !== 'input' && !session.invalidLayout) rememberFormEdit();
-                if (session.mode === 'design' && e.target.id === 'formTitle') drawDesign();
+                if (session.mode === 'design' && (kind || e.target.id === 'formTitle')) drawDesign();
                 formChanged();
             });
         },
@@ -1243,6 +1085,7 @@ function removeLayoutRow(rows, index) {
 
 function workspaceMode(mode) {
     const session = formSession;
+    parkKindSettings();
     session.mode = mode;
     const editing = !!session.editor;
     const settings = mode === 'settings';
@@ -1252,8 +1095,7 @@ function workspaceMode(mode) {
     document.getElementById('formTools').hidden = !editing;
     document.getElementById('formWorkspace').hidden = settings;
     document.getElementById('formPanel').hidden = testing;
-    document.getElementById('formAdd').hidden =
-        settings || testing || formKind === 'list' || !formActions.some((a) => a === 'submit' || a === 'view');
+    document.getElementById('formAdd').hidden = settings || testing || kindInPanel();
     document.getElementById('formTitle').readOnly = testing;
     document.getElementById('formOptionsBtn').textContent = settings ? 'Design' : 'Settings';
     document.getElementById('formPreviewBtn').textContent = testing ? 'Design' : 'Test';
@@ -1313,7 +1155,7 @@ function toggleFormSettings() {
     if (formSession.mode === 'settings') return showDesign();
     if (formKind === 'form') renderCanvas();
     workspaceMode('settings');
-    document.getElementById('formAudience').focus();
+    document.getElementById('formOptions').focus();
 }
 
 function openStructure(id) {
@@ -1358,12 +1200,35 @@ function selectedField() {
     if (at) return { ...at, name, field };
 }
 
+function selectedBlock() {
+    const id = formSession?.selection?.blockId;
+    return id && layout.rows.find((row) => row.id === id);
+}
+
+function selectDesignBlock(id, open = true) {
+    formSession.selection = { blockId: id };
+    let button;
+    for (const control of document.querySelectorAll('#formCanvas :is([data-field-name], [data-block-id])')) {
+        const active = control.dataset.blockId === id;
+        control.setAttribute('aria-pressed', String(active));
+        if (active) button = control;
+    }
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest' });
+    if (!open) return;
+    formSession.preview = null;
+    if (id === SUBMIT_BLOCK) submitProperties();
+    else blockProperties(selectedBlock());
+}
+
 function selectDesignField(name, rowId, open = true) {
     const field = formTableFields.find((f) => f.name === name);
     formSession.selection = field ? { rowId, fieldId: field.id } : { rowId, missing: name };
     const selected = selectedField();
     if (!selected) return;
     let button;
+    for (const control of document.querySelectorAll('#formCanvas [data-block-id]'))
+        control.setAttribute('aria-pressed', 'false');
     for (const control of document.querySelectorAll('#formCanvas [data-field-name]')) {
         const active =
             control.dataset.fieldName === name &&
@@ -1395,6 +1260,23 @@ function designTarget(row, name, example) {
     button.setAttribute('aria-pressed', String(selected?.name === name && selected.row.id === row.id));
     wrap.append(example, button);
     return wrap;
+}
+
+function blockTarget(node, id, label) {
+    const wrap = ui.el('div');
+    wrap.dataset.designField = '';
+    node.inert = true;
+    const button = ui.button('', () => selectDesignBlock(id));
+    button.className = '';
+    button.dataset.blockId = id;
+    button.setAttribute('aria-label', 'Edit ' + label);
+    button.setAttribute('aria-pressed', String(formSession.selection?.blockId === id));
+    wrap.append(node, button);
+    return wrap;
+}
+
+function blockName(row) {
+    return BLOCKS[row.t]?.[0] || 'Block';
 }
 
 async function paintForm(schema, update, design) {
@@ -1442,9 +1324,38 @@ function drawDesign() {
         .filter(Boolean);
     return paintForm({ form, table: { fields, childTables } }, null, {
         field: designTarget,
+        block(node, row) {
+            if (row.t === 'row' || row.t === 'group') return node;
+            if (row.t !== 'container') return blockTarget(node, row.id, blockName(row).toLowerCase());
+            const button = ui.button('Edit section', () => selectDesignBlock(row.id), {
+                variant: 'btn-ghost',
+                size: 'btn-sm'
+            });
+            button.dataset.blockId = row.id;
+            button.setAttribute('aria-pressed', String(formSession.selection?.blockId === row.id));
+            node.prepend(button);
+            return node;
+        },
+        slot(row, index) {
+            const button = ui.button(
+                'Add a field',
+                () => {
+                    formSession.selection = { slot: { rowId: row.id, index } };
+                    showFormAdd();
+                },
+                { variant: 'btn-outline' }
+            );
+            button.dataset.slot = index;
+            return button;
+        },
+        submit: (button) => blockTarget(button, SUBMIT_BLOCK, 'submit button'),
         repair(row) {
-            const button = ui.button('Configure ' + (row.t || 'block'), () => openStructure(row.id));
+            const known = BLOCKS[row.t];
+            const button = ui.button(known ? 'Set up ' + known[0].toLowerCase() : 'Repair block', () =>
+                known ? selectDesignBlock(row.id) : openStructure(row.id)
+            );
             button.dataset.repair = '';
+            if (known) button.dataset.blockId = row.id;
             return button;
         },
         condition(node, row) {
@@ -1461,8 +1372,11 @@ async function showDesign(focus = false) {
     const current = selectedField();
     if (current && !window.matchMedia('(max-width: 1023px)').matches) {
         fieldProperties(current.name, current.column, current.row, false);
+    } else if (selectedBlock() && !window.matchMedia('(max-width: 1023px)').matches) {
+        blockProperties(selectedBlock(), false);
     } else showFormAdd(false);
-    if (focus && current) selectDesignField(current.name, current.row.id, false);
+    if (focus && selectedBlock()) selectDesignBlock(selectedBlock().id, false);
+    else if (focus && current) selectDesignField(current.name, current.row.id, false);
     else if (focus) document.getElementById('formAdd').focus();
 }
 
@@ -1475,7 +1389,9 @@ function formToolPanel(title, body, open) {
             restoreFocus: () => {
                 if (title === 'Properties') rememberFormEdit();
                 const current = selectedField();
+                const block = formSession?.selection?.blockId;
                 if (current && title === 'Properties') selectDesignField(current.name, current.row.id, false);
+                else if (block && title === 'Properties') selectDesignBlock(block, false);
                 else document.getElementById('formAdd').focus({ preventScroll: true });
             }
         });
@@ -1489,12 +1405,13 @@ function showFormAdd(open = true) {
     const session = formSession;
     if (open) session.preview = null;
     const body = ui.el('div');
-    if (formKind === 'list' || !formActions.some((a) => a === 'submit' || a === 'view')) {
-        const list = formKind === 'list';
-        body.append(ui.button(list ? 'Edit columns and filters' : 'Edit lookup fields', toggleFormSettings));
-        return formToolPanel(list ? 'List' : 'Lookup', body, open);
+    if (kindInPanel()) {
+        const settings = document.getElementById(formKind === 'list' ? 'kindList' : 'kindLookup');
+        return document.getElementById('formPanel').replaceChildren(settings);
     }
     const current = selectedField();
+    const slot = session.selection?.slot;
+    const column = slot && allRows().find((row) => row.id === slot.rowId)?.cols[slot.index];
     const search = ui.field('Search fields and components', { type: 'search' });
     const items = ui.el('ul', 'palette-list');
     const components = ui.el('ul', 'palette-list');
@@ -1526,12 +1443,15 @@ function showFormAdd(open = true) {
                 let row = current?.row;
                 const items = current?.column.items;
                 const at = items?.indexOf(current.name);
-                if (items && at < items.length - 1) {
+                if (column) {
+                    column.items.push(name);
+                    row = { id: slot.rowId };
+                } else if (items && at < items.length - 1) {
                     items.splice(at + 1, 0, name);
                 } else {
                     const parent = layout.rows.find((r) => r.rows?.includes(row));
                     const rows = parent?.rows || layout.rows;
-                    const index = row ? rows.indexOf(row) + 1 : rows.length;
+                    const index = row ? rows.indexOf(row) + 1 : blockIndex();
                     row = { id: newComponentId(), t: 'row', cols: [{ ...emptyCol(), items: [name] }] };
                     rows.splice(index, 0, row);
                 }
@@ -1544,37 +1464,152 @@ function showFormAdd(open = true) {
             item.addEventListener('dragstart', (event) => event.dataTransfer.setData('text/field', name));
         }
     }
-    for (const li of document.querySelectorAll('#kindSubmit [data-block]')) {
-        if (li.dataset.block === 'row') continue;
-        choice(components, li.textContent, 'Configure in layout', () => {
-            openStructure();
-            addRow(li.dataset.block, layout.rows.length);
-            formChanged();
+    for (const [type, [title, hint]] of Object.entries(BLOCKS))
+        choice(components, title, hint, () => {
+            const row = newBlock(type);
+            layout.rows.splice(blockIndex(), 0, row);
+            session.selection = type === 'group' ? { slot: { rowId: row.id, index: 0 } } : { blockId: row.id };
+            commitDesign(true);
         });
-    }
+    const none = ui.el('div', '', { hidden: true });
+    const tableId = document.getElementById('formTable').value;
+    none.append(
+        ui.el('p', 'muted', { textContent: 'No match. Add new fields to the table first.' }),
+        ui.button('Open table', () => navigate(`/tables/${tableId}`), { variant: 'btn-outline' })
+    );
     search.ctrl.oninput = () => {
-        for (const item of [...items.children, ...components.children])
-            item.hidden = !item.textContent.toLowerCase().includes(search.ctrl.value.toLowerCase());
+        const all = [...items.children, ...components.children];
+        for (const item of all) item.hidden = !item.textContent.toLowerCase().includes(search.ctrl.value.toLowerCase());
+        none.hidden = all.some((item) => !item.hidden);
     };
     body.append(search);
     if (current)
         body.append(
             ui.el('p', 'muted', {
                 textContent:
-                    'New fields appear below ' +
+                    'New items appear below ' +
                     (layout.fieldSettings?.[current.name]?.label || current.field?.label || current.name)
             })
         );
-    body.append(items, ui.el('h3', '', { textContent: 'Components' }), components);
+    body.append(none, items, ui.el('h3', '', { textContent: 'Components' }), components);
     formToolPanel('Fields', body, open);
     if (open) search.ctrl.focus();
 }
 
-function commitDesign() {
+async function commitDesign(edit = false) {
     ui.closeSheet();
     renderCanvas();
     formChanged();
-    showDesign(true);
+    await showDesign(true);
+    // The phone layout has no side panel, so a new block opens its settings.
+    if (edit && selectedBlock()) selectDesignBlock(selectedBlock().id);
+}
+
+const SUBMIT_BLOCK = 'submit';
+
+const BLOCKS = {
+    text: ['Text', 'A heading or instructions'],
+    group: ['Group', 'Fields in a titled box'],
+    container: ['Section', 'Rows that show or hide together'],
+    line_items: ['Line items', 'Rows saved in a list field'],
+    child_table: ['Linked records', 'Rows saved in another table'],
+    subtotal: ['Calculated value', 'A result based on the answers'],
+    button: ['Button', 'Submit, clear, cancel or open a link'],
+    button_bar: ['Button bar', 'Several buttons on one line']
+};
+
+function allRows() {
+    return layout.rows.flatMap((row) => [row, ...(row.rows || [])]);
+}
+
+// New items go below the selected item, or at the end.
+function blockIndex() {
+    const slot = formSession.selection?.slot;
+    const current = selectedField()?.row || selectedBlock() || (slot && allRows().find((row) => row.id === slot.rowId));
+    const at = layout.rows.findIndex((row) => row === current || row.rows?.includes(current));
+    return current && at >= 0 ? at + 1 : layout.rows.length;
+}
+
+function blockProperties(row, open = true) {
+    const session = formSession;
+    const body = ui.el('div', 'block-properties');
+    const at = layout.rows.indexOf(row);
+    const changed = () => {
+        if (session !== formSession) return;
+        saveLayoutSnapshot();
+        drawDesign();
+        formChanged();
+    };
+    body.append(ui.el('p', 'muted', { textContent: blockName(row) }));
+    if (row.t === 'container') body.append(labeledInput('Section title', row, 'title', 'Section'));
+    body.append(rowFields(row));
+    body.addEventListener('input', () => queueMicrotask(changed));
+    body.addEventListener('change', (event) => {
+        // Some choices show other settings.
+        if (!event.target.matches('select')) return queueMicrotask(changed);
+        const index = [...body.querySelectorAll('select')].indexOf(event.target);
+        queueMicrotask(() => {
+            changed();
+            const next = blockProperties(row, 'replace');
+            next.querySelectorAll('select')[index]?.focus();
+        });
+    });
+    body.addEventListener('click', (event) => {
+        if (event.target.closest('button') && !event.target.closest('[data-block-actions]')) queueMicrotask(changed);
+    });
+    const actions = ui.el('div', 'row');
+    actions.dataset.blockActions = '';
+    actions.append(body.querySelector('[data-condition]'));
+    const move = (offset) => {
+        layout.rows.splice(at + offset, 0, layout.rows.splice(at, 1)[0]);
+        commitDesign();
+    };
+    const up = ui.button('Move up', () => move(-1), { variant: 'btn-outline' });
+    const down = ui.button('Move down', () => move(1), { variant: 'btn-outline' });
+    up.disabled = at === 0;
+    down.disabled = at === layout.rows.length - 1;
+    actions.append(
+        up,
+        down,
+        ui.button(
+            'Remove',
+            () => {
+                removeLayoutRow(layout.rows, at);
+                formSession.selection = null;
+                renderCanvas(true);
+                commitDesign();
+            },
+            { variant: 'btn-outline btn-danger' }
+        )
+    );
+    body.append(actions);
+    const sheet = document.querySelector('.sheet .block-properties');
+    if (open === 'replace' && sheet) sheet.replaceWith(body);
+    else formToolPanel('Properties', body, open === true);
+    if (open === true) body.querySelector('input, select, textarea')?.focus();
+    return body;
+}
+
+function submitProperties() {
+    const body = ui.el('div');
+    body.append(ui.el('p', 'muted', { textContent: 'Submit button' }));
+    for (const [label, id, options] of [
+        ['Button text', 'formSubmitLabel', { placeholder: 'Submit' }],
+        ['Message after sending', 'formSuccessMessage', { type: 'textarea', placeholder: 'Your answers were sent.' }]
+    ]) {
+        const setting = document.getElementById(id);
+        const field = ui.field(label, { ...options, value: setting.value });
+        field.ctrl.maxLength = setting.maxLength;
+        field.ctrl.oninput = () => {
+            setting.value = field.ctrl.value;
+            drawDesign();
+            formChanged();
+        };
+        field.ctrl.onchange = rememberFormEdit;
+        body.append(field);
+    }
+    formToolPanel('Properties', body, true);
+    body.querySelector('input').focus();
 }
 
 function confirmFieldMove(from, to, beside = false) {
@@ -1593,7 +1628,7 @@ function stepSettings(body, row) {
     const title = ui.field('Step title', {
         value: row.step?.title,
         placeholder: 'Start a step here',
-        help: designing ? 'A title starts a new step at this row. Clear it to remove the step break.' : ''
+        help: designing ? 'A title starts a new step here. Clear it to remove the step.' : ''
     });
     title.ctrl.maxLength = 120;
     const actions = ui.el('div', 'row');
@@ -1683,7 +1718,47 @@ async function placeDesignField(name, targetName, position) {
     commitDesign();
 }
 
+async function dropInSlot(name, rowId, index) {
+    const session = formSession;
+    const row = allRows().find((r) => r.id === rowId);
+    const from = placedFields().find((f) => f.key === name);
+    if (from) {
+        if (!(await confirmFieldMove(from.row, row)) || session !== formSession) return;
+        removeFieldFrom(from.column, from.column.items.indexOf(name));
+    }
+    row.cols[index].items.push(name);
+    session.selection = { rowId, fieldId: formTableFields.find((f) => f.name === name)?.id, missing: name };
+    commitDesign();
+}
+
 function designMenu(event) {
+    const block = event.target.closest('[data-design-field]')?.querySelector('[data-block-id]');
+    const at = block && layout.rows.findIndex((row) => row.id === block.dataset.blockId);
+    if (block && at >= 0 && formSession?.mode === 'design') {
+        event.preventDefault();
+        const row = layout.rows[at];
+        selectDesignBlock(row.id, false);
+        const swap = (offset) =>
+            layout.rows[at + offset] &&
+            (() => {
+                layout.rows.splice(at + offset, 0, layout.rows.splice(at, 1)[0]);
+                commitDesign();
+            });
+        return ui.menu(event, [
+            ['Edit', () => selectDesignBlock(row.id)],
+            ['Move up', swap(-1)],
+            ['Move down', swap(1)],
+            ['Conditions', () => editCondition(row)],
+            [
+                'Remove',
+                () => {
+                    removeLayoutRow(layout.rows, at);
+                    formSession.selection = null;
+                    commitDesign();
+                }
+            ]
+        ]);
+    }
     const button = event.target.closest('[data-design-field]')?.querySelector('[data-field-name]');
     if (!button || formSession?.mode !== 'design') return;
     event.preventDefault();
@@ -1723,7 +1798,7 @@ function dropPosition(event, target) {
     canvas.addEventListener('dragover', (event) => {
         if (!accepts(event)) return;
         event.preventDefault();
-        const target = event.target.closest('[data-design-field]');
+        const target = event.target.closest('[data-design-field]:has([data-field-name])');
         clear();
         if (target) target.dataset.drop = dropPosition(event, target);
     });
@@ -1736,8 +1811,10 @@ function dropPosition(event, target) {
         event.preventDefault();
         clear();
         const name = event.dataTransfer.getData('text/field');
-        const target = event.target.closest('[data-design-field]');
-        if (target)
+        const target = event.target.closest('[data-design-field]:has([data-field-name])');
+        const slot = event.target.closest('[data-slot]');
+        if (slot) dropInSlot(name, slot.closest('[data-component-id]').dataset.componentId, Number(slot.dataset.slot));
+        else if (target)
             placeDesignField(
                 name,
                 target.querySelector('[data-field-name]').dataset.fieldName,
@@ -1856,6 +1933,10 @@ function fieldProperties(name, column, row, open = true) {
     if (!designing) body.append(location);
     const controlled = field.isReadOnly || COMPUTED_TYPES.includes(field.dataType);
     let required, readOnly, initial, reference, bucket;
+    const more = ui.section(
+        'More options',
+        settings.defaultValue || settings.referenceLabel || settings.bucket || settings.readOnly
+    );
     if (controlled)
         body.append(ui.el('p', 'muted', { textContent: 'The table controls this value. Visitors cannot change it.' }));
     else {
@@ -1870,7 +1951,7 @@ function fieldProperties(name, column, row, open = true) {
                 options: [['', 'Use the current label'], ...labels.map((f) => [f.name, f.label || f.name])],
                 help: target?.name
             });
-            body.append(reference);
+            more.append(reference);
         } else if (field.dataType === 'file' && !formTableIsProxy) {
             bucket = ui.field('Store files in', {
                 type: 'select',
@@ -1887,7 +1968,7 @@ function fieldProperties(name, column, row, open = true) {
             bucket.ctrl.addEventListener('change', () => {
                 bucket.querySelector('.field-help').textContent = fileStorageHelp(bucket.ctrl.value);
             });
-            body.append(bucket);
+            more.append(bucket);
         } else if (
             !['array', 'json', 'multiselect', 'file', 'password', 'slug'].includes(field.dataType) &&
             !field.writeRule &&
@@ -1907,7 +1988,7 @@ function fieldProperties(name, column, row, open = true) {
                 placeholder: field.defaultValue || 'Use table default',
                 ...(options && { type: 'select', options: [['', 'Use table default'], ...options] })
             });
-            body.append(initial);
+            more.append(initial);
         }
         const conditional = row.showIf || layout.rows.some((parent) => parent.showIf && parent.rows?.includes(row));
         required = ui.field(conditional && !field.isRequired ? 'Required when visible' : 'Required', {
@@ -1917,7 +1998,8 @@ function fieldProperties(name, column, row, open = true) {
         });
         required.ctrl.disabled = field.isRequired;
         readOnly = ui.field('Read only', { type: 'checkbox', value: settings.readOnly });
-        body.append(required, readOnly);
+        more.append(readOnly);
+        body.append(required, more);
     }
     function update(changed) {
         const next = { ...layout.fieldSettings?.[name] };
@@ -1995,19 +2077,19 @@ function paletteChoice(li, activate) {
 }
 
 function moveControls(actions, items, index, refresh) {
-    for (const [offset, label] of [
-        [-1, 'Up'],
-        [1, 'Down']
+    for (const [offset, label, icon] of [
+        [-1, 'Up', 'caret-up'],
+        [1, 'Down', 'caret-down']
     ]) {
         const to = index + offset;
-        const button = ui.button(
-            label,
-            () => {
-                items.splice(to, 0, items.splice(index, 1)[0]);
-                refresh(to);
-            },
-            { variant: 'btn-outline', size: 'btn-sm' }
-        );
+        const button = ui.el('button', 'icon-btn', { type: 'button', title: label });
+        button.innerHTML = ui.icon(icon);
+        button.setAttribute('aria-label', label);
+        button.dataset.move = offset;
+        button.onclick = () => {
+            items.splice(to, 0, items.splice(index, 1)[0]);
+            refresh(to);
+        };
         button.disabled = to < 0 || to >= items.length;
         actions.append(button);
     }
@@ -2036,9 +2118,10 @@ function emptyCol() {
     };
 }
 
-function addRow(type, atIndex) {
+function newBlock(type) {
     let row;
-    if (type === 'group')
+    if (type === 'text') row = { t: 'text', title: '', text: 'Add your instructions here.' };
+    else if (type === 'group')
         row = {
             t: 'group',
             title: 'Group',
@@ -2096,6 +2179,11 @@ function addRow(type, atIndex) {
                 }
             ]
         };
+    return row && { id: newComponentId(), ...row };
+}
+
+function addRow(type, atIndex) {
+    const row = newBlock(type);
     if (!row) return;
     layout.rows.splice(atIndex, 0, row);
     renderCanvas();
@@ -2300,7 +2388,16 @@ function rowFields(row) {
         return lab;
     };
 
-    if (row.t === 'subtotal') {
+    if (row.t === 'text') {
+        div.appendChild(labeledInput('Heading', row, 'title', 'Optional'));
+        const text = ui.field('Text', { type: 'textarea', value: row.text });
+        text.ctrl.maxLength = 2000;
+        text.ctrl.oninput = () => {
+            row.text = text.ctrl.value;
+        };
+        text.ctrl.onchange = saveLayoutSnapshot;
+        div.appendChild(text);
+    } else if (row.t === 'subtotal') {
         div.appendChild(labeledInput('Label', row, 'label', 'Total'));
         const subtotalExprLab = labeledInput('Expression', row, 'expr', 'data.Quantity * data.Price');
         attachFieldExprAutocomplete(subtotalExprLab.querySelector('input'), () => formTableFields.map((f) => f.name));
@@ -2362,8 +2459,7 @@ function rowFields(row) {
         if (!candidates.length) {
             const hint = document.createElement('p');
             hint.className = 'muted field-hint';
-            hint.innerText =
-                'No array field with line-item columns yet. Add columns to an array field in the table schema first.';
+            hint.innerText = 'No list field with columns yet. Add one to the table first.';
             div.appendChild(hint);
         } else {
             const lab = document.createElement('label');
@@ -2511,8 +2607,7 @@ function childColumnsEditor(wrap, row) {
     if (!candidates.length) {
         const hint = document.createElement('p');
         hint.className = 'muted field-hint';
-        hint.innerText =
-            'No table has a reference field pointing back at this table yet. Add one in the table builder first.';
+        hint.innerText = 'No table links to this one yet. Add a reference field there first.';
         wrap.appendChild(hint);
         return;
     }
@@ -2764,7 +2859,7 @@ function buildRowElement(row, index, ownerArray, path) {
     head.className = 'brow-head';
     const type = document.createElement('span');
     type.className = 'brow-type';
-    type.innerText = row.t;
+    type.innerText = row.t === 'row' ? 'Row' : blockName(row);
     const actions = document.createElement('div');
     actions.className = 'brow-actions';
 

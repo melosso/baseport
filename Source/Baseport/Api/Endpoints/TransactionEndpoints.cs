@@ -12,6 +12,9 @@ public static class TransactionEndpoints
             if (body.Operations is not { Count: > 0 } operations)
                 return ApiProblems.Write(ctx, ApiProblem.BadRequest, "operations must be a non-empty array.");
 
+            try { foreach (var o in operations) MultipartRecord.Decoded(o.Value); }
+            catch (InvalidOperationException) { return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Request body is not valid JSON."); }
+
             var ops = operations
                 .Select(o => new RecordTransactions.Operation((o.Op ?? "").ToLowerInvariant(), o.ApiName ?? "", o.RecordId, o.Value))
                 .ToList();

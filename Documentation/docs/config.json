@@ -152,6 +152,10 @@
                         "path": "docs/going-to-production"
                     },
                     {
+                        "title": "Compatibility",
+                        "path": "docs/compatibility"
+                    },
+                    {
                         "title": "Configuration reference",
                         "path": "docs/configuration"
                     },

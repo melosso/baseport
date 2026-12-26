@@ -93,6 +93,7 @@
                 width: 100%;
             }
             .baseport-embed form { margin: 0; }
+            .baseport-embed label + small, .baseport-embed .baseport-ms + small { display: block; margin: -.5rem 0 .75rem; color: var(--baseport-muted); }
             .baseport-toasts { position: fixed; bottom: 1rem; right: 1rem; z-index: 2147483000; display: flex; flex-direction: column; gap: .5rem; max-width: min(24rem, calc(100vw - 2rem)); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: .875rem; }
             .baseport-toast { padding: .625rem .75rem; border-radius: .5rem; color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / .18); cursor: pointer; }
             .baseport-toast-success { background: #2d9d5f; }
@@ -112,6 +113,7 @@
             .baseport-table th { font-weight: 600; color: var(--baseport-muted); font-size: .8125rem; white-space: nowrap; }
             .baseport-table tbody tr:last-child td { border-bottom: none; }
             .baseport-table tbody tr:hover { background: color-mix(in srgb, var(--baseport-border) 35%, transparent); }
+            .baseport-table td > .baseport-btn { margin: 0 .375rem .25rem 0; }
             .baseport-empty { padding: 1.25rem; text-align: center; color: var(--baseport-muted); font-size: .875rem; }
             .baseport-child-rows { margin-top: var(--baseport-gap); }
             .baseport-embed .baseport-subhead { margin: 0 0 .5rem; font-size: .9375rem; font-weight: 600; }
@@ -220,6 +222,7 @@
             .baseport-embed .baseport-sheet-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: .5rem; margin: 0 -1.25rem; padding: .75rem 1.25rem; background: var(--baseport-surface); border-top: 1px solid var(--baseport-border); }
             .baseport-embed .baseport-sheet-actions button { margin: 0; }
             @media (max-width: 40rem) { .baseport-embed [data-row-form] :is(th, td):nth-child(n + 3):not(:last-child) { display: none; } }
+            @media (max-width: 40rem) { .baseport-toasts { top: 1rem; bottom: auto; left: 1rem; } }
             @media (max-width: 40rem) { .baseport-embed .baseport-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: .75rem .75rem 0 0; } }
             .baseport-embed [data-review] dt { font-size: .875rem; }
             .baseport-embed [data-review] dd { margin: 0; font-weight: 500; white-space: pre-wrap; }
@@ -261,6 +264,12 @@
                 min-width: 0;
             }
             .baseport-group legend { font-weight: 600; font-size: .875rem; padding: 0 .25rem; color: inherit; }
+            .baseport-group > small { display: block; margin: 0 0 .75rem; color: var(--baseport-muted); }
+            .baseport-text h4 { margin: 0 0 .25rem; }
+            .baseport-text p { white-space: pre-line; }
+            .baseport-embed [data-receipt] { outline: none; }
+            .baseport-embed [data-receipt] p { margin: 0 0 1rem; white-space: pre-line; }
+            .baseport-embed [data-receipt] a { display: block; margin: 0 0 1rem; }
             .baseport-subtotal {
                 display: flex;
                 justify-content: space-between;
@@ -402,7 +411,12 @@
                     }
                 );
                 pressed.delete(id);
-                if (response.ok) return toast('Started. The result appears within a minute.', 'success');
+                if (response.ok) {
+                    // The queue runs every 30 seconds.
+                    for (const seconds of [5, 15, 35])
+                        setTimeout(() => window.dispatchEvent(new CustomEvent('baseport:saved')), seconds * 1000);
+                    return toast('Started. The result appears within a minute.', 'success');
+                }
                 const problem = await response.json().catch(() => null);
                 toast(
                     response.status === 404
@@ -457,6 +471,7 @@
             );
         }
         let pendingChildTables = [];
+        const objectInputs = new Map();
         const referenceLabels = rowEditor?.labels ?? new Map();
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
@@ -485,7 +500,11 @@
               : fetch(`${api}/schema`).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
         const rendered = schema
             .then((data) =>
-                (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
+                (usesPreact(data.form.layoutJson) ||
+                data.table.fields.some((f) => f.dataType === 'array' && arrayColumns(f))
+                    ? ensurePreactHtm(apiBase)
+                    : Promise.resolve()
+                ).then(() => data)
             )
             .then(async (data) => {
                 tableSchema = data.table;
@@ -520,7 +539,7 @@
                         if (editing.publishedRevision !== data.form.publishedRevision) throw 409;
                         editing.tag = response.headers.get('ETag');
                         readOnlyData = editing.parent;
-                        for (const [id, label] of Object.entries(editing.labels || {})) referenceLabels.set(id, label);
+                        keepLabels(editing.labels);
                         formIsReadOnly = !editing.canUpdate || !editing.tag;
                         renderForm(data.form, data.table, container);
                     } else {
@@ -532,7 +551,7 @@
                 }
                 if (preview?.design) {
                     for (const control of container.querySelectorAll('input,select,textarea,button,a')) {
-                        if (!control.hasAttribute('data-field-name') && !control.hasAttribute('data-repair'))
+                        if (!control.matches('[data-field-name], [data-repair], [data-block-id], [data-slot]'))
                             control.inert = true;
                     }
                 }
@@ -632,8 +651,13 @@
 
         function displayValue(v) {
             if (v === null || v === undefined || v === '') return '-';
-            if (Array.isArray(v)) return v.join(', ');
-            if (typeof v === 'object') return JSON.stringify(v);
+            if (typeof v === 'object')
+                return (
+                    Object.values(v)
+                        .map(displayValue)
+                        .filter((text) => text !== '-')
+                        .join(', ') || '-'
+                );
             return String(v);
         }
 
@@ -729,6 +753,7 @@
                             return;
                         }
                         result.innerHTML = '';
+                        keepLabels(body.labels);
                         result.appendChild(renderRecordTable(table.fields, body.data));
                         if (body.id && form.actions?.includes('view')) recordLink(result, body.id);
                         if (!body.proxy && body.id) renderChildRows(table, body.id, body.childToken, result);
@@ -759,7 +784,16 @@
             if (f.dataType === 'reference') return referenceLabels.get(raw) || displayValue(raw);
             if (f.dataType === 'currency') return fmtCurrency(raw, f.currency);
             if (f.dataType === 'boolean') return raw ? 'Yes' : 'No';
+            if (f.dataType === 'richtext')
+                return new DOMParser()
+                    .parseFromString(String(raw).replace(/</g, ' <'), 'text/html')
+                    .body.textContent.replace(/\s+/g, ' ')
+                    .trim();
             return displayValue(raw);
+        }
+
+        function keepLabels(labels) {
+            for (const [id, label] of Object.entries(labels || {})) referenceLabels.set(id, label);
         }
 
         function renderChildRows(table, headerId, childToken, parent) {
@@ -888,7 +922,8 @@
                     body.replaceChildren(
                         buildListTable({
                             columns: columns.map((f) => ({ ...f, label: fieldLabel(f) })),
-                            rows: [{ data: sample(columns) }]
+                            rows: [{ data: sample(columns) }],
+                            actions: cfg.actions
                         })
                     );
                     return;
@@ -910,7 +945,7 @@
                 }
                 const url = `${api}/list?page=${page}` + (q ? `&q=${encodeURIComponent(q)}` : '');
                 fetch(url)
-                    .then((r) => r.json())
+                    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
                     .then((data) => {
                         const { launch, launchRow } = document.activeElement.dataset;
                         body.innerHTML = '';
@@ -919,6 +954,7 @@
                             body.appendChild(emptyNote(q ? 'Nothing matches that search.' : 'Nothing to show yet.'));
                             return;
                         }
+                        keepLabels(data.labels);
                         body.appendChild(buildListTable(data));
                         buildPager(data);
                         if (launchRow)
@@ -951,9 +987,7 @@
                         const td = document.createElement('td');
                         const raw = row.data ? row.data[c.name] : null;
                         if (!preview && c.render) setSafeHtml(td, renderCell(c.render, row.data));
-                        else if (c.dataType === 'currency' && raw !== null && raw !== undefined && raw !== '')
-                            td.innerText = fmtCurrency(raw, c.currency);
-                        else td.innerText = displayValue(raw);
+                        else td.innerText = cellText(c, raw);
                         tr.appendChild(td);
                     });
                     if (portal?.open && row.id) {
@@ -984,7 +1018,8 @@
                             b.innerText = a.label;
                             b.onclick = () => {
                                 const url = safeEval(a.hrefExpr, row.data);
-                                if (typeof url === 'string' && url && !isUnsafeUrl(url)) window.location.href = url;
+                                if (!preview && typeof url === 'string' && url && !isUnsafeUrl(url))
+                                    window.location.href = url;
                             };
                             td.appendChild(b);
                         });
@@ -1077,7 +1112,7 @@
         }
 
         // Pages hide their content for navigation only. Conditions alone remove answers.
-        function stepNavigation(pages, table) {
+        function stepNavigation(pages, table, submitLabel) {
             formEl.noValidate = true;
             const review = document.createElement('section');
             review.dataset.review = '';
@@ -1103,7 +1138,7 @@
                 current;
             const visible = (el) => !el.closest('[hidden][data-show-if]');
             const content =
-                '[data-name], .baseport-table, .baseport-subtotal, .baseport-readonly, button:not([data-submit-action])';
+                '[data-name], .baseport-text, .baseport-table, .baseport-subtotal, .baseport-readonly, button:not([data-submit-action])';
 
             function summarize() {
                 review.replaceChildren();
@@ -1183,10 +1218,12 @@
                 const action = custom.find(visible);
                 submit.hidden = !checking || (!preview && custom.length > 0 && !action);
                 submit.textContent = preview
-                    ? 'Check answers'
+                    ? custom.length
+                        ? 'Check answers'
+                        : submitLabel || 'Submit'
                     : editing
                       ? 'Save changes'
-                      : action?.textContent || 'Submit';
+                      : action?.textContent || submitLabel || 'Submit';
                 if (checking) summarize();
                 else review.replaceChildren();
                 if (focus) progress.focus();
@@ -1243,7 +1280,7 @@
                 );
                 return false;
             }
-            if (confirm) toast('These answers pass the checks in this browser.', 'success');
+            if (confirm) toast('These answers are complete. Test does not save them.', 'success');
             return true;
         }
 
@@ -1317,21 +1354,29 @@
                 parent.append(formEl);
                 return;
             }
-            if (stepped && !preview?.design) navigation = stepNavigation(pages, table);
+            if (stepped && !preview?.design) navigation = stepNavigation(pages, table, cfg.submitLabel);
             if (!rowEditor && !navigation && !hasSubmitButton && (!preview || preview.design)) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
                 saveBtn.dataset.save = '';
                 saveBtn.disabled = !!preview;
-                saveBtn.innerText = formConfig.requiresQuote ? 'Review order' : editing ? 'Save changes' : 'Submit';
-                formEl.appendChild(saveBtn);
+                saveBtn.innerText = formConfig.requiresQuote
+                    ? 'Review order'
+                    : editing
+                      ? 'Save changes'
+                      : cfg.submitLabel || 'Submit';
+                formEl.appendChild(preview?.design ? preview.design.submit(saveBtn) : saveBtn);
             }
 
             formEl.addEventListener('input', (e) => {
                 if (navigation || e.target.closest?.('[data-lines]')) clearInvalid();
                 else if (e.target && e.target.classList) {
-                    e.target.classList.remove('baseport-invalid');
-                    e.target.removeAttribute('aria-invalid');
+                    const object = e.target.closest?.('.baseport-object');
+                    for (const el of [e.target, ...(object?.querySelectorAll('.baseport-invalid') || [])]) {
+                        el.classList.remove('baseport-invalid');
+                        el.removeAttribute('aria-invalid');
+                    }
+                    if (!formEl.querySelector('.baseport-invalid')) validationMessage?.remove();
                 }
                 triggerReactiveUpdate();
             });
@@ -1376,7 +1421,11 @@
                 const check = document.createElement('button');
                 check.type = 'button';
                 check.dataset.checkAnswers = '';
-                check.textContent = 'Check answers';
+                check.textContent = hasSubmitButton
+                    ? 'Check answers'
+                    : formConfig.requiresQuote
+                      ? 'Review order'
+                      : cfg.submitLabel || 'Submit';
                 check.onclick = () => {
                     clearInvalid();
                     checkAnswers(formEl, true);
@@ -1424,14 +1473,16 @@
             function refused(res) {
                 closeQuote();
                 const block = pendingChildTables.find((entry) => entry.id === res.componentId);
-                const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
+                const message =
+                    res.errors?.map((text) => withLabels(text, block?.columns || tableSchema.fields)).join(' ') ||
+                    'Submit failed. Try again.';
                 if (block) {
                     const input = block.markInvalid(res.rowIndex, res.invalid || []);
                     const at = res.rowIndex == null ? '' : `, row ${res.rowIndex + 1}`;
                     validationMessage = toast(`${block.name}${at}. ${message}`, 'error');
                     return input;
                 }
-                markInvalid(res.invalid || []);
+                markInvalid(res.invalid, res.errors);
                 validationMessage = toast(message, 'error');
                 return invalidTarget(formEl.querySelector('.baseport-invalid'));
             }
@@ -1528,6 +1579,7 @@
                         body
                     });
                     const res = await response.json();
+                    if (response.status === 404) res.errors = ['This form is no longer available.'];
                     if (order && res.quoteRequired) return await quote(order, true);
                     const ok = response.ok && res.success && (!linked || res.receiptId);
                     if (ok) {
@@ -1547,36 +1599,45 @@
                                 return;
                             }
                         }
-                        toast('Thanks, your submission was received.', 'success');
                         closeQuote();
                         accepted = undefined;
                         if (portal) window.dispatchEvent(new CustomEvent('baseport:saved'));
-                        if (portal?.close && !res.order) return portal.close();
-                        if (res.order) {
-                            const receipt = orderSummary(res.order.amounts, 'Order received');
-                            const reference = document.createElement('p');
-                            reference.textContent = 'Reference ' + res.order.reference;
-                            receipt.children[0].after(reference);
-                            if (canOpen) recordLink(receipt, res.recordId);
-                            receipt.dataset.receipt = '';
-                            formEl.before(receipt);
-                            const again = document.createElement('button');
-                            again.type = 'button';
-                            again.className = 'baseport-btn-custom';
-                            again.textContent = 'Place another order';
-                            again.onclick = () => {
-                                receipt.remove();
-                                formEl.hidden = false;
-                                formEl.querySelector('input, select, textarea, button')?.focus();
-                            };
-                            receipt.append(again);
-                            formEl.hidden = true;
-                            receipt.tabIndex = -1;
-                            receipt.focus();
-                            formEl.reset();
-                            return;
+                        if (portal?.close && !res.order) {
+                            toast(cfg.successMessage || 'Your answers were sent.', 'success');
+                            return portal.close();
                         }
-                        if (res.recordId && canOpen) recordLink(formEl, res.recordId);
+                        const receipt = res.order
+                            ? orderSummary(res.order.amounts, 'Order received')
+                            : document.createElement('section');
+                        const text = document.createElement('p');
+                        if (res.order) {
+                            text.textContent = 'Reference ' + res.order.reference;
+                            receipt.children[0].after(text);
+                        } else {
+                            text.textContent = 'Your answers were sent.';
+                            receipt.append(heading('Thank you'), text);
+                        }
+                        if (cfg.successMessage) {
+                            const message = res.order ? document.createElement('p') : text;
+                            message.textContent = cfg.successMessage;
+                            text.after(...(res.order ? [message] : []));
+                        }
+                        if (canOpen && res.recordId) recordLink(receipt, res.recordId);
+                        receipt.dataset.receipt = '';
+                        const again = document.createElement('button');
+                        again.type = 'button';
+                        again.className = 'baseport-btn-custom';
+                        again.textContent = res.order ? 'Place another order' : 'Send another response';
+                        again.onclick = () => {
+                            receipt.remove();
+                            formEl.hidden = false;
+                            formEl.querySelector('input:not([type=hidden]), select, textarea, button')?.focus();
+                        };
+                        receipt.append(again);
+                        formEl.before(receipt);
+                        formEl.hidden = true;
+                        receipt.tabIndex = -1;
+                        receipt.focus();
                         formEl.reset();
                     } else invalidInput = refused(res);
                 } catch {
@@ -1917,6 +1978,7 @@
                 paint();
             }
             clearAnswers.set(wrap, reset);
+            if (field) clearAnswers.set(hidden, reset);
             if (field && Array.isArray(readOnlyData?.[field.name])) {
                 rows = structuredClone(readOnlyData[field.name]);
                 paint();
@@ -1925,6 +1987,7 @@
                 pendingChildTables.push({
                     id: child.componentId,
                     name: label,
+                    columns,
                     rows: operations,
                     markInvalid: (index, invalid) => {
                         if (index == null)
@@ -1965,6 +2028,7 @@
             let node = renderLayoutRowInner(row, table);
             if (preview?.design) {
                 if (!node) node = preview.design.repair(row);
+                else node = preview.design.block(node, row);
                 node.dataset.componentId = row.id;
                 if (row.showIf) preview.design.condition(node, row);
             }
@@ -1988,6 +2052,18 @@
                 return div;
             }
 
+            if (row.t === 'text') {
+                const div = document.createElement('div');
+                div.className = 'baseport-text';
+                if (row.title) {
+                    const title = document.createElement('h4');
+                    title.innerText = row.title;
+                    div.append(title);
+                }
+                if (row.text) div.append(description(row.text));
+                return div.childNodes.length ? div : null;
+            }
+
             if (row.t === 'button') return buildActionButton(row);
 
             if (row.t === 'button_bar') {
@@ -2008,11 +2084,9 @@
                     leg.innerText = row.title;
                     wrap.appendChild(leg);
                 }
-                (row.rows || []).forEach((nrow) => {
-                    const node = renderLayoutRow(nrow, table);
-                    if (node) wrap.appendChild(node);
-                });
-                return wrap;
+                const nodes = (row.rows || []).map((nrow) => renderLayoutRow(nrow, table)).filter(Boolean);
+                nodes.forEach((node) => wrap.appendChild(node));
+                return preview?.design || nodes.length ? wrap : null;
             }
 
             if (row.t === 'line_items') return renderLineItems(row, table);
@@ -2027,7 +2101,8 @@
                 leg.innerText = row.title;
                 wrap.appendChild(leg);
             }
-            (row.cols || []).forEach((col) => {
+            let filled = !!preview?.design;
+            (row.cols || []).forEach((col, index) => {
                 const colDiv = document.createElement('div');
                 colDiv.className = 'baseport-col';
                 const total = row.cols.length || 1;
@@ -2040,9 +2115,11 @@
                     renderField(item, table, example);
                     colDiv.append(preview.design.field(row, item, example));
                 });
+                if (preview?.design && !col.items?.length) colDiv.append(preview.design.slot(row, index));
+                filled ||= colDiv.childNodes.length > 0;
                 wrap.appendChild(colDiv);
             });
-            return wrap;
+            return filled ? wrap : null;
         }
 
         function renderField(name, table, parent) {
@@ -2084,32 +2161,23 @@
                 parent.appendChild(row);
                 return;
             }
-            const label = document.createElement('label');
-            label.innerText = fieldLabel(field) + (download ? ' (replace file)' : field.isRequired ? ' *' : '');
+            const members = ['json', 'array'].includes(field.dataType) && arrayColumns(field);
+            if (members && field.dataType === 'array') {
+                parent.append(renderLines(fieldLabel(field), members, table, field));
+                return;
+            }
+            if (members) {
+                const object = renderObject(field, current, name, parent);
+                const hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.dataset.name = name;
+                hidden.dataset.kind = 'json';
+                parent.lastChild.append(hidden);
+                objectInputs.set(hidden, { ...object, isRequired: field.isRequired });
+                return;
+            }
             const input = createFieldInput(field);
-
-            const limits = field.accept?.length
-                ? `${field.accept.map((e) => e.slice(1).toUpperCase()).join(', ')}, up to ${Math.floor(field.maxBytes / 1048576)} MB.`
-                : '';
-            const helpText = [field.helpText, limits].filter(Boolean).join(' ');
-            const help = helpText ? document.createElement('small') : null;
-            if (help) {
-                help.innerText = helpText;
-                help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
-                input.setAttribute('aria-describedby', help.id);
-            }
-
-            if (input.dataset && (input.dataset.multiselect || input.dataset.standalone)) {
-                input.setAttribute('role', 'group');
-                input.setAttribute('aria-label', fieldLabel(field));
-                parent.appendChild(label);
-                parent.appendChild(input);
-            } else {
-                label.appendChild(input);
-                parent.appendChild(label);
-            }
-            if (download) parent.appendChild(download);
-            if (help) parent.appendChild(help);
+            appendInput(field, input, parent, download ? ' (replace file)' : field.isRequired ? ' *' : '', download);
             if (input.type === 'file' && !preview) {
                 const remove = document.createElement('button');
                 remove.type = 'button';
@@ -2133,6 +2201,34 @@
             }
         }
 
+        function appendInput(field, input, parent, suffix, download) {
+            const label = document.createElement('label');
+            label.innerText = fieldLabel(field) + suffix;
+
+            const limits = field.accept?.length
+                ? `${field.accept.map((e) => e.slice(1).toUpperCase()).join(', ')}, up to ${Math.floor(field.maxBytes / 1048576)} MB.`
+                : '';
+            const helpText = [field.helpText, limits].filter(Boolean).join(' ');
+            const help = helpText ? document.createElement('small') : null;
+            if (help) {
+                help.innerText = helpText;
+                help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
+                input.setAttribute('aria-describedby', help.id);
+            }
+
+            if (input.dataset && (input.dataset.multiselect || input.dataset.standalone)) {
+                input.setAttribute('role', 'group');
+                input.setAttribute('aria-label', fieldLabel(field));
+                parent.appendChild(label);
+                parent.appendChild(input);
+            } else {
+                label.appendChild(input);
+                parent.appendChild(label);
+            }
+            if (download) parent.appendChild(download);
+            if (help) parent.appendChild(help);
+        }
+
         function parseOptions(field) {
             try {
                 const o = JSON.parse(field.optionsJson || '[]');
@@ -2150,7 +2246,7 @@
             }
         }
 
-        function createFieldInput(field) {
+        function createFieldInput(field, stored = readOnlyData?.[field.name]) {
             const type = field.dataType || 'text';
             let el;
 
@@ -2207,7 +2303,7 @@
                     c.type = 'checkbox';
                     c.value = o;
                     c.dataset.name = field.name;
-                    c.checked = readOnlyData?.[field.name]?.includes(o) || false;
+                    c.checked = stored?.includes?.(o) || false;
                     lab.appendChild(c);
                     lab.appendChild(document.createTextNode(' ' + o));
                     el.appendChild(lab);
@@ -2259,8 +2355,8 @@
             } else if (type === 'array') {
                 el = document.createElement('textarea');
                 el.rows = 3;
-                el.placeholder = '["a", "b"]';
-                el.dataset.kind = 'json';
+                el.placeholder = 'One value per line';
+                el.dataset.kind = stored?.some?.((v) => String(v).includes('\n')) ? 'json' : 'list';
             } else {
                 el = document.createElement('input');
                 el.type = 'text';
@@ -2280,9 +2376,10 @@
                 else if (TEXT_LENGTH_TYPES.has(type)) el.maxLength = field.max;
             }
             if (editing) {
-                const value = readOnlyData[field.name];
+                const value = stored;
                 if (el.type === 'checkbox') el.checked = !!value;
                 else if (el.type === 'file') el.required = field.isRequired && !value;
+                else if (el.dataset.kind === 'list') el.value = value?.join('\n') ?? '';
                 else if (el.dataset.kind === 'json' && value != null) el.value = JSON.stringify(value);
                 else el.value = value ?? '';
                 return el;
@@ -2291,10 +2388,19 @@
                 if (el.type === 'checkbox') el.defaultChecked = field.defaultValue === 'true';
                 else if (el.tagName === 'SELECT') {
                     for (const option of el.options) option.defaultSelected = option.value === field.defaultValue;
-                } else if (!el.value) el.defaultValue = field.defaultValue;
+                } else if (el.dataset.kind === 'list') el.defaultValue = listLines(field.defaultValue);
+                else if (!el.value) el.defaultValue = field.defaultValue;
             }
 
             return el;
+        }
+
+        function listLines(json) {
+            try {
+                return JSON.parse(json).join('\n');
+            } catch (e) {
+                return json;
+            }
         }
 
         function createReferenceCombobox(field, cell) {
@@ -2487,31 +2593,116 @@
                 if (!el.dataset.name) return;
                 (groups[el.dataset.name] = groups[el.dataset.name] || []).push(el);
             });
-            const data = {};
-            Object.keys(groups).forEach((name) => {
-                const els = groups[name];
-                if (els.length === 1 && !els[0].closest('[data-multiselect]')) {
-                    const el = els[0];
-                    if (el.type === 'checkbox') data[name] = el.checked;
-                    else if (el.type === 'file') data[name] = el.files[0] || null;
-                    else if (el.dataset.kind === 'num' || el.dataset.kind === 'calc') {
-                        const v = el.value;
-                        data[name] = v !== '' && !isNaN(Number(v)) ? Number(v) : v;
-                    } else if (el.dataset.kind === 'json') {
-                        if (el.value === '') data[name] = '';
-                        else {
-                            try {
-                                data[name] = JSON.parse(el.value);
-                            } catch (e) {
-                                data[name] = el.value; // not valid json, let the server reject it
-                            }
-                        }
-                    } else data[name] = el.value;
-                } else {
-                    data[name] = els.filter((el) => el.type === 'checkbox' && el.checked).map((el) => el.value);
+            for (const [hidden, object] of objectInputs) {
+                const value = object.read();
+                object.require(object.isRequired);
+                hidden.value = value && JSON.stringify(value);
+            }
+            return Object.fromEntries(
+                Object.entries(groups).map(([name, els]) => [name, readAnswer(els, readOnlyData?.[name])])
+            );
+        }
+
+        function readAnswer(els, stored) {
+            const el = els[0];
+            if (els.length > 1 || el.closest('[data-multiselect]'))
+                return els.filter((e) => e.type === 'checkbox' && e.checked).map((e) => e.value);
+            if (el.type === 'checkbox') return el.checked;
+            if (el.type === 'file') return el.files[0] || null;
+            const text = el.value;
+            if (text === '') return '';
+            if (el.dataset.kind === 'num' || el.dataset.kind === 'calc')
+                return isNaN(Number(text)) ? text : Number(text);
+            if (el.dataset.kind === 'list') {
+                const lines = text
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+                // An unchanged number or boolean keeps its type.
+                return lines.length ? lines.map((line) => stored?.find?.((v) => String(v) === line) ?? line) : '';
+            }
+            if (el.dataset.kind === 'json') {
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    return text; // not valid json, let the server reject it
                 }
-            });
-            return data;
+            }
+            return text;
+        }
+
+        // Unset members are omitted. Members that the visitor did not change keep the stored value.
+        function renderMembers(owner, stored, path, parent) {
+            const parts = arrayColumns(owner)
+                .filter((m) => !m.isHidden)
+                .map((m) => {
+                    const at = path + '.' + m.name;
+                    const before = stored?.[m.name];
+                    let part;
+                    if (m.isReadOnly) part = { read: () => before ?? '', require() {} };
+                    else if (m.dataType === 'json' && arrayColumns(m)) part = renderObject(m, before, at, parent);
+                    else {
+                        const input = createFieldInput(
+                            { ...m, isRequired: false, options: parseOptions(m) },
+                            before ?? null
+                        );
+                        const els = input.dataset.multiselect ? [...input.querySelectorAll('input')] : [input];
+                        for (const el of els) {
+                            delete el.dataset.name;
+                            el.dataset.member = at;
+                        }
+                        appendInput(m, input, parent, m.isRequired ? ' *' : '');
+                        part = {
+                            read: () => readAnswer(els, before),
+                            require: (on) => !input.dataset.multiselect && (input.required = on)
+                        };
+                    }
+                    return {
+                        ...part,
+                        name: m.name,
+                        before,
+                        isRequired: !!m.isRequired,
+                        initial: JSON.stringify(part.read())
+                    };
+                });
+            let filled;
+            return {
+                read() {
+                    const next = { ...stored };
+                    filled = !!stored;
+                    for (const part of parts) {
+                        const value = part.read();
+                        const same = JSON.stringify(value) === part.initial;
+                        if (same && part.before !== undefined) continue;
+                        if (value === '' || (Array.isArray(value) && !value.length)) {
+                            if (part.before == null) delete next[part.name];
+                            else next[part.name] = null;
+                            continue;
+                        }
+                        next[part.name] = value;
+                        if (!same) filled = true;
+                    }
+                    return filled ? next : '';
+                },
+                require(on) {
+                    for (const part of parts) part.require(part.isRequired && (on || filled));
+                }
+            };
+        }
+
+        function renderObject(field, stored, path, parent) {
+            const box = document.createElement('fieldset');
+            box.className = 'baseport-group baseport-object';
+            const legend = document.createElement('legend');
+            legend.innerText = fieldLabel(field) + (field.isRequired ? ' *' : '');
+            box.append(legend);
+            if (field.helpText) {
+                const help = document.createElement('small');
+                help.innerText = field.helpText;
+                box.append(help);
+            }
+            parent.append(box);
+            return renderMembers(field, stored, path, box);
         }
 
         function toFormData(data) {
@@ -2671,15 +2862,40 @@
             });
         }
 
-        function markInvalid(names) {
+        function markInvalid(names, messages = []) {
+            const mark = (el) => {
+                el.classList.add('baseport-invalid');
+                el.setAttribute('aria-invalid', 'true');
+            };
             (names || []).forEach((name) => {
                 formEl.querySelectorAll('input, select, textarea').forEach((el) => {
-                    if (el.dataset.name === name) {
-                        el.classList.add('baseport-invalid');
-                        el.setAttribute('aria-invalid', 'true');
-                    }
+                    if (el.dataset.name !== name) return;
+                    if (!objectInputs.has(el)) return mark(el);
+                    const members = [...el.parentElement.querySelectorAll('[data-member]')];
+                    const wrong = members.filter((m) =>
+                        messages.some((text) => text.startsWith(m.dataset.member + ' '))
+                    );
+                    (wrong.length ? wrong : members.slice(0, 1)).forEach(mark);
                 });
             });
+        }
+
+        // Server messages start with the field name. Visitors know the field by its label.
+        function withLabels(message, fields) {
+            const next = (list, text) =>
+                list
+                    .filter((f) => text.startsWith(f.name + ' ') || text.startsWith(f.name + '.'))
+                    .sort((a, b) => b.name.length - a.name.length)[0];
+            let field = next(fields, message);
+            const labels = [];
+            let rest = message;
+            while (field) {
+                labels.push(fieldLabel(field));
+                rest = rest.slice(field.name.length);
+                field = rest[0] === '.' && next(arrayColumns(field) || [], rest.slice(1));
+                if (field) rest = rest.slice(1);
+            }
+            return labels.join(': ') + rest;
         }
 
         function validate(scope = formEl) {
@@ -2725,7 +2941,7 @@
                         return;
                     }
                 }
-                if (field.dataType === 'array') {
+                if (field.dataType === 'array' && group[0].dataset.kind !== 'list') {
                     const columns = arrayColumns(field);
                     try {
                         const parsed = JSON.parse(group[0].value);
@@ -2809,7 +3025,10 @@
         const formId = urlParams.searchParams.get('id');
         const apiBase = urlParams.origin;
         const container = document.createElement('div');
-        script.parentNode.insertBefore(container, script.nextSibling);
+        // Content in the head is never displayed.
+        if (script.closest('head'))
+            document.addEventListener('DOMContentLoaded', () => document.body.append(container));
+        else script.after(container);
         const { app, screen, revision, open, launch, button } = script.dataset;
         mountBaseportForm(
             container,

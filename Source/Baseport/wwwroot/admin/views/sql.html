@@ -43,21 +43,14 @@
         <div class="setting-row">
             <div class="setting-label">
                 <label for="sqlScheduleCron">Cron expression</label>
-                <p class="muted">
-                    Five fields, or six to include seconds. Macros like <code>@daily</code> work too. Leave it empty to
-                    keep the query manual.
-                </p>
+                <p class="muted">Enter a cron schedule or <code>@daily</code>. Leave empty to run it yourself.</p>
             </div>
             <input type="text" id="sqlScheduleCron" class="input" maxlength="128" placeholder="0 7 * * *" />
         </div>
         <div class="setting-row">
             <div class="setting-label">
                 <label for="sqlScheduleWebhook">Post results to</label>
-                <p class="muted">
-                    An absolute http:// or https:// address. Each run posts
-                    <code>{query, ranAt, columns, rows}</code> as JSON. Leave it empty to record the row count here
-                    instead.
-                </p>
+                <p class="muted">Each run posts its rows here as JSON. Leave empty to skip.</p>
             </div>
             <input
                 type="text"

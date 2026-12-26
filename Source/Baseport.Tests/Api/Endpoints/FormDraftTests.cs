@@ -269,4 +269,12 @@ public sealed class FormDraftTests : FormTestHost
         AssertStatus(404, await GetSchemaAsync(id));
         AssertStatus(200, await UnpublishAsync(id, saved.Tag));
     }
+
+    [Fact]
+    public async Task NewListShowsOneColumn()
+    {
+        var created = await SendAsync("POST", DraftsRoute, body: new JsonObject { ["tableId"] = ContactsId, ["kind"] = "list" });
+
+        Assert.Single(created.Document["config"]!["columns"]!.AsArray());
+    }
 }

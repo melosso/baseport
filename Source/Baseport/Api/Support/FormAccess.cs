@@ -117,7 +117,9 @@ internal sealed record RecordPolicy(string Owner, string? Status, IReadOnlyList<
     internal static string PublicConfig(FormConfig form)
     {
         var config = QueryEngine.ParseConfig(form.ConfigJson);
-        if (!config.Remove("ownerField")) return form.ConfigJson;
+        // Visitors learn the limit only by reaching it.
+        var limited = config.Remove(FormSubmission.HourlyLimit);
+        if (!config.Remove("ownerField")) return limited ? config.ToJsonString() : form.ConfigJson;
         config.Remove("statusField");
         config.Remove("editableStatuses");
         config.Remove("pricing");

@@ -310,7 +310,9 @@ public sealed class FormRecordEditTests : FormTestHost
         foreach (var token in new string?[] { null, order.Colleague, order.Outsider })
         {
             AssertStatus(404, await ViewAsync(order, token));
-            AssertStatus(404, await SendAsync("GET", HostedRoute, order.Id, token: token, query: "?record=" + order.RecordId));
+            var page = await SendAsync("GET", HostedRoute, order.Id, token: token, query: "?record=" + order.RecordId);
+            AssertStatus(404, page);
+            Assert.Contains("not shared with you", page.Body!.ToString());
             AssertStatus(404, await EditAsync(order, token, view.Tag, edit));
             AssertStatus(404, await SendAsync("GET", SubmitRoute, order.Id, token: token));
         }

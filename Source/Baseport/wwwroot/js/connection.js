@@ -14,11 +14,16 @@ window.fetch = function (...args) {
             return res;
         },
         (err) => {
-            if (isNetworkFailure(err)) setConnection(false);
+            if (isNetworkFailure(err)) confirmOffline();
             throw err;
         }
     );
 };
+
+// A request cancelled by navigation fails the same way as a lost connection.
+function confirmOffline() {
+    nativeFetch('/api/auth/me', { cache: 'no-store' }).catch(() => setConnection(false));
+}
 
 function connectionBar() {
     let bar = document.getElementById('connectionBar');
@@ -64,11 +69,11 @@ function resumeAfterConnection() {
     const shell = document.getElementById('appShell');
     try {
         if (shell && shell.hidden && typeof boot === 'function') Promise.resolve(boot()).catch(() => {});
-        else if (typeof render === 'function') Promise.resolve(render()).catch(() => {});
+        else if (typeof render === 'function' && !hasUnsavedChanges()) Promise.resolve(render()).catch(() => {});
     } catch (e) {}
 }
 
-window.addEventListener('offline', () => setConnection(false));
+window.addEventListener('offline', confirmOffline);
 window.addEventListener('online', () => {
     nativeFetch('/api/auth/me', { cache: 'no-store' })
         .then(() => setConnection(true))

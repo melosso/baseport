@@ -174,7 +174,7 @@ public sealed class FormAccessTests : FormTestHost
         await RecordIndexes.SyncAsync(db, table);
 
         var id = await CreatePublishedFormAsync();
-        var list = await CreatePublishedFormAsync("list");
+        var list = await CreatePublishedFormAsync("list", columns: ["Subject", "Private"]);
         var lookup = await SendAsync("GET", SubmitRoute, id, token: token);
         Assert.Equal(allowed.Id, lookup.Id);
 

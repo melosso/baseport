@@ -17,7 +17,7 @@ The form renders at the tag's position.
 
 ## Drafts and publication
 
-Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Edits stay in the open page until you choose **Save draft** or press Ctrl+S. **Discard** restores the last saved draft. Saving never changes the live form. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. **Check answers** runs local checks. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
+Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Edits stay in the open page until you choose **Save draft** or press Ctrl+S. **Discard** restores the last saved draft. Saving never changes the live form. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. The form's own button runs local checks and saves nothing. A form with custom buttons has a separate **Check answers** button. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
 
 Choose **Review**, or **Save and review** with unsaved edits, to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
 
@@ -54,7 +54,27 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 ### Arrange fields
 
-Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
+Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for multi-column rows. On a phone, **More** contains settings and device width.
+
+### Add blocks
+
+Choose **Add** and select a component. A new component is placed below the selected item. Select it on the canvas to edit, move or remove it.
+
+| Component          | Purpose                                                           |
+| ------------------ | ----------------------------------------------------------------- |
+| Text               | A heading, instructions, or both                                  |
+| Group              | Fields in a titled box                                            |
+| Section            | Rows that share one condition                                     |
+| Line items         | Rows saved in a list field of the same record                     |
+| Linked records     | Rows saved in another table                                       |
+| Calculated value   | A result based on the answers                                     |
+| Button, Button bar | Submit, clear, cancel, validate, open a link or run an expression |
+
+A field of type **Object** displays one input for each of its members. A member marked as required needs an answer once any member of the object has one. An object without members is left out of a new form, because a visitor would have to type JSON.
+
+### Confirmation
+
+Select the submit button on the canvas to change its **Button text** (`config.submitLabel`, up to 40 characters) and the **Message after sending** (`config.successMessage`, up to 500 characters). After a successful submission the visitor sees the message and **Send another response**. An address under **Settings > Advanced > Open another page** replaces the message.
 
 ### Conditions
 
@@ -69,7 +89,7 @@ Fields grouped together share their visibility rule. **Show this group when** li
 
 ### Steps and review
 
-Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row in **Advanced layout**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
+Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row under **Settings > Advanced**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
 
 For example, start **Contact** at Name, **Delivery** at City and **Request details** at Details. Apply the Country condition above. Choose **Test** and try both answers. If every question in a step is hidden, the visitor skips it and the step count changes.
 
@@ -79,7 +99,7 @@ For API clients, a top-level layout row can carry `"step": {"id": "delivery0001"
 
 ### Repeated rows
 
-Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Child table** for related records. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** in Advanced layout to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
+Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Linked records** for rows in another table. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** under **Settings > Advanced** to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
 
 ### Field settings
 
@@ -130,6 +150,10 @@ A form has one of two kinds, fixed at creation:
 - **form** supports `submit`, `lookup`, `view` and `update`. Enable each action explicitly.
 - **list**: a paged, searchable table over the configured columns.
 
+The editor shows list and lookup settings beside the preview. On a phone, the same settings are under **Settings**.
+
+List columns and lookup results show the label of a referenced record if the visitor may read that record. Otherwise they show its ID. A form published by an older version shows IDs until you publish it again.
+
 **Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
 
 ## Who can use a form
@@ -157,9 +181,9 @@ Publishing a form leaves the records API and account token permissions unchanged
 
 A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. PUT and PATCH proxy targets require an authenticated audience. The upstream service receives the configured proxy credential. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
 
-## Child tables
+## Linked records
 
-A **Child table** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.
+A **Linked records** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.
 
 | Action | Behavior                                                                                             |
 | ------ | ---------------------------------------------------------------------------------------------------- |
@@ -176,7 +200,7 @@ Several forms can share one row form, such as an affected asset on both a ticket
 
 1. Create a form on the child table. Leave out the reference field.
 2. Under **Settings**, set **Audience** to **Only in apps** and **Submitted** to the parent table, then publish.
-3. In the other form, add a **Child table** block and select the form under **Row form**.
+3. In the other form, add a **Linked records** block and select the form under **Row form**.
 
 The visitor adds and edits each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. Nothing is stored until the containing form is submitted. The containing form and its rows are saved together or not at all.
 
@@ -319,5 +343,7 @@ Public form routes are rate limited per client and per form.
 | Lookup                 | 10         |
 | List and `/f/{formId}` | 60         |
 | Schema                 | 60         |
+
+**Most submissions per hour** (`config.hourlyLimit`, 1 to 100,000, off by default) is a limit for the whole form. It counts accepted submissions from all visitors in the last hour. Further submissions return 429 until older ones pass the hour. A retry with the same `Idempotency-Key` still returns its receipt. Choose a limit well above normal traffic: an attacker who reaches it also stops real visitors. A proxy table does not support this limit.
 
 Behind a reverse proxy, `Baseport__TrustForwardedHeaders=true` is required; without it every visitor shares one budget. See [Going to production](/docs/going-to-production).

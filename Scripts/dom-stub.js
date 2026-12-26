@@ -75,7 +75,13 @@ function element(tag = 'div') {
             node.children = [];
             node.append(...kids);
         },
-        replaceWith() {},
+        replaceWith(next) {
+            const siblings = node.parentNode?.children;
+            if (!siblings) return;
+            siblings[siblings.indexOf(node)] = next;
+            next.parentNode = node.parentNode;
+            node.parentNode = null;
+        },
         remove() {
             if (node.parentNode) node.parentNode.children = node.parentNode.children.filter((c) => c !== node);
         },

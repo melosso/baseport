@@ -133,7 +133,7 @@ const SIDEBARS = {
                     createdAt: t.createdAt,
                     count: t.recordCount,
                     active: t.id === currentTablePublicId,
-                    onSelect: () => navigate(`/tables/${t.id}`)
+                    onSelect: () => navigate(`/tables/${t.id}` + (t.recordCount ? '/records' : ''))
                 })),
                 !currentTablePublicId,
                 '/tables'

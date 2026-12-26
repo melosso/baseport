@@ -8,7 +8,7 @@ description: "What Baseport is and what a running instance provides"
 Baseport is a single executable with an embedded SQLite database; no separate database server is required. Tables are defined in the admin console. A published table gets a REST API, live updates over Server-Sent Events, and optional public forms.
 
 :::warning
-Baseport is pre-alpha. The database format and the API surface change between commits. Do not store production data in it yet.
+Baseport is pre-alpha. Databases are upgraded in place, but the API can still change between releases. Read [Compatibility](/docs/compatibility) before you store production data.
 :::
 
 ## Install and start

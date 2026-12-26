@@ -29,6 +29,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
         builder.Logging.ClearProviders();
         builder.Services.AddDbContext<AppDbContext>(o => AppDbContext.Configure(o, _connection));
         builder.Services.AddBaseportRateLimiter();
+        builder.Services.AddHttpClient();
         builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         _app = builder.Build();
         _app.UseRouting();
@@ -41,6 +42,7 @@ public sealed class HttpRfcTests : IAsyncDisposable
         _app.MapTransactionEndpoints();
         _app.MapUserAuthEndpoints();
         _app.MapStorageEndpoints();
+        _app.MapFormEndpoints();
         _app.MapConsoleEndpoints();
         _app.MapGet("/api/v1/old", () => Results.NoContent()).WithMetadata(new ApiRetirement(
             DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddDays(1), new Uri("https://example.org/upgrade")));
@@ -195,6 +197,13 @@ public sealed class HttpRfcTests : IAsyncDisposable
         Problem(method, 405);
         Assert.Contains("POST", method.Headers.Allow.ToString());
     }
+
+    [Theory]
+    [InlineData("GET", "/api/forms/AAAAAAAAAAAA/schema", 404)]
+    [InlineData("POST", "/api/forms/AAAAAAAAAAAA/form", 404)]
+    [InlineData("DELETE", "/api/forms/AAAAAAAAAAAA/form", 405)]
+    public async Task FormRefusalHasProblemBody(string method, string path, int status) =>
+        Problem(await Send(method, path), status);
 
     [Fact]
     public async Task Rfc9110NegotiationAppliesSpecificExclusions()

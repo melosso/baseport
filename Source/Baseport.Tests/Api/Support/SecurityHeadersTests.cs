@@ -8,7 +8,10 @@ namespace Baseport.Tests;
 
 public class SecurityHeadersTests
 {
-    private static async Task<string> PolicyForAsync(string path)
+    private static async Task<string> PolicyForAsync(string path) =>
+        (await HeadersForAsync(path)).ContentSecurityPolicy.ToString();
+
+    private static async Task<IHeaderDictionary> HeadersForAsync(string path)
     {
         var app = new ApplicationBuilder(new ServiceCollection().BuildServiceProvider());
         app.UseSecurityHeaders();
@@ -16,8 +19,17 @@ public class SecurityHeadersTests
         ctx.Request.Method = HttpMethods.Get;
         ctx.Request.Path = path;
         await app.Build()(ctx);
-        return ctx.Response.Headers.ContentSecurityPolicy.ToString();
+        return ctx.Response.Headers;
     }
+
+    [Theory]
+    [InlineData("/embed.js", "cross-origin")]
+    [InlineData("/js/vendor/preact.min.js", "cross-origin")]
+    [InlineData("/js/vendor/htm.js", "cross-origin")]
+    [InlineData("/js/auth.js", "same-origin")]
+    [InlineData("/_/admin", "same-origin")]
+    public async Task OtherSitesLoadEmbedScriptsOnly(string path, string expected) =>
+        Assert.Equal(expected, (await HeadersForAsync(path))["Cross-Origin-Resource-Policy"].ToString());
 
     [Theory]
     [InlineData("/uploads/drawing.svg")]

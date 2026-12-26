@@ -18,7 +18,7 @@ public static class ProxyQuery
     public static bool CanRead(TableDefinition table) => !string.IsNullOrWhiteSpace(table.ProxyReadUrl);
 
     public static async Task<(JsonObject? Record, ProxyFailure? Error)> LookupAsync(
-        HttpClient http, TableDefinition table, IReadOnlyList<FieldDefinition> matchFields, string term)
+        HttpClient http, TableDefinition table, IReadOnlyList<FieldDefinition> matchFields, string term, CancellationToken ct = default)
     {
         if (matchFields.Count == 0 || string.IsNullOrWhiteSpace(term)) return (null, null);
 
@@ -30,7 +30,7 @@ public static class ProxyQuery
         else if (declared.Contains("$top"))
             query.Add("$top=1000");
 
-        var (body, error) = await GetAsync(http, table, query);
+        var (body, error) = await GetAsync(http, table, query, ct);
         if (error != null) return (null, error);
 
         var records = OpenApiProxy.Records(body);
@@ -41,7 +41,7 @@ public static class ProxyQuery
 
     public static async Task<(Page? Page, ProxyFailure? Error)> ListAsync(
         HttpClient http, TableDefinition table, IReadOnlyList<FieldDefinition> searchFields, string? search, int page, int pageSize,
-        IReadOnlyList<QueryEngine.Filter>? filters = null, FieldDefinition? sortField = null, bool sortDescending = false)
+        IReadOnlyList<QueryEngine.Filter>? filters = null, FieldDefinition? sortField = null, bool sortDescending = false, CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize <= 0 ? 25 : pageSize, 1, QueryEngine.MaxPageSize);
@@ -55,7 +55,7 @@ public static class ProxyQuery
         if (declared.Contains("$filter") && !string.IsNullOrWhiteSpace(search) && searchFields.Count == 1)
             query.Add("$filter=" + Uri.EscapeDataString($"contains({searchFields[0].Name}, {ODataLiteral(search.Trim())})"));
 
-        var (body, error) = await GetAsync(http, table, query);
+        var (body, error) = await GetAsync(http, table, query, ct);
         if (error != null) return (null, error);
 
         var records = OpenApiProxy.Records(body);
@@ -81,10 +81,10 @@ public static class ProxyQuery
     private static string ODataLiteral(string value) =>
         $"'{new string(value.Where(c => !char.IsControl(c)).ToArray()).Replace("'", "''")}'";
 
-    private static async Task<(JsonNode? Body, ProxyFailure? Error)> GetAsync(HttpClient http, TableDefinition table, List<string> query)
+    private static async Task<(JsonNode? Body, ProxyFailure? Error)> GetAsync(HttpClient http, TableDefinition table, List<string> query, CancellationToken ct)
     {
         var url = table.ProxyReadUrl;
-        if (ProxyTarget.Problem(url) is { } blocked) return (null, ProxyFailure.Upstream(blocked));
+        if (ProxyTarget.Problem(url) is { } blocked) return Failed(blocked);
         if (query.Count > 0) url += (url.Contains('?') ? "&" : "?") + string.Join("&", query);
 
         return await ProxyLog.TraceAsync("read", table.Name, "GET", url, async () =>
@@ -97,16 +97,23 @@ public static class ProxyQuery
                 if (Secrets.Unprotect(table.ProxyTokenProtected) is { Length: > 0 } token)
                     req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-                using var resp = await http.SendAsync(req);
-                var raw = await resp.Content.ReadAsStringAsync();
+                using var resp = await http.SendAsync(req, ct);
+                var raw = await resp.Content.ReadAsStringAsync(ct);
                 if (!resp.IsSuccessStatusCode)
-                    return ((JsonNode?)null, (ProxyFailure?)ProxyFailure.Upstream($"The remote API returned {(int)resp.StatusCode}. {OpenApiProxy.TryParseError(raw) ?? ""}".Trim()));
-                return (OpenApiProxy.TryParseJson(raw), (ProxyFailure?)null);
+                    return Failed($"status {(int)resp.StatusCode}. {OpenApiProxy.TryParseError(raw)}");
+                return (MultipartRecord.Decoded(OpenApiProxy.TryParseJson(raw)), (ProxyFailure?)null);
             }
-            catch (HttpRequestException ex) { return ((JsonNode?)null, (ProxyFailure?)ProxyFailure.Upstream($"Could not reach the remote API: {ex.Message}")); }
-            catch (TaskCanceledException) { return ((JsonNode?)null, (ProxyFailure?)ProxyFailure.Timeout("The remote API timed out.")); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException) { return Failed(ex.Message); }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return ((JsonNode?)null, (ProxyFailure?)ProxyFailure.Timeout("The remote service took too long. Try again later.")); }
         },
         r => r.Item2?.Detail ?? $"{OpenApiProxy.Records(r.Item1).Count} record(s)");
+
+        // Visitors get a fixed text. The reason can name an internal host.
+        (JsonNode?, ProxyFailure?) Failed(string reason)
+        {
+            Serilog.Log.Warning("Proxy read {Table} failed: {Error}", table.Name, reason);
+            return (null, ProxyFailure.Upstream("The remote service could not be reached."));
+        }
     }
 
     private static List<string> DeclaredQuery(TableDefinition table)
