@@ -113,6 +113,7 @@
             .baseport-table th { font-weight: 600; color: var(--baseport-muted); font-size: .8125rem; white-space: nowrap; }
             .baseport-table tbody tr:last-child td { border-bottom: none; }
             .baseport-table tbody tr:hover { background: color-mix(in srgb, var(--baseport-border) 35%, transparent); }
+            .baseport-table td > .baseport-btn { margin: 0 .375rem .25rem 0; }
             .baseport-empty { padding: 1.25rem; text-align: center; color: var(--baseport-muted); font-size: .875rem; }
             .baseport-child-rows { margin-top: var(--baseport-gap); }
             .baseport-embed .baseport-subhead { margin: 0 0 .5rem; font-size: .9375rem; font-weight: 600; }
@@ -410,7 +411,12 @@
                     }
                 );
                 pressed.delete(id);
-                if (response.ok) return toast('Started. The result appears within a minute.', 'success');
+                if (response.ok) {
+                    // The queue runs every 30 seconds.
+                    for (const seconds of [5, 15, 35])
+                        setTimeout(() => window.dispatchEvent(new CustomEvent('baseport:saved')), seconds * 1000);
+                    return toast('Started. The result appears within a minute.', 'success');
+                }
                 const problem = await response.json().catch(() => null);
                 toast(
                     response.status === 404
@@ -533,7 +539,7 @@
                         if (editing.publishedRevision !== data.form.publishedRevision) throw 409;
                         editing.tag = response.headers.get('ETag');
                         readOnlyData = editing.parent;
-                        for (const [id, label] of Object.entries(editing.labels || {})) referenceLabels.set(id, label);
+                        keepLabels(editing.labels);
                         formIsReadOnly = !editing.canUpdate || !editing.tag;
                         renderForm(data.form, data.table, container);
                     } else {
@@ -747,6 +753,7 @@
                             return;
                         }
                         result.innerHTML = '';
+                        keepLabels(body.labels);
                         result.appendChild(renderRecordTable(table.fields, body.data));
                         if (body.id && form.actions?.includes('view')) recordLink(result, body.id);
                         if (!body.proxy && body.id) renderChildRows(table, body.id, body.childToken, result);
@@ -777,7 +784,16 @@
             if (f.dataType === 'reference') return referenceLabels.get(raw) || displayValue(raw);
             if (f.dataType === 'currency') return fmtCurrency(raw, f.currency);
             if (f.dataType === 'boolean') return raw ? 'Yes' : 'No';
+            if (f.dataType === 'richtext')
+                return new DOMParser()
+                    .parseFromString(String(raw).replace(/</g, ' <'), 'text/html')
+                    .body.textContent.replace(/\s+/g, ' ')
+                    .trim();
             return displayValue(raw);
+        }
+
+        function keepLabels(labels) {
+            for (const [id, label] of Object.entries(labels || {})) referenceLabels.set(id, label);
         }
 
         function renderChildRows(table, headerId, childToken, parent) {
@@ -906,7 +922,8 @@
                     body.replaceChildren(
                         buildListTable({
                             columns: columns.map((f) => ({ ...f, label: fieldLabel(f) })),
-                            rows: [{ data: sample(columns) }]
+                            rows: [{ data: sample(columns) }],
+                            actions: cfg.actions
                         })
                     );
                     return;
@@ -937,6 +954,7 @@
                             body.appendChild(emptyNote(q ? 'Nothing matches that search.' : 'Nothing to show yet.'));
                             return;
                         }
+                        keepLabels(data.labels);
                         body.appendChild(buildListTable(data));
                         buildPager(data);
                         if (launchRow)
@@ -969,9 +987,7 @@
                         const td = document.createElement('td');
                         const raw = row.data ? row.data[c.name] : null;
                         if (!preview && c.render) setSafeHtml(td, renderCell(c.render, row.data));
-                        else if (c.dataType === 'currency' && raw !== null && raw !== undefined && raw !== '')
-                            td.innerText = fmtCurrency(raw, c.currency);
-                        else td.innerText = displayValue(raw);
+                        else td.innerText = cellText(c, raw);
                         tr.appendChild(td);
                     });
                     if (portal?.open && row.id) {
@@ -1002,7 +1018,8 @@
                             b.innerText = a.label;
                             b.onclick = () => {
                                 const url = safeEval(a.hrefExpr, row.data);
-                                if (typeof url === 'string' && url && !isUnsafeUrl(url)) window.location.href = url;
+                                if (!preview && typeof url === 'string' && url && !isUnsafeUrl(url))
+                                    window.location.href = url;
                             };
                             td.appendChild(b);
                         });

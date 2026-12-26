@@ -89,10 +89,16 @@ internal sealed record FormContract(
 
     internal string? LabelOf(FieldDefinition field)
     {
-        var path = Bindings.FirstOrDefault(b => b.FieldId == field.Id && b.Path.StartsWith("layout.", StringComparison.Ordinal))?.Path;
         var target = FieldValidation.RefTableId(field.OptionsJson);
-        return path == null ? null : Bindings.FirstOrDefault(b => b.TableId == target && b.Path == path + ".label")?.FieldId;
+        return Bindings.Where(b => b.FieldId == field.Id && Labelled(b.Path))
+            .Select(b => Bindings.FirstOrDefault(l => l.TableId == target && l.Path == b.Path + ".label")?.FieldId).FirstOrDefault(id => id != null);
     }
+
+    // The places where a visitor reads or picks a reference, so its label is part of the review.
+    internal static bool Labelled(string path) => path.StartsWith("layout.", StringComparison.Ordinal) || Shown(path);
+
+    internal static bool Shown(string path) =>
+        path.StartsWith("config.columns[", StringComparison.Ordinal) || path.StartsWith("config.resultFields[", StringComparison.Ordinal);
 
     internal static bool NeedsInput(FieldDefinition field) => field.IsRequired && !field.IsHidden &&
         !FieldTypes.Of(field).Computed && string.IsNullOrWhiteSpace(field.DefaultValue) && FieldValidation.NormalizeType(field.DataType) != "slug";

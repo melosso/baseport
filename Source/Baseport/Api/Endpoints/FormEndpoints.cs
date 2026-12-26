@@ -349,13 +349,15 @@ $$"""
                 return Results.NotFound(new { found = false, message = notFound });
 
             record = (await RecordAccess.RedactAsync(db, table, fields, loaded.Caller, [record], ctx.RequestAborted))[0];
+            var data = QueryEngine.Project(record, visible);
             return Results.Ok(new
             {
+                labels = await LabelsAsync(db, loaded, visible, [data], ctx.RequestAborted),
                 childToken = FormAccess.ChildToken(ctx, form, loaded.Plan, loaded.Caller, record.Id),
                 found = true,
                 record.Id,
                 record.CreatedAt,
-                Data = QueryEngine.Project(record, visible)
+                Data = data
             });
         }
 
@@ -426,9 +428,13 @@ $$"""
             var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ct);
 
             var head = Html.Row([.. columns.Select(c => $"<th>{Html.Text(string.IsNullOrWhiteSpace(c.Label) ? c.Name : c.Label)}</th>")]);
-            var rows = result.Records
-                .Select(r => QueryEngine.Project(r, columns))
-                .Select(data => Html.Row([.. columns.Select(c => Html.Cell(Html.DisplayValue(data[c.Name])))]));
+            var records = result.Records.Select(r => QueryEngine.Project(r, columns)).ToArray();
+            var labels = await LabelsAsync(db, loaded, columns, records, ct);
+            var rows = records.Select(data => Html.Row([.. columns.Select(c =>
+            {
+                var text = Html.DisplayValue(data[c.Name]);
+                return Html.Cell(labels.GetValueOrDefault(text, text));
+            })]));
 
             return result.Records.Count == 0
                 ? "<p>No records.</p>"
@@ -493,11 +499,13 @@ $$"""
             }
 
             var result = await ReadPageAsync(db, table, table.Fields.ToList(), loaded.Caller, searchFields, sortField, descending, q, page ?? 1, effective, filters, ctx.RequestAborted);
+            var rows = result.Records.Select(r => new { r.Id, r.CreatedAt, Data = QueryEngine.Project(r, projectionFields) }).ToArray();
             return Results.Ok(new
             {
                 columns = columnDtos,
                 actions,
-                rows = result.Records.Select(r => new { r.Id, r.CreatedAt, Data = QueryEngine.Project(r, projectionFields) }),
+                rows,
+                labels = await LabelsAsync(db, loaded, columns, rows.Select(r => r.Data), ctx.RequestAborted),
                 Paged = paged,
                 result.Page,
                 result.PageSize,
@@ -726,13 +734,24 @@ $$"""
             if (contract.LabelOf(field) is not { } labelId || FieldValidation.RefTableId(field.OptionsJson) is not { } targetId ||
                 await db.Tables.AsNoTracking().Include(t => t.Fields).SingleOrDefaultAsync(t => t.Id == targetId, ct) is not { } target ||
                 target.Fields.Find(f => f.Id == labelId) is not { } label) continue;
-            foreach (var id in group.Select(r => r.Id).Distinct())
-                if (await RecordAccess.AllowsAsync(db, target, target.Fields, Permission.Read, caller, id) &&
-                    await db.Records.AsNoTracking().SingleOrDefaultAsync(r => r.TableId == targetId && r.Id == id, ct) is { } record &&
-                    QueryEngine.Project(record, [label])[label.Name]?.ToString() is { Length: > 0 } text)
-                    labels[id] = text;
+            var args = new List<object> { targetId };
+            var ids = string.Join(", ", group.Select(r => r.Id).Distinct().Select(id => { args.Add(id); return $"{{{args.Count - 1}}}"; }));
+            var access = RecordAccess.ListClause(target, target.Fields, "r", caller, args) is { } clause ? $" AND ({clause})" : "";
+            var sql = $"SELECT r.* FROM \"_records\" r WHERE r.\"TableId\" = {{0}} AND r.\"Id\" IN ({ids}){access}";
+            foreach (var record in await db.Records.FromSqlRaw(sql, args.ToArray()).AsNoTracking().ToListAsync(ct))
+                if (QueryEngine.Project(record, [label])[label.Name]?.ToString() is { Length: > 0 } text)
+                    labels[record.Id] = text;
         }
         return labels;
+    }
+
+    private static async Task<Dictionary<string, string>> LabelsAsync(AppDbContext db, PublishedForm loaded,
+        IReadOnlyList<FieldDefinition> shown, IEnumerable<JsonObject> rows, CancellationToken ct)
+    {
+        var references = shown.Where(f => FieldValidation.NormalizeType(f.DataType) == "reference").ToArray();
+        if (references.Length == 0 || FormContract.Read(loaded.Form.ContractJson) is not { } contract) return [];
+        return await ReferenceLabelsAsync(db, contract, loaded.Caller,
+            rows.SelectMany(row => references.Select(f => (f, row[f.Name]?.ToString() ?? ""))).Where(r => r.Item2.Length > 0), ct);
     }
 
     internal sealed record ChildTableBlock(FieldDefinition RefField, IReadOnlyList<string> Columns, RelatedForm? Form = null);
