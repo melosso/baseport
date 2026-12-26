@@ -2061,11 +2061,9 @@
                     leg.innerText = row.title;
                     wrap.appendChild(leg);
                 }
-                (row.rows || []).forEach((nrow) => {
-                    const node = renderLayoutRow(nrow, table);
-                    if (node) wrap.appendChild(node);
-                });
-                return wrap;
+                const nodes = (row.rows || []).map((nrow) => renderLayoutRow(nrow, table)).filter(Boolean);
+                nodes.forEach((node) => wrap.appendChild(node));
+                return preview?.design || nodes.length ? wrap : null;
             }
 
             if (row.t === 'line_items') return renderLineItems(row, table);
@@ -2080,6 +2078,7 @@
                 leg.innerText = row.title;
                 wrap.appendChild(leg);
             }
+            let filled = !!preview?.design;
             (row.cols || []).forEach((col, index) => {
                 const colDiv = document.createElement('div');
                 colDiv.className = 'baseport-col';
@@ -2094,9 +2093,10 @@
                     colDiv.append(preview.design.field(row, item, example));
                 });
                 if (preview?.design && !col.items?.length) colDiv.append(preview.design.slot(row, index));
+                filled ||= colDiv.childNodes.length > 0;
                 wrap.appendChild(colDiv);
             });
-            return wrap;
+            return filled ? wrap : null;
         }
 
         function renderField(name, table, parent) {

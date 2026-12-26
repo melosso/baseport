@@ -21,7 +21,9 @@
         U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
-:root {
+/* The form canvas is a white page in both themes. */
+:root,
+#formCanvas {
     --background: 0 0% 100%;
     --foreground: 0 0% 13.3%;
     --strong: 0 0% 0%;
@@ -2728,7 +2730,7 @@ code {
 #formCanvas [data-slot] {
     width: 100%;
     min-height: 3.5rem;
-    border: 1px dashed hsl(var(--border));
+    border: 1px dashed hsl(var(--track));
     background: transparent;
 }
 #formCanvas [data-block-id][aria-pressed='true'] {
@@ -2958,6 +2960,7 @@ code {
     width: 100%;
     max-width: 64rem;
     margin: auto;
+    color-scheme: light;
     background: white;
     padding: 2rem;
     border: 1px solid hsl(var(--border));

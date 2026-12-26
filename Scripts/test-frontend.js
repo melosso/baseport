@@ -2497,6 +2497,30 @@ test('LookupShowsChildRows', () => {
     assert.ok(rows.includes('cellText(c, row[c.name])'), 'child cells skip the shared value formatting');
 });
 
+test('EmbedSkipsEmptyGroups', () => {
+    const node = () => ({
+        childNodes: [],
+        style: {},
+        appendChild(child) {
+            this.childNodes.push(child);
+        }
+    });
+    const render = new Function(
+        'document',
+        'preview',
+        'renderField',
+        `const renderLayoutRow = ${loadFunction('embed.js', 'renderLayoutRowInner')}; return renderLayoutRow;`
+    )({ createElement: node }, null, (name, table, parent) => parent.appendChild(name));
+    const group = (...items) => ({ t: 'group', title: 'Group', cols: [{ items }] });
+    assert.strictEqual(render(group(), {}), null);
+    assert.strictEqual(render({ t: 'container', title: 'Section', rows: [group()] }, {}), null);
+    assert.ok(render({ t: 'container', title: 'Section', rows: [group('Name')] }, {}));
+});
+
+test('FormCanvasUsesLightTokens', () => {
+    assert.ok(/:root,\s*#formCanvas \{/.test(read('app.css')), 'canvas text is unreadable in the dark theme');
+});
+
 test('EmbedReportsFailedList', () => {
     const embed = read('embed.js');
     const load = embed.slice(
