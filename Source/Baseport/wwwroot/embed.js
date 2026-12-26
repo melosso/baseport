@@ -928,7 +928,7 @@
                 }
                 const url = `${api}/list?page=${page}` + (q ? `&q=${encodeURIComponent(q)}` : '');
                 fetch(url)
-                    .then((r) => r.json())
+                    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
                     .then((data) => {
                         const { launch, launchRow } = document.activeElement.dataset;
                         body.innerHTML = '';
@@ -1556,6 +1556,7 @@
                         body
                     });
                     const res = await response.json();
+                    if (response.status === 404) res.errors = ['This form is no longer available.'];
                     if (order && res.quoteRequired) return await quote(order, true);
                     const ok = response.ok && res.success && (!linked || res.receiptId);
                     if (ok) {

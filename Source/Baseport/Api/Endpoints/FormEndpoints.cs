@@ -226,7 +226,7 @@ $$"""
             if (await FormSubmission.PrepareSubmissionAsync(db, ctx, table, fields, obj, loaded.Caller) is { } refusal) return refusal;
 
             if (table.IsProxy)
-                return await ForwardAsync(http, table, obj);
+                return await ForwardAsync(ctx, http, table, obj);
 
             var id = Ids.NewShortId(12);
             // Flat embeds have no retry key. Count each committed submission once.
@@ -336,7 +336,7 @@ $$"""
 
             if (table.IsProxy)
             {
-                var (remote, error) = await ProxyQuery.LookupAsync(http, table, matchFields, q);
+                var (remote, error) = await ProxyQuery.LookupAsync(http, table, matchFields, q, ctx.RequestAborted);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 if (remote == null) return Results.NotFound(new { found = false, message = notFound });
                 return Results.Ok(new { found = true, proxy = true, Data = ProxyQuery.Project(remote, visible) });
@@ -474,7 +474,7 @@ $$"""
 
             if (table.IsProxy)
             {
-                var (remotePage, error) = await ProxyQuery.ListAsync(http, table, searchFields, q, page ?? 1, effective, filters, sortField, descending);
+                var (remotePage, error) = await ProxyQuery.ListAsync(http, table, searchFields, q, page ?? 1, effective, filters, sortField, descending, ctx.RequestAborted);
                 if (error is { } upstream) return ApiProblems.Write(ctx, upstream.Problem, upstream.Detail);
                 return Results.Ok(new
                 {
@@ -913,48 +913,55 @@ $$"""
         return chosen.Where(FormPlan.Readable).ToArray();
     }
 
-    internal static async Task<IResult> ForwardAsync(HttpClient http, TableDefinition table, JsonObject obj)
+    internal static async Task<IResult> ForwardAsync(HttpContext ctx, HttpClient http, TableDefinition table, JsonObject obj)
     {
         if (ProxyTarget.Problem(table.ProxyUrl) is { } blocked)
-            return Results.BadRequest(new { errors = new[] { blocked } });
+        {
+            Serilog.Log.Warning("Proxy write {Table} refused: {Error}", table.Name, blocked);
+            return Unreachable();
+        }
 
         using var req = new HttpRequestMessage(
             new HttpMethod(string.IsNullOrWhiteSpace(table.ProxyMethod) ? "POST" : table.ProxyMethod),
             table.ProxyUrl);
         req.Headers.Accept.ParseAdd("application/json");
-        req.Headers.UserAgent.ParseAdd("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36");
+        req.Headers.UserAgent.ParseAdd(OpenApiProxy.BrowserUserAgent);
         if (Secrets.Unprotect(table.ProxyTokenProtected) is { Length: > 0 } token)
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Content = JsonContent.Create(obj);
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        HttpResponseMessage resp;
-        try { resp = await http.SendAsync(req); }
+        string raw;
+        int status;
+        try
+        {
+            using var resp = await http.SendAsync(req, ctx.RequestAborted);
+            status = (int)resp.StatusCode;
+            raw = await resp.Content.ReadAsStringAsync(ctx.RequestAborted);
+        }
         catch (HttpRequestException ex)
         {
             Serilog.Log.Warning("Proxy write {Table} {Method} {Url} -> {Error}", table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), ex.Message);
-            return Results.BadRequest(new { errors = new[] { "The remote service could not be reached." } });
+            return Unreachable();
         }
-        catch (TaskCanceledException)
+        catch (TaskCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
         {
             Serilog.Log.Warning("Proxy write {Table} {Method} {Url} -> timed out", table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl));
-            return Results.BadRequest(new { errors = new[] { "Proxy request timed out." } });
+            return ApiProblems.Write(ctx, ApiProblem.GatewayTimeout, "The remote service took too long. Check whether it was received before retrying.");
         }
 
         Serilog.Log.Information("Proxy write {Table} {Method} {Url} -> {Status} in {Elapsed:0}ms",
-            table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), (int)resp.StatusCode,
+            table.Name, table.ProxyMethod, ProxyLog.Redact(table.ProxyUrl), status,
             System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 
-        var raw = await resp.Content.ReadAsStringAsync();
-        if (!resp.IsSuccessStatusCode)
-        {
-            var detail = OpenApiProxy.TryParseError(raw);
-            var msg = detail != null
-                ? $"Remote API rejected the submission ({resp.StatusCode}). {detail}"
-                : $"Remote API rejected the submission ({resp.StatusCode}).";
-            return Results.BadRequest(new { errors = new[] { msg } });
-        }
-        return Results.Ok(new { success = true, proxy = true, status = (int)resp.StatusCode });
+        // Only these answers are about the visitor's input. Others describe the connection or its credential.
+        if (status is 400 or 409 or 422)
+            return Results.BadRequest(new { errors = new[] { $"The remote service rejected the submission. {Html.Shorten(OpenApiProxy.TryParseError(raw) ?? "", 300)}".Trim() } });
+        if (status is < 200 or > 299)
+            return ApiProblems.Write(ctx, ApiProblem.BadGateway, "The remote service could not accept the submission. Try again later.");
+        return Results.Ok(new { success = true, proxy = true, status });
+
+        IResult Unreachable() => ApiProblems.Write(ctx, ApiProblem.BadGateway, "The remote service could not be reached.");
     }
 
     private static string ActionsFrom(JsonObject body)

@@ -460,6 +460,8 @@ async function run() {
                 await button('Check answers').waitFor();
                 assert.equal(await p.locator('#formCanvas button[type=submit]').count(), 0);
                 assert.equal(await field('Name').count(), 0);
+                // The server evaluates conditions in Test, so the button moves when Details hides.
+                await answer('Details').waitFor({ state: 'hidden' });
                 await button('Check answers').click();
                 await p.locator('[data-name=Name].baseport-invalid').waitFor();
                 await p.getByText(/Account name is required/).waitFor();

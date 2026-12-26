@@ -110,9 +110,13 @@ public class PublicContractTests
     [InlineData("/api/v1/orders/records", null)]
     [InlineData("/api/authority", null)]
     [InlineData("/api/_admin/forms/x/draft", BodyLimits.FormDefinitionBytes)]
-    [InlineData("/api/forms/x/form", null)]
+    [InlineData("/api/forms/x/form", BodyLimits.TransactionBytes)]
+    [InlineData("/api/portal/apps/x", BodyLimits.TransactionBytes)]
     public void BodyLimitDependsOnPath(string path, long? expected)
     {
         Assert.Equal(expected, BodyLimits.For(new PathString(path)));
     }
+
+    [Fact]
+    public void FormUploadKeepsServerLimit() => Assert.Null(BodyLimits.For("/api/forms/x/form", files: true));
 }

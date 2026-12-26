@@ -8,18 +8,19 @@ public static class BodyLimits
     public const long AuthBytes = 16 * 1024;
     public const long TransactionBytes = 4 * 1024 * 1024;
 
-    public static long? For(PathString path) =>
+    public static long? For(PathString path, bool files = false) =>
         path.StartsWithSegments("/api/auth") ? AuthBytes
         : path.StartsWithSegments("/api/_admin/forms") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/_admin/apps") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/hooks") ? AutomationEndpoints.HookBytes
         : path.StartsWithSegments("/api/transaction") ? TransactionBytes
+        : !files && (path.StartsWithSegments("/api/forms") || path.StartsWithSegments("/api/portal")) ? TransactionBytes
         : null;
 
     public static IApplicationBuilder UseBodyLimits(this IApplicationBuilder app) =>
         app.Use(async (ctx, next) =>
         {
-            if (For(ctx.Request.Path) is not { } limit)
+            if (For(ctx.Request.Path, ctx.Request.HasFormContentType) is not { } limit)
             {
                 await next(ctx);
                 return;

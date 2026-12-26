@@ -16,6 +16,20 @@ public static class MultipartRecord
 
     private const string PendingKey = "baseport.pending-files";
 
+    // JsonNode decodes escapes on first read. Throws InvalidOperationException here for half a surrogate pair, before the write path.
+    internal static JsonNode? Decoded(JsonNode? node)
+    {
+        Read(node);
+        return node;
+
+        static void Read(JsonNode? value)
+        {
+            if (value is JsonObject obj) foreach (var (_, member) in obj) Read(member);
+            else if (value is JsonArray array) foreach (var item in array) Read(item);
+            else if (value?.GetValueKind() == JsonValueKind.String) value.GetValue<string>();
+        }
+    }
+
     public static async Task SaveFilesAsync(HttpContext ctx, JsonObject saved)
     {
         if (ctx.Items[PendingKey] is not List<(IFormFile File, string Name)> pending) return;
@@ -35,12 +49,12 @@ public static class MultipartRecord
                 // JsonNode otherwise delays UTF-8 decoding until a field is read.
                 using var reader = new StreamReader(ctx.Request.Body, StrictUtf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
                 var json = await reader.ReadToEndAsync(ctx.RequestAborted);
-                var node = JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false });
+                var node = Decoded(JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }));
                 if (node is not JsonObject record)
                     return (new JsonObject(), ["Send a JSON object."]);
                 return (record, []);
             }
-            catch (Exception ex) when (ex is JsonException or DecoderFallbackException)
+            catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException)
             {
                 return (new JsonObject(), new List<string> { "Request body is not valid JSON." });
             }
@@ -48,7 +62,10 @@ public static class MultipartRecord
 
         IFormCollection form;
         try { form = await ctx.Request.ReadFormAsync(ctx.RequestAborted); }
-        catch (InvalidDataException) { return (new JsonObject(), ["Malformed form data."]); }
+        catch (Exception ex) when (ex is InvalidDataException || ex is IOException and not BadHttpRequestException && !ctx.RequestAborted.IsCancellationRequested)
+        {
+            return (new JsonObject(), ["Malformed form data."]);
+        }
         var obj = new JsonObject();
         var errors = new List<string>();
         var pending = new List<(IFormFile File, string Name)>();

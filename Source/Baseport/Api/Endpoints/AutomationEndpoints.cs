@@ -199,8 +199,8 @@ internal static class AutomationEndpoints
         await ctx.Request.Body.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
         JsonObject? payload;
-        try { payload = JsonNode.Parse(bytes) as JsonObject; }
-        catch (JsonException) { payload = null; }
+        try { payload = MultipartRecord.Decoded(JsonNode.Parse(bytes)) as JsonObject; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { payload = null; }
         if (payload == null) return ApiProblems.Write(ctx, ApiProblem.BadRequest, "Send a JSON object.");
 
         var values = new JsonObject { ["id"] = id };

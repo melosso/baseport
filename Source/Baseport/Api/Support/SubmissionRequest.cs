@@ -51,7 +51,7 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
                 if (form.Count != 1 || form["document"].Count != 1) return Bad("Send one document part.");
                 var json = form["document"].ToString();
                 if (Encoding.UTF8.GetByteCount(json) > BodyLimits.TransactionBytes) return TooLarge(ctx);
-                root = JsonNode.Parse(json, documentOptions: options) as JsonObject;
+                root = MultipartRecord.Decoded(JsonNode.Parse(json, documentOptions: options)) as JsonObject;
                 if (form.Files.Sum(f => f.Length) > FileStore.MaxBytes) return TooLarge(ctx);
                 foreach (var file in form.Files.OrderBy(f => f.Name, StringComparer.Ordinal))
                 {
@@ -67,10 +67,10 @@ internal sealed record SubmissionRequest(string Revision, JsonObject Parent, Jso
             else
             {
                 if (!ctx.Request.HasJsonContentType()) return (null, ApiProblems.Write(ctx, ApiProblem.UnsupportedMediaType, shape));
-                root = await JsonNode.ParseAsync(ctx.Request.Body, documentOptions: options, cancellationToken: ct) as JsonObject;
+                root = MultipartRecord.Decoded(await JsonNode.ParseAsync(ctx.Request.Body, documentOptions: options, cancellationToken: ct)) as JsonObject;
             }
         }
-        catch (JsonException) { return Bad(shape); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return Bad(shape); }
         catch (IOException ex) when (ex is not BadHttpRequestException && !ct.IsCancellationRequested)
         {
             return Bad("The upload was interrupted. Retry with the complete submission.");

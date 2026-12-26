@@ -2497,6 +2497,15 @@ test('LookupShowsChildRows', () => {
     assert.ok(rows.includes('cellText(c, row[c.name])'), 'child cells skip the shared value formatting');
 });
 
+test('EmbedReportsFailedList', () => {
+    const embed = read('embed.js');
+    const load = embed.slice(
+        embed.indexOf('const url = `${api}/list?page='),
+        embed.indexOf('function buildListTable(')
+    );
+    assert.ok(load.includes('r.ok ? r.json() : Promise.reject'), 'a failed list request displays as an empty list');
+});
+
 test('EmbedLoadsPreact', () => {
     const embed = read('embed.js');
     assert.ok(embed.includes('function ensurePreactHtm('), 'ensurePreactHtm is missing');
