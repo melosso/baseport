@@ -14,13 +14,15 @@ public static partial class InstallCli
     private const string SeedLine = "Seeded a one-time admin account";
     private const string DefaultUrl = "http://localhost:5000";
 
-    public static readonly FrozenSet<string> Kept = new[]
+    // Uninstall deletes these names only: an unknown entry in the install directory may be data.
+    public static readonly FrozenSet<string> ProgramFiles = new[]
     {
-        "baseport.db", "baseport.db-shm", "baseport.db-wal", "baseport.key", "uploads", "backups", "log", "appsettings.json", ".env"
+        "Baseport", "Baseport.exe", "Baseport.new", "Baseport.previous", "baseport.cmd", "baseport-tools.ps1", "baseport.lock", ".version.txt", ".net", "license"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private static string Dir => EnvFile.InstallDirectory();
     private static string Exe => Path.Combine(Dir, OperatingSystem.IsWindows() ? "Baseport.exe" : "Baseport");
+    private static string Self => Environment.ProcessPath ?? Exe;
     private static string? Command => Environment.GetEnvironmentVariable("BASEPORT_COMMAND");
     private static bool Linux => OperatingSystem.IsLinux();
 
@@ -34,7 +36,7 @@ public static partial class InstallCli
         "logs" => await LogsAsync(args),
         "doctor" => await DoctorAsync(),
         "uninstall" => Uninstall(args),
-        "accounts" or "providers" or "config" => AsOwner(args),
+        "accounts" or "providers" or "config" or "backup" => AsOwner(args),
         _ => null
     };
 
@@ -48,7 +50,7 @@ public static partial class InstallCli
         if (wasRunning && !Environment.IsPrivilegedProcess) return Elevate(args);
         if (wasRunning) Stop(["stop", "--force"]);
 
-        var rc = OwnedByService() ? Run("runuser", ["-u", "baseport", "--", "env", $"DOTNET_BUNDLE_EXTRACT_BASE_DIR={Dir}/.net", Exe, .. args]) : await restore(args);
+        var rc = OwnedByService() ? Run("runuser", ["-u", "baseport", "--", "env", $"DOTNET_BUNDLE_EXTRACT_BASE_DIR={Dir}/.net", Self, .. args]) : await restore(args);
 
         if (wasRunning) ServiceCommand("start");
         return rc;
@@ -329,7 +331,7 @@ public static partial class InstallCli
         var self = OperatingSystem.IsWindows() ? new[] { Exe, Path.Combine(Dir, "baseport.cmd") } : [];
         foreach (var entry in new DirectoryInfo(Dir).EnumerateFileSystemInfos())
         {
-            if ((!purge && Kept.Contains(entry.Name)) || self.Any(s => SamePath(s, entry.FullName))) continue;
+            if ((!purge && !ProgramFiles.Contains(entry.Name)) || self.Any(s => SamePath(s, entry.FullName))) continue;
             if (entry is DirectoryInfo d) d.Delete(true); else entry.Delete();
         }
         if (purge && Linux)
@@ -342,7 +344,7 @@ public static partial class InstallCli
         else
         {
             Console.WriteLine($"Removed the Baseport program files from {Dir}.");
-            Console.WriteLine("Your data stayed: baseport.db, baseport.key, appsettings.json, .env, uploads, backups, log.");
+            Console.WriteLine("Everything else in it stayed: the database, keys, uploads, backups, settings and logs.");
         }
 
         if (OperatingSystem.IsWindows())
@@ -359,7 +361,7 @@ public static partial class InstallCli
     {
         if (!Linux) return null;
         if (OwnedByService())
-            return Run("runuser", ["-u", "baseport", "--", "env", $"DOTNET_BUNDLE_EXTRACT_BASE_DIR={Dir}/.net", Exe, .. args]);
+            return Run("runuser", ["-u", "baseport", "--", "env", $"DOTNET_BUNDLE_EXTRACT_BASE_DIR={Dir}/.net", Self, .. args]);
         if (Environment.IsPrivilegedProcess) return null;
         var db = Path.Combine(Dir, "baseport.db");
         var blocked = new[] { Dir, db, db + "-wal", db + "-shm" }.Any(p => (File.Exists(p) || Directory.Exists(p)) && !Writable(p))
@@ -380,7 +382,7 @@ public static partial class InstallCli
         var forwarded = new[] { "BASEPORT_COMMAND", "BASEPORT_CALLER_DIR" }
             .Where(n => Environment.GetEnvironmentVariable(n) is not null)
             .Select(n => $"{n}={Environment.GetEnvironmentVariable(n)}");
-        return Run("sudo", ["--", "env", .. forwarded, Exe, .. args]);
+        return Run("sudo", ["--", "env", .. forwarded, Self, .. args]);
     }
 
     private static string? NeedService() =>

@@ -31,11 +31,17 @@ public class InstallCliTests
     public void LogLineCountIsParsed(string[] args, int? expected) =>
         Assert.Equal(expected, InstallCli.LineCount(args));
 
-    [Fact]
-    public void UninstallKeepsData()
-    {
-        foreach (var name in new[] { "baseport.db", "baseport.key", ".env", "uploads", "backups", "log", "appsettings.json" })
-            Assert.Contains(name, (IReadOnlySet<string>)InstallCli.Kept);
-        Assert.DoesNotContain("Baseport", (IReadOnlySet<string>)InstallCli.Kept);
-    }
+    [Theory]
+    [InlineData("baseport.db")]
+    [InlineData("custom.db")]
+    [InlineData("baseport.key")]
+    [InlineData("keys")]
+    [InlineData("restore-previous-20261226120000000")]
+    [InlineData(".env")]
+    [InlineData("uploads")]
+    [InlineData("backups")]
+    [InlineData("log")]
+    [InlineData("appsettings.json")]
+    public void UninstallKeepsData(string name) =>
+        Assert.DoesNotContain(name, (IReadOnlySet<string>)InstallCli.ProgramFiles);
 }

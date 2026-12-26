@@ -17,9 +17,10 @@ The installer adds a `baseport` wrapper to the PATH. It runs the binary from the
 | `baseport status`                    | Whether Baseport is running, and where                                                                                    |
 | `baseport doctor`                    | Check the install; each `warn` and `FAIL` line names its fix                                                              |
 | `baseport check`                     | `PRAGMA quick_check` on the database; exit 1 on damage                                                                    |
+| `baseport backup`                    | Write an archive to `backups/`; exit 1 on failure, 2 without a database                                                   |
 | `baseport restore <archive> [--yes]` | Replace the data with a backup; the current files move aside. See [Restore](/docs/going-to-production#restore)            |
 | `baseport logs [lines]`              | Follow the log files, default 200 lines back, with the first-start login printed above the tail                           |
-| `baseport update`                    | Stop, replace the binary with the latest release, restart the service                                                     |
+| `baseport update`                    | Back up, install the latest release, restart the service; undone on Linux if the new version does not start               |
 | `baseport service [--urls URL]`      | Install the service: systemd as the `baseport` user (Linux, root), or a Windows service as `LocalService` (administrator) |
 | `baseport start`, `stop`, `restart`  | Control the systemd service (Linux, root) or the `Baseport` Windows service (administrator)                               |
 | `baseport stop --force`              | Stop the service and any foreground instance; succeeds when nothing runs                                                  |
@@ -31,9 +32,11 @@ Every command except `update` is part of the binary, so `Baseport` and `Baseport
 
 `doctor` checks: version and install path, whether the wrapper on the PATH belongs to this install, whether the database exists and passes `baseport check`, the service state, whether the unit runs from the updated directory, and whether the service address answers.
 
-`update` stops the running instance first: a running process keeps serving the replaced file, and on Windows the copy fails. Data is not changed.
+`update` is described in [Updating](/docs/going-to-production#updating).
 
-`uninstall` keeps `baseport.db`, `baseport.key`, `appsettings.json`, `uploads/`, `backups/` and `log/`.
+`backup` works while Baseport runs. It writes a local archive only, without the S3 export, and removes no older archives: the nightly job applies the retention setting.
+
+`uninstall` deletes the program files by name and keeps everything else in the directory, including the database, `baseport.key`, `keys/`, `uploads/` and `backups/`.
 
 ## Accounts
 

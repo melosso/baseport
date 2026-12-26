@@ -29,6 +29,9 @@ try
     if (args.Length > 0 && args[0] == "accounts")
         return await AccountsCli.RunAsync(args, bundledSettings, localSettings);
 
+    if (args.Length > 0 && args[0] == "backup")
+        return await BackupCli.RunAsync(ConfigCli.Build(bundledSettings, localSettings)["Baseport:ConnectionString"] ?? "Data Source=baseport.db", Console.Out);
+
     if (args.Length > 0 && args[0] == "restore")
         return await InstallCli.AroundRestoreAsync(args, a => RestoreCli.RunAsync(a, bundledSettings, localSettings));
 

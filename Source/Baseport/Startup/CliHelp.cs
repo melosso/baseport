@@ -17,6 +17,7 @@ public static class CliHelp
         "config [--check]              Display each setting and its source",
         "doctor                        Verify the installation and diagnose issues",
         "check                         Run a quick integrity check on the database",
+        "backup                        Save the database, uploads and keys to backups/",
         "restore <archive> [--yes]     Replace the data with a backup, keeping the old files aside",
         "logs [lines]                  Follow log files and show initial login details",
 
