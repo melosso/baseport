@@ -46,7 +46,9 @@ public static class SecurityHeaders
         || path.StartsWith("/api/v1/files/", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsCrossOriginFetchable(string path) =>
-        IsEmbeddable(path) || path.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase);
+        IsEmbeddable(path) || path.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase)
+        // embed.js loads these for forms with line items or linked records.
+        || path is "/js/vendor/preact.min.js" or "/js/vendor/htm.js";
 
     public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
