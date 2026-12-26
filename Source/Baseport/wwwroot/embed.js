@@ -3002,7 +3002,10 @@
         const formId = urlParams.searchParams.get('id');
         const apiBase = urlParams.origin;
         const container = document.createElement('div');
-        script.parentNode.insertBefore(container, script.nextSibling);
+        // Content in the head is never displayed.
+        if (script.closest('head'))
+            document.addEventListener('DOMContentLoaded', () => document.body.append(container));
+        else script.after(container);
         const { app, screen, revision, open, launch, button } = script.dataset;
         mountBaseportForm(
             container,

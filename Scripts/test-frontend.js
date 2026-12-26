@@ -2534,6 +2534,21 @@ test('ConsoleHelpIsShorterThanFifteenWords', () => {
     );
 });
 
+test('EmbedInHeadRendersInBody', () => {
+    const embed = read('embed.js');
+    const from = embed.indexOf("const container = document.createElement('div');\n        // Content in the head");
+    const place = new Function('document', 'script', embed.slice(from, embed.indexOf('const { app, screen', from)));
+    const placed = [];
+    const page = {
+        createElement: () => 'form',
+        addEventListener: (event, run) => run(),
+        body: { append: (el) => placed.push('body ' + el) }
+    };
+    place(page, { closest: () => ({}) });
+    place(page, { closest: () => null, after: (el) => placed.push('script ' + el) });
+    assert.deepStrictEqual(placed, ['body form', 'script form']);
+});
+
 test('EmbedReportsFailedList', () => {
     const embed = read('embed.js');
     const load = embed.slice(

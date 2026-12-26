@@ -27,7 +27,7 @@ public static class AllowedOrigins
     public static string Serialize(IEnumerable<string> origins) => string.Join("\n", origins);
 
     public static bool Allows(IReadOnlyList<string> allowed, string? origin) =>
-        allowed.Count == 0
+        allowed.Count == 0 || allowed.Contains("*")
         || (origin is not null && allowed.Contains(Normalize(origin), StringComparer.OrdinalIgnoreCase));
 
     public static string Normalize(string raw)
