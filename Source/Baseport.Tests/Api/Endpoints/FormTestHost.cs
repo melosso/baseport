@@ -175,6 +175,7 @@ public abstract class FormTestHost : IDisposable
         if (revision != null) request.Headers["X-Form-Revision"] = revision;
         if (review != null) request.Headers["X-Form-Review"] = review;
         if (token != null) request.Headers.Authorization = "Bearer " + token;
+        if (path == HostedRoute) request.Headers.Accept = "text/html";
         if (cookie != null) request.Headers.Cookie = $"{AdminAuth.AuthCookie}={cookie}";
         if (tag != null) request.Headers.IfMatch = tag;
 

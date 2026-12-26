@@ -362,22 +362,9 @@ $$"""
         static async Task<IResult> PageAsync(AppDbContext db, HttpContext ctx, string fpid, string? q, int? page)
         {
             var record = ctx.Request.Query["record"].ToString();
-            if (record.Length > 0 && !FormAccess.IsId(record)) return Results.NotFound();
-            if (await LoadAsync(db, fpid, ctx) is not { } loaded)
-            {
-                // Missing and private forms have the same sign-in page and status.
-                if (!FormAccess.IsId(fpid) || !ctx.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)
-                    || await db.SettingsAsync() is not { PublicAuthEnabled: true }) return Results.NotFound();
-                var href = $"/auth/login?form={fpid}" + (record.Length == 0 ? "" : $"&record={record}");
-                return Results.Content($"""
-                    <!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">
-                    <title>Form unavailable</title><link rel="stylesheet" href="/ui.css">
-                    <main><h1>Form unavailable</h1><a href="{Html.Text(href)}">Sign in to try again</a></main></html>
-                    """, "text/html; charset=utf-8", statusCode: 404);
-            }
-            if (record.Length > 0 && (!loaded.Methods.View ||
+            if (record.Length > 0 && !FormAccess.IsId(record) || await LoadAsync(db, fpid, ctx) is not { } loaded || record.Length > 0 && (!loaded.Methods.View ||
                 !await RecordAccess.AllowsAsync(db, loaded.Table, loaded.Fields, Permission.Read, loaded.Caller, record)))
-                return Results.NotFound();
+                return await UnavailableAsync();
             var (form, table, fields, _) = loaded;
 
             var body = new System.Text.StringBuilder();
@@ -405,6 +392,19 @@ $$"""
 </body>
 </html>
 """, "text/html; charset=utf-8");
+
+            // A missing form, a private form and a refused record have the same page and status.
+            async Task<IResult> UnavailableAsync()
+            {
+                if (!ctx.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase)) return Results.NotFound();
+                var link = FormAccess.IsId(fpid) && await db.SettingsAsync() is { PublicAuthEnabled: true }
+                    ? $"<p><a href=\"/auth/login?form={fpid}{(FormAccess.IsId(record) ? "&amp;record=" + record : "")}\">Sign in to try again</a></p>" : "";
+                return Results.Content($"""
+                    <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>Not available</title></head><body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
+                    <h1>Not available</h1><p>This page does not exist or is not shared with you.</p>{link}</body></html>
+                    """, "text/html; charset=utf-8", statusCode: 404);
+            }
         }
 
         static async Task<string> ListTableAsync(AppDbContext db, PublishedForm loaded, string? q, int? page, CancellationToken ct)
