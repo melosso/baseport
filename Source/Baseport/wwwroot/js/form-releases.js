@@ -259,7 +259,7 @@ async function reviewForm() {
             body.append(
                 ui.button(
                     issue.message,
-                    () => {
+                    async () => {
                         ui.closeSheet();
                         if (
                             issue.path.startsWith('layout.fieldSettings.') &&
@@ -271,6 +271,7 @@ async function reviewForm() {
                         if (block && BLOCKS[block.t] && block.t !== 'group' && session.mode === 'design')
                             return selectDesignBlock(block.id);
                         if (row || issue.path.startsWith('layout')) openStructure(issue.componentId);
+                        else if (target?.closest('.kind-settings') && kindInPanel()) await showDesign();
                         else if (issue.path !== 'title') workspaceMode('settings');
                         if (
                             issue.path.startsWith('layout.fieldSettings.') &&

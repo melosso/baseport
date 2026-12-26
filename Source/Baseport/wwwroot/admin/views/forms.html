@@ -67,7 +67,7 @@
             <div id="formStage"><div id="formCanvas"></div></div>
             <aside id="formPanel" aria-label="Form tools"></aside>
         </div>
-        <div id="formOptions">
+        <div id="formOptions" tabindex="-1">
             <div class="empty-hint muted hidden" id="formNoTables">
                 <p>A form saves its answers in a table. Create a table first.</p>
                 <button class="btn" data-click="newTable">New table</button>
@@ -155,18 +155,14 @@
             <div id="formSettings" class="hidden">
                 <div class="setting-row">
                     <div class="setting-label">
-                        <strong>Access</strong>
+                        <label for="formAudience">Audience</label>
+                        <p class="muted">Who can open this form.</p>
                     </div>
                     <div class="form-shape" id="formAccess"></div>
                 </div>
                 <p class="muted field-hint hidden" id="formProxyNote"></p>
 
-                <!-- SUBMIT: matrix layout designer. Stays visible and saved even with "Create records" off,
-                         since the layout belongs to the form and takes effect the moment that switch is turned on. -->
                 <div id="kindSubmit">
-                    <p class="muted field-hint" id="submitInactiveHint">
-                        Turn on “Create records” or “View own records” to use this layout.
-                    </p>
                     <div class="setting-row">
                         <div class="setting-label"><label for="formSubmitLabel">Button text</label></div>
                         <input type="text" id="formSubmitLabel" class="input" maxlength="40" placeholder="Submit" />
@@ -260,174 +256,69 @@
                     </details>
                 </div>
 
-                <!-- LOOKUP: match on an identifier, show chosen fields. A brand-new, unconfigured lookup
-                         walks through the three settings one at a time (lookupOnboardStep); an already-
-                         configured one shows them flat, as before, editing never re-triggers the wizard. -->
-                <div id="kindLookup" class="hidden">
-                    <div class="lookup-onboard-nav hidden" id="lookupOnboardNav">
-                        <div class="segmented">
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                data-step="0"
-                                data-click="goToLookupStep"
-                                data-args="[0]"
-                            >
-                                1. Match on
-                            </button>
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                data-step="1"
-                                data-click="goToLookupStep"
-                                data-args="[1]"
-                            >
-                                2. Show
-                            </button>
-                            <button
-                                type="button"
-                                class="seg-btn"
-                                data-step="2"
-                                data-click="goToLookupStep"
-                                data-args="[2]"
-                            >
-                                3. Not-found message
-                            </button>
-                        </div>
-                        <div class="row">
-                            <button
-                                type="button"
-                                class="btn btn-outline btn-sm hidden"
-                                id="lookupOnboardBack"
-                                data-click="lookupOnboardBack"
-                            >
-                                Back
-                            </button>
-                            <button
-                                type="button"
-                                class="btn btn-outline btn-sm"
-                                id="lookupOnboardSkip"
-                                data-click="lookupOnboardSkip"
-                            >
-                                Skip setup
-                            </button>
-                            <button
-                                type="button"
-                                class="btn btn-sm"
-                                id="lookupOnboardNext"
-                                data-click="lookupOnboardNext"
-                                disabled
-                            >
-                                Next
-                            </button>
-                        </div>
-                    </div>
-                    <div class="setting-row" id="lookupStepMatch">
-                        <div class="setting-label">
-                            <label>Match on</label>
-                            <p class="muted">Visitors type one of these, such as an order number or email.</p>
-                        </div>
+                <!-- Lookup and list settings are shown beside the preview on wide screens, and here on narrow ones. -->
+                <div id="kindLookup" class="kind-settings hidden">
+                    <section>
+                        <h3>Visitors search by</h3>
                         <div class="check-grid" id="lookupMatchFields"></div>
-                    </div>
-                    <div class="setting-row" id="lookupStepShow">
-                        <div class="setting-label">
-                            <label>Show</label>
-                            <p class="muted">Choose the fields visitors see when a record is found.</p>
-                        </div>
-                        <div class="builder">
-                            <div class="builder-palette">
-                                <h4>Fields</h4>
-                                <ul id="lookupResultPalette" class="palette-list"></ul>
-                            </div>
-                            <div class="builder-main">
-                                <div class="builder-canvas" id="lookupResultCanvas">
-                                    <div class="canvas-empty">Choose fields to show when a record is found.</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="setting-row" id="lookupStepNotFound">
-                        <div class="setting-label">
-                            <label for="lookupNotFound">Not-found message</label>
-                            <p class="muted">Visitors see this when nothing matches.</p>
-                        </div>
+                    </section>
+                    <section>
+                        <h3>Show when found</h3>
+                        <ul id="lookupResults" class="picked"></ul>
+                    </section>
+                    <section>
+                        <h3><label for="lookupNotFound">Message when nothing matches</label></h3>
                         <input
                             type="text"
                             id="lookupNotFound"
                             class="input"
                             placeholder="No matching record was found."
                         />
-                    </div>
+                    </section>
                 </div>
-
-                <!-- LIST: paged overview builder -->
-                <div id="kindList" class="hidden">
-                    <div class="builder">
-                        <div class="builder-palette">
-                            <h4>Fields</h4>
-                            <ul id="listPalette" class="palette-list"></ul>
-                        </div>
-                        <div class="builder-main">
-                            <div class="builder-canvas" id="listCanvas">
-                                <div class="canvas-empty" id="listCanvasEmpty">Choose fields to add columns.</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <label>Searchable</label>
-                            <p class="muted">Leave empty to search every column.</p>
-                        </div>
-                        <div class="check-grid" id="listSearchFields"></div>
-                    </div>
-                    <details class="form-section" id="listMore">
-                        <summary>More options</summary>
-                        <div class="setting-row stack">
-                            <div class="setting-label">
-                                <label>Filters</label>
-                                <p class="muted">Show only records that match.</p>
-                            </div>
-                            <div>
-                                <div id="listFilters"></div>
-                                <button type="button" class="btn btn-outline btn-sm" data-click="addListFilter">
-                                    Add filter
-                                </button>
-                            </div>
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <label for="listSortField">Sort</label>
-                                <p class="muted">Defaults to newest first.</p>
-                            </div>
-                            <div class="input-group">
-                                <select id="listSortField" class="input"></select>
-                                <select id="listSortDir" class="input">
-                                    <option value="desc">Descending</option>
-                                    <option value="asc">Ascending</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <label for="listPageSize">Rows per page</label>
-                                <p class="muted">Choose from 1 to 200.</p>
-                            </div>
-                            <input type="number" id="listPageSize" class="input" min="0" max="200" value="25" />
-                        </div>
+                <div id="kindList" class="kind-settings hidden">
+                    <section>
+                        <h3>Columns</h3>
+                        <ul id="listColumns" class="picked"></ul>
+                    </section>
+                    <details class="form-section" id="listButtons">
+                        <summary>Row buttons</summary>
+                        <p class="muted">Each row gets these buttons, such as View.</p>
+                        <div id="listActions"></div>
+                        <button type="button" class="btn btn-outline btn-sm" data-click="addListAction">
+                            Add button
+                        </button>
                     </details>
-                    <details class="form-section" id="listAdvanced">
-                        <summary>Advanced</summary>
-                        <div class="setting-row stack">
-                            <div class="setting-label">
-                                <label>Row actions</label>
-                                <p class="muted">Add a link to every row, such as View.</p>
-                            </div>
-                            <div>
-                                <div id="listActions"></div>
-                                <button type="button" class="btn btn-outline btn-sm" data-click="addListAction">
-                                    Add action
-                                </button>
-                            </div>
+                    <details class="form-section" id="listFilterSection">
+                        <summary>Filters</summary>
+                        <p class="muted">Show only records that match.</p>
+                        <div id="listFilters"></div>
+                        <button type="button" class="btn btn-outline btn-sm" data-click="addListFilter">
+                            Add filter
+                        </button>
+                    </details>
+                    <details class="form-section" id="listMore">
+                        <summary>Search and order</summary>
+                        <div class="field">
+                            <span class="field-label" id="listSearchLabel">Visitors can search</span>
+                            <div
+                                class="check-grid"
+                                id="listSearchFields"
+                                role="group"
+                                aria-labelledby="listSearchLabel"
+                            ></div>
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="listSortField">Order by</label>
+                            <select id="listSortField" class="input"></select>
+                            <select id="listSortDir" class="input" aria-label="Direction">
+                                <option value="desc">Highest or newest first</option>
+                                <option value="asc">Lowest or oldest first</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label class="field-label" for="listPageSize">Rows per page</label>
+                            <input type="number" id="listPageSize" class="input" min="1" max="200" value="25" />
                         </div>
                     </details>
                 </div>

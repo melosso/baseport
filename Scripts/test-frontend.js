@@ -118,31 +118,22 @@ function loadFormsModule() {
         'listPageSize',
         'lookupNotFound',
         'listFilters',
-        'listPalette',
-        'listCanvas',
+        'listColumns',
         'formTable',
         'formLayout',
         'layoutCanvas',
         'paletteFields',
-        'submitInactiveHint',
         'lookupMatchFields',
         'listSearchFields',
-        'lookupResultPalette',
-        'lookupResultCanvas',
-        'lookupOnboardNav',
-        'lookupOnboardBack',
-        'lookupOnboardNext',
-        'lookupOnboardSkip',
-        'lookupStepMatch',
-        'lookupStepShow',
-        'lookupStepNotFound',
+        'lookupResults',
         'formSuccessRedirect',
         'formSubmitLabel',
         'formHourlyLimit',
         'formLimits',
         'formPricingSection',
         'listMore',
-        'listAdvanced',
+        'listButtons',
+        'listFilterSection',
         'formSuccessMessage',
         'formNoTables',
         'formSetup'
@@ -217,14 +208,9 @@ module.applyKindConfig = applyKindConfig;
 module.filterRow = filterRow;
 module.collectListFilters = collectListFilters;
 module.setTableFields = (f) => { formTableFields = f; };
-module.lookupOnboardNext = lookupOnboardNext;
-module.lookupOnboardBack = lookupOnboardBack;
-module.lookupOnboardSkip = lookupOnboardSkip;
 module.insertLookupResultField = insertLookupResultField;
 module.getLookupResultOrder = () => lookupResultOrder;
-module.getLookupOnboardStep = () => lookupOnboardStep;
 module.checkedValues = checkedValues;
-module.goToLookupStep = goToLookupStep;
 module.insertColumn = insertColumn;
 module.getListColumns = () => listColumns;
 module.undoLayout = undoLayout;
@@ -519,24 +505,12 @@ test('ConditionPickerRoundTripsQuotedTextAndPreservesAdvancedExpressions', () =>
     assert.equal(module.simpleCondition('data.Number >= 10'), null);
 });
 
-test('LookupOnlyFormDisplaysInactiveBuilder', () => {
+test('LookupOnlyFormHidesFieldLayout', () => {
     const { dom, module } = loadFormsModule();
     module.applyFormShape('form', ['lookup']);
     assert.ok(dom.byId.kindLookup.classList.contains('hidden') === false, 'lookup panel hidden');
-    assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'), 'submit builder hidden for a lookup-only form');
-    assert.ok(
-        !dom.byId.submitInactiveHint.classList.contains('hidden'),
-        'no hint that the layout is currently inactive'
-    );
+    assert.ok(dom.byId.kindSubmit.classList.contains('hidden'), 'a lookup shows settings it does not use');
     assert.ok(dom.byId.kindList.classList.contains('hidden'), 'list panel shown');
-});
-
-test('SubmitOnlyFormHasNoInactiveHint', () => {
-    const { dom, module } = loadFormsModule();
-    module.applyFormShape('form', ['submit']);
-    assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'));
-    assert.ok(dom.byId.kindLookup.classList.contains('hidden'));
-    assert.ok(dom.byId.submitInactiveHint.classList.contains('hidden'), 'the inactive hint shows while submit is on');
 });
 
 test('EnumFilterReadsSelectValue', () => {
@@ -595,6 +569,27 @@ test('BothActionsDisplayBothPanels', () => {
     module.applyFormShape('form', ['submit', 'lookup']);
     assert.ok(!dom.byId.kindSubmit.classList.contains('hidden'), 'submit panel hidden');
     assert.ok(!dom.byId.kindLookup.classList.contains('hidden'), 'lookup panel hidden');
+});
+
+test('ChosenFieldsHaveOneLineAndAnAddMenu', () => {
+    const { dom, module } = loadFormsModule();
+    module.setTableFields([
+        { name: 'Sku', label: 'Code', dataType: 'text' },
+        { name: 'Name', dataType: 'text' }
+    ]);
+    module.applyFormShape('list');
+    module.applyKindConfig({ columns: ['Sku'] });
+    const rows = dom.byId.listColumns.children;
+    assert.equal(rows.length, 2, 'expected one column and the add menu');
+    const menu = rows[1].children[0];
+    assert.equal(menu.children.length, 2, 'the menu offers a field that is already chosen');
+    menu.value = 'Name';
+    dom.byId.listColumns.querySelector = () => ({ focus() {} });
+    menu.onchange();
+    assert.deepEqual(
+        module.getListColumns().map((c) => c.name),
+        ['Sku', 'Name']
+    );
 });
 
 test('ListDisplaysOnlyListPanel', () => {
@@ -2772,77 +2767,6 @@ test('SaveKeepsLayout', async () => {
     }
 });
 
-test('NewLookupStartsWizard', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-
-    module.applyKindConfig({});
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'a fresh lookup should start onboarding at step 0');
-    assert.ok(!dom.byId.lookupOnboardNav.classList.contains('hidden'), 'onboarding nav should show for a fresh lookup');
-    assert.ok(!dom.byId.lookupStepMatch.classList.contains('hidden'), 'step 0 should show Match on');
-    assert.ok(dom.byId.lookupStepShow.classList.contains('hidden'), 'step 0 should hide Show');
-    assert.ok(dom.byId.lookupStepNotFound.classList.contains('hidden'), 'step 0 should hide Not-found');
-
-    module.applyKindConfig({
-        matchFields: ['Sku'],
-        resultFields: ['Name']
-    });
-    assert.strictEqual(module.getLookupOnboardStep(), -1, 'an already-configured lookup should skip onboarding');
-    assert.ok(
-        dom.byId.lookupOnboardNav.classList.contains('hidden'),
-        'onboarding nav should hide once already configured'
-    );
-    assert.ok(!dom.byId.lookupStepMatch.classList.contains('hidden'), 'the flat panel should show Match on');
-    assert.ok(!dom.byId.lookupStepShow.classList.contains('hidden'), 'the flat panel should show Show');
-    assert.ok(!dom.byId.lookupStepNotFound.classList.contains('hidden'), 'the flat panel should show Not-found');
-});
-
-test('WizardNextRequiresCompleteStep', () => {
-    const { dom, module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        },
-        {
-            name: 'Name',
-            dataType: 'text'
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-    module.applyKindConfig({});
-
-    module.lookupOnboardNext();
-    assert.strictEqual(module.getLookupOnboardStep(), 1, 'Next did not advance from Match on to Show');
-    assert.strictEqual(dom.byId.lookupOnboardNext.disabled, true, 'Next is enabled with nothing chosen to show yet');
-
-    module.insertLookupResultField('Name');
-    assert.strictEqual(
-        dom.byId.lookupOnboardNext.disabled,
-        false,
-        'Next stays disabled once a field is chosen to show'
-    );
-
-    module.lookupOnboardBack();
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'Back did not return to the previous step');
-
-    module.lookupOnboardSkip();
-    assert.strictEqual(module.getLookupOnboardStep(), -1, 'Skip did not drop straight to the flat panel');
-    assert.ok(dom.byId.lookupOnboardNav.classList.contains('hidden'), 'the wizard nav is still showing after Skip');
-});
-
 test('ShowFieldOrderRoundTrips', () => {
     const { module } = loadFormsModule();
     module.setTableFields([
@@ -2959,59 +2883,6 @@ test('RunButtonDisplaysToast', () => {
         !/row\.action === 'run'\)[\s\S]{0,350}window\.location\.href/.test(embed),
         'the run action forces navigation like a link, defeating the point of a blank button'
     );
-});
-
-test('CanvasFieldLabelsHaveOwnStyle', () => {
-    const forms = read('forms.js');
-    assert.ok(
-        !forms.includes("label.className = 'brow-type';"),
-        'a field-name label still borrows the block-type eyebrow style'
-    );
-    const matches = forms.match(/label\.className = 'brow-field-name';/g) || [];
-    assert.strictEqual(
-        matches.length,
-        2,
-        'expected exactly the list-column and lookup-result canvases to use brow-field-name'
-    );
-    const appCss = read('app.css');
-    assert.ok(
-        /\.brow-field-name\s*\{[^}]*text-transform/.test(appCss) === false,
-        'brow-field-name still forces a text-transform like the eyebrow tag it replaced'
-    );
-});
-
-test('StepIndicatorIsClickable', () => {
-    const html = read('admin/views/forms.html');
-    assert.ok(
-        /data-step='0' data-click='goToLookupStep' data-args='\[0\]'/.test(html),
-        'step 0 indicator has no click handler'
-    );
-    assert.ok(
-        /data-step='1' data-click='goToLookupStep' data-args='\[1\]'/.test(html),
-        'step 1 indicator has no click handler'
-    );
-    assert.ok(
-        /data-step='2' data-click='goToLookupStep' data-args='\[2\]'/.test(html),
-        'step 2 indicator has no click handler'
-    );
-
-    const { module } = loadFormsModule();
-    module.setTableFields([
-        {
-            name: 'Sku',
-            dataType: 'text',
-            isIdentifier: true
-        }
-    ]);
-    module.applyFormShape('form', ['lookup']);
-    module.applyKindConfig({});
-    assert.strictEqual(module.getLookupOnboardStep(), 0);
-
-    module.goToLookupStep(2);
-    assert.strictEqual(module.getLookupOnboardStep(), 2, 'clicking the step indicator does not jump to that step');
-
-    module.goToLookupStep(0);
-    assert.strictEqual(module.getLookupOnboardStep(), 0, 'the step indicator cannot jump backward either');
 });
 
 for (const kind of ['list', 'lookup']) {
@@ -3603,7 +3474,7 @@ test('FormSectionsOpenForStoredValues', () => {
     module.applyKindConfig({ hourlyLimit: 5, sortDir: 'asc' });
     assert.equal(dom.byId.formLimits.open, true);
     assert.equal(dom.byId.listMore.open, true);
-    assert.ok(!dom.byId.formStructure.open && !dom.byId.listAdvanced.open, 'an unused section opened');
+    assert.ok(!dom.byId.formStructure.open && !dom.byId.listButtons.open, 'an unused section opened');
 });
 
 test('ValidationRuleAcceptsItsOwnField', () => {

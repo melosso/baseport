@@ -150,6 +150,10 @@ A form has one of two kinds, fixed at creation:
 - **form** supports `submit`, `lookup`, `view` and `update`. Enable each action explicitly.
 - **list**: a paged, searchable table over the configured columns.
 
+The editor shows list and lookup settings beside the preview. On a phone, the same settings are under **Settings**.
+
+List columns and lookup results show the label of a referenced record if the visitor may read that record. Otherwise they show its ID. A form published by an older version shows IDs until you publish it again.
+
 **Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
 
 ## Who can use a form
