@@ -3614,7 +3614,7 @@ test('EveryIconIsInTheStylesheet', () => {
         ...[...source.matchAll(/\bph-([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]),
         ...[...source.matchAll(/\bicon\('([a-z-]+)'\)/g)].map((m) => m[1]),
         ...[...server.matchAll(/IconButton\("([a-z-]+)"/g)].map((m) => m[1]),
-        ...[...server.matchAll(/Html\.Object\("([a-z-]+)"/g)].map((m) => `${m[1]}-fill`)
+        ...[...server.matchAll(/Html\.Object\("([a-z-]+)"/g)].map((m) => m[1])
     ];
     assert.deepStrictEqual(
         [...new Set(used)].filter((n) => !css.includes(`.ph-${n} {`)),
