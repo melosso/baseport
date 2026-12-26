@@ -1657,6 +1657,10 @@ textarea.input {
     text-align: right;
 }
 
+.table td a {
+    color: inherit;
+}
+
 .table .actions {
     width: 1px;
     padding: 0 0.375rem;

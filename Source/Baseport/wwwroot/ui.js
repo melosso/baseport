@@ -40,7 +40,7 @@ const ui = (() => {
         const actions = document.createElement('div');
         actions.className = 'toast-actions';
         actions.append(
-            toastButton('Copy', ICONS.copy, () => copy(el, text)),
+            toastButton('Copy message', ICONS.copy, () => copy(el, text)),
             toastButton('Dismiss', ICONS.dismiss, () => dismiss(el))
         );
         el.appendChild(actions);
@@ -553,6 +553,7 @@ const ui = (() => {
                 })
             );
         wrap.ctrl = hidden;
+        hidden.show = showChip;
 
         let controller = null;
         let debounceTimer = null;

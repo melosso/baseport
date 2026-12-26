@@ -49,7 +49,7 @@ Every field has `Label`, `HelpText`, `DefaultValue`, `Min`, `Max` and `Pattern`,
 - **Required**: rejects a write that leaves the field empty.
 - **Unique**: rejects a write that repeats a stored value.
 - **Identifier**: the field a lookup form matches on. Implies **Required**.
-- **Hidden**: excluded from forms.
+- **Hidden**: excluded from forms. Admins see and edit it in **Records**.
 - **Read only**: displayed in a form, not editable.
 
 Forms, the REST API and the console share one validation path.

@@ -62,7 +62,7 @@ public static class FragmentEndpoints
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == tableId);
             if (table == null) return Results.NotFound();
 
-            var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).Where(f => !f.IsHidden).ToList();
+            var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
 
             var identifier = fields.FirstOrDefault(f => f.IsIdentifier);
             var sortField = fields.FirstOrDefault(f => f.Name == sort);
@@ -74,16 +74,21 @@ public static class FragmentEndpoints
 
             var zone = await ZoneAsync(db);
             var choices = fields.ToDictionary(f => f.Name, f => FieldValidation.ParseOptions(f.OptionsJson));
+            var records = result.Records.Select(r => r.Id).ToArray();
+            var files = fields.Any(f => f.DataType == "file")
+                ? await db.FormAttachments.Where(a => records.Contains(a.RecordId)).ToDictionaryAsync(a => a.Id, a => a.Name, ctx.RequestAborted)
+                : [];
             var html = new StringBuilder();
             foreach (var record in result.Records)
             {
                 var data = JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject ?? new JsonObject();
                 html.Append("<tr>");
                 foreach (var f in fields)
-                    html.Append(ValueCell(f, data[f.Name], choices));
+                    html.Append(f.DataType == "file" ? FileCell(data[f.Name], files) : ValueCell(f, data[f.Name], choices));
                 html.Append(Html.Cell(Html.When(record.CreatedAt, zone), "muted"))
                     .Append(Html.Cell(Html.When(record.UpdatedAt, zone), "muted"))
-                    .Append(Html.RawCell(Html.IconButton("trash", "Delete record", "deleteRecord", record.Id, Html.Shorten(identifier is null ? "" : Html.DisplayValue(data[identifier.Name]))), "actions"))
+                    .Append(Html.RawCell("<div class=\"field-row-actions\">" + Html.IconButton("pencil-simple", "Edit record", "openRecord", record.Id) +
+                        Html.IconButton("trash", "Delete record", "deleteRecord", record.Id, Html.Shorten(identifier is null ? "" : Html.DisplayValue(data[identifier.Name]))) + "</div>", "actions"))
                     .Append("</tr>");
             }
 
@@ -450,6 +455,18 @@ public static class FragmentEndpoints
         html.Length > 80 ? $"<td class=\"{className} long\" title=\"{html}\">{html}</td>" : Html.RawCell(html, className);
 
     private static readonly string[] ChoiceColors = ["badge-blue", "badge-orange", "badge-green", "", "badge-red", "badge-purple"];
+
+    private static string FileCell(JsonNode? value, IReadOnlyDictionary<string, string> attachments)
+    {
+        var text = Html.DisplayValue(value);
+        if (ReviewEndpoints.AttachmentId(value) is { } id && attachments.TryGetValue(id, out var name))
+            return Html.RawCell($"<a href=\"/api/_admin/attachments/{Html.Text(id)}\" download>{Html.Text(name)}</a>");
+        const string uploads = "/uploads/";
+        var at = text.IndexOf(uploads, StringComparison.Ordinal);
+        // Link to this origin only. The stored value can name any host.
+        return at < 0 ? TextCell(Html.Text(text))
+            : Html.RawCell($"<a href=\"{Html.Text(text[at..])}\" target=\"_blank\" rel=\"noopener\">Open file</a>");
+    }
 
     private static string ValueCell(FieldDefinition field, JsonNode? value, IReadOnlyDictionary<string, IReadOnlyList<string>> choices)
     {

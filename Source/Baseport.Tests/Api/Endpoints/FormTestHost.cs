@@ -253,7 +253,7 @@ public abstract class FormTestHost : IDisposable
         OptionsJson = $$"""{"tableId":"{{targetId}}"}"""
     };
 
-    protected async Task<string> CreatePublishedFormAsync(string kind = "form", string audience = "authenticated")
+    protected async Task<string> CreatePublishedFormAsync(string kind = "form", string audience = "authenticated", params string[] columns)
     {
         var created = await SendAsync("POST", DraftsRoute, body: new JsonObject { ["tableId"] = ContactsId, ["kind"] = kind });
         var document = created.Document;
@@ -262,6 +262,7 @@ public abstract class FormTestHost : IDisposable
             document["actions"] = new JsonArray("submit", "lookup");
             document["config"] = LookupConfig();
         }
+        if (columns.Length > 0) document["config"]!["columns"] = new JsonArray([.. columns]);
         document["config"]!["audience"] = audience;
         var saved = await SaveDraftAsync(created.Id, document, created.Tag);
         AssertStatus(200, await PublishAsync(created.Id, saved.Tag));

@@ -317,8 +317,7 @@ function setTypeComboboxValue(id, value) {
     const hidden = document.getElementById(id);
     if (!hidden) return;
     hidden.value = value;
-    const search = hidden.closest('.combobox-box')?.querySelector('input[type="text"]');
-    if (search) search.value = TYPE_LABELS.get(value) || value;
+    hidden.show?.(TYPE_LABELS.get(value) || value);
 }
 
 function initFieldTypeCombobox() {
@@ -490,18 +489,33 @@ async function moveFieldTo(from, to) {
     });
 }
 
+function fieldNameFrom(label) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(label)) return label;
+    const name = label
+        .normalize('NFKD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^A-Za-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    return /^\d/.test(name) ? '_' + name : name;
+}
+
 async function addField() {
     const typeEl = document.getElementById('fieldType');
     if (!typeEl) {
         ui.toast('The page is out of date. Reload and try again.', 'error');
         return;
     }
-    const name = document.getElementById('fieldName').value.trim();
+    const label = document.getElementById('fieldName').value.trim();
+    const name = fieldNameFrom(label);
     const dataType = typeEl.value;
     if (!currentTablePublicId) return;
     if (!name) {
-        ui.toast('Enter a field name first.', 'error');
+        ui.toast(label ? 'Use at least one letter or number.' : 'Enter a field name first.', 'error');
         document.getElementById('fieldName').focus();
+        return;
+    }
+    if (!dataType) {
+        ui.toast('Choose a data type from the list.', 'error');
         return;
     }
     if (fieldDraft.some((x) => x.name === name)) {
@@ -516,6 +530,7 @@ async function addField() {
             id: null,
             key: 'tmp-' + ++fieldSeq,
             name,
+            label: label === name ? '' : label,
             dataType,
             expression: '',
             optionsJson: '[]',
@@ -527,6 +542,7 @@ async function addField() {
     document.getElementById('fieldName').value = '';
     renderFields(fieldDraft);
     markFieldsDirty();
+    if (dataType === 'select' || dataType === 'multiselect') openFieldEditor('tmp-' + fieldSeq);
 }
 
 /* reusable side sheet */
@@ -832,7 +848,7 @@ function openFieldEditor(fieldId) {
     });
     wrap.appendChild(identifierRow);
     wrap.appendChild(
-        settingSwitch('feHidden', f.isHidden, 'Hidden', 'Not rendered in forms; value set via API or server only.')
+        settingSwitch('feHidden', f.isHidden, 'Hidden', 'Never shown on forms. You still see it in Records.')
     );
     wrap.appendChild(fieldInputRow('Read rule', 'feReadRule', f.readRule, "_USER_.role = 'consumer'", true));
     wrap.appendChild(fieldInputRow('Write rule', 'feWriteRule', f.writeRule, '_ROW_.owner = _USER_.id', true));
@@ -1512,7 +1528,9 @@ function deleteField(fieldId) {
     if (!f) return;
     openModal({
         title: 'Delete field',
-        message: `Are you sure you want to delete the field "${f.name}"? This will irreversibly delete all the data contained in this field. There is no way back.`,
+        message: f.id
+            ? `Are you sure you want to delete the field "${f.name}"? This will irreversibly delete all the data contained in this field. There is no way back.`
+            : `Remove "${f.name}"? You have not saved it yet.`,
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: () => {

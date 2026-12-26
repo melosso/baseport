@@ -608,6 +608,13 @@ public static class TableEndpoints
             return Results.Created($"/api/_admin/tables/{publicId}/records/{record.Id}", ApiDtos.RecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
+        app.MapGet("/api/_admin/tables/{publicId}/records/{rid}", async (AppDbContext db, string publicId, string rid, CancellationToken ct) =>
+        {
+            var record = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.TableId == publicId, ct);
+            if (record == null) return Results.NotFound();
+            return Results.Ok(ApiDtos.RecordDto(record, await db.Fields.AsNoTracking().Where(f => f.TableId == publicId).ToListAsync(ct)));
+        });
+
         app.MapPatch("/api/_admin/tables/{publicId}/records/{rid}", async (AppDbContext db, HttpContext ctx, string publicId, string rid) =>
         {
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);

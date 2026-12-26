@@ -22,7 +22,7 @@ internal sealed record FormDocument(
             .OrderBy(f => f.Position).ThenBy(f => f.Id);
         if (kind == FormKinds.List)
             return new(1, title, "", [], true, JsonSerializer.SerializeToElement(new { rows = Array.Empty<object>() }),
-                JsonSerializer.SerializeToElement(new { columns = fields.Take(6).Select(f => f.Name) }));
+                JsonSerializer.SerializeToElement(new { columns = fields.Take(1).Select(f => f.Name) }));
 
         var rows = fields.Where(f => FormPlan.Editable(f) && (!FreeForm(f) || FormContract.NeedsInput(f))).Select(f => new
         {

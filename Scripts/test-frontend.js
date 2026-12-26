@@ -1332,7 +1332,7 @@ test('ToastIsCopyable', () => {
     const css = read('ui.css');
     assert.ok(js.includes('navigator.clipboard.writeText'), 'a toast cannot be copied');
     assert.ok(/el\.onclick = \(\) => copy\(el, text\)/.test(js), 'clicking a toast no longer copies it');
-    assert.ok(/toastButton\('Copy'/.test(js), 'copying is mouse-only again');
+    assert.ok(/toastButton\('Copy message'/.test(js), 'copying is mouse-only again');
     assert.ok(/ev\.stopPropagation\(\)/.test(js), 'dismissing a toast also copies it');
     assert.ok(
         /\.toast-text\s*{[^}]*user-select:\s*text/.test(css),
@@ -2531,6 +2531,33 @@ test('ConsoleHelpIsShorterThanFifteenWords', () => {
     assert.deepStrictEqual(
         texts.filter((text) => text.split(/\s+/).length >= 15),
         []
+    );
+});
+
+test('ReconnectKeepsUnsavedEdits', () => {
+    const js = read('js/connection.js');
+    const start = js.indexOf('function resumeAfterConnection');
+    const source = js.slice(start, js.indexOf('window.addEventListener', start));
+    const renders = (unsaved) => {
+        let count = 0;
+        new Function('document', 'render', 'hasUnsavedChanges', source + 'resumeAfterConnection();')(
+            { getElementById: () => ({ hidden: false }) },
+            () => count++,
+            () => unsaved
+        );
+        return count;
+    };
+    assert.equal(renders(true), 0);
+    assert.equal(renders(false), 1);
+});
+
+test('FieldNameIsMadeFromItsLabel', () => {
+    const js = read('js/tables.js');
+    const start = js.indexOf('function fieldNameFrom');
+    const name = new Function(js.slice(start, js.indexOf('async function addField')) + 'return fieldNameFrom;')();
+    assert.deepStrictEqual(
+        ['E-mail', 'Internal status', 'Café', '2nd line', '_ok', '!?'].map(name),
+        ['E_mail', 'Internal_status', 'Cafe', '_2nd_line', '_ok', '']
     );
 });
 

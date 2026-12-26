@@ -143,6 +143,13 @@ function contractDetails(body, contract, doc) {
         (tableId === formSession.editor.tableId && doc.layout.fieldSettings?.[name]?.label) ||
         currentTables.find((t) => t.id === tableId)?.fields?.find((f) => f.name === name)?.label ||
         name;
+    if (doc.config.columns) {
+        const { columns, searchFields } = doc.config;
+        const shown = (names) => names.map((name) => labelOf(formSession.editor.tableId, name)).join(', ');
+        const extra = (searchFields || []).filter((name) => !columns.includes(name));
+        formProperty(body, 'Visitors see', shown(columns));
+        if (extra.length) formProperty(body, 'Not shown, but visitors can search it', shown(extra));
+    }
     for (const destination of contract.destinations) {
         const fields = contract.bindings
             .filter((b) => b.tableId === destination.tableId)
@@ -197,13 +204,19 @@ async function releaseChange(session, path, success, method = 'POST', body, head
             ui.toast('The draft changed. Review it again before publishing.', 'error');
             return;
         }
-        const result = await changeForm(path, success, method, body, headers);
+        const live = path === '/publish' && formDistribution() !== 'apps';
+        const result = await changeForm(path, live ? '' : success, method, body, headers);
         if (session !== formSession) return;
         if (!result) {
             if (session.conflict) ui.closeSheet();
             return;
         }
         ui.closeSheet();
+        if (live) {
+            const copy = ui.button('Copy link', copyLiveForm, { variant: 'btn-outline btn-sm' });
+            copy.addEventListener('click', (event) => event.stopPropagation());
+            ui.toast(success, 'success', 0).querySelector('.toast-actions').prepend(copy);
+        }
         if (result.document) showDraft(result, session.tag);
         else {
             session.editor.isPublished = false;
@@ -327,7 +340,10 @@ async function reviewForm() {
             ['permissions', 'availability', 'actions', 'fields', 'related forms', 'file storage'].includes(c)
         )
     ) {
-        const consent = ui.field('Let these visitors use the fields and actions above', { type: 'checkbox' });
+        const consent = ui.field('Let these visitors use the fields and actions above', {
+            type: 'checkbox',
+            help: 'Turn this on to publish.'
+        });
         confirm.disabled = true;
         consent.addEventListener('change', (e) => {
             confirm.disabled = !e.target.checked;

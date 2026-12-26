@@ -133,7 +133,7 @@ public static class ReviewEndpoints
         !await db.Reviews.AnyAsync(r => r.AssigneeId == user || r.RequesterId == user, ct) ? null
             : await db.Reviews.CountAsync(r => r.AssigneeId == user && r.Status == ReviewStatus.Pending || r.RequesterId == user && r.Status == ReviewStatus.Returned, ct);
 
-    private static string? AttachmentId(JsonNode? value) =>
+    internal static string? AttachmentId(JsonNode? value) =>
         value is JsonValue v && v.TryGetValue<string>(out var path) && path.StartsWith("/api/forms/", StringComparison.Ordinal) && path.Split('/') is [.., "attachments", var id] ? id : null;
 
     private static async Task<View?> ViewAsync(AppDbContext db, string id, AccessCaller caller, CancellationToken ct)

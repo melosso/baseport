@@ -321,7 +321,12 @@ function renderKindFieldPickers(config) {
     document.getElementById('lookupMatchFields').onchange = () => syncLookupOnboardNav();
     lookupResultOrder = (cfg.resultFields || []).filter((n) => selectableFields().some((f) => f.name === n));
     renderLookupResultBuilder();
-    checkGrid('listSearchFields', selectableFields(), cfg.searchFields || [], 'This table has no visible fields yet.');
+    checkGrid(
+        'listSearchFields',
+        selectableFields(),
+        cfg.searchFields?.length ? cfg.searchFields : cfg.columns || [],
+        'This table has no visible fields yet.'
+    );
 
     const sort = document.getElementById('listSortField');
     sort.innerHTML =
@@ -707,6 +712,7 @@ function renderListCanvas() {
         remove.setAttribute('aria-label', 'Remove ' + col.name);
         remove.onclick = () => {
             listColumns.splice(index, 1);
+            setColumnSearch(col.name, false);
             renderListBuilder();
             document.querySelector('#listPalette li[role=button]')?.focus();
         };
@@ -807,12 +813,19 @@ function wireColumnDrag(row) {
     });
 }
 
+// Search follows the columns, so removing a column also stops visitors from searching it.
+function setColumnSearch(name, on) {
+    const box = [...document.querySelectorAll('#listSearchFields input')].find((input) => input.value === name);
+    if (box) box.checked = on;
+}
+
 function insertColumn(name, at) {
     if (listColumns.some((c) => c.name === name)) return;
     listColumns.splice(at === undefined ? listColumns.length : at, 0, {
         name,
         render: ''
     });
+    setColumnSearch(name, true);
     renderListBuilder();
     rememberFormEdit();
 }
@@ -1638,9 +1651,16 @@ function showFormAdd(open = true) {
             session.selection = type === 'group' ? { slot: { rowId: row.id, index: 0 } } : { blockId: row.id };
             commitDesign(true);
         });
+    const none = ui.el('div', '', { hidden: true });
+    const tableId = document.getElementById('formTable').value;
+    none.append(
+        ui.el('p', 'muted', { textContent: 'No match. Add new fields to the table first.' }),
+        ui.button('Open table', () => navigate(`/tables/${tableId}`), { variant: 'btn-outline' })
+    );
     search.ctrl.oninput = () => {
-        for (const item of [...items.children, ...components.children])
-            item.hidden = !item.textContent.toLowerCase().includes(search.ctrl.value.toLowerCase());
+        const all = [...items.children, ...components.children];
+        for (const item of all) item.hidden = !item.textContent.toLowerCase().includes(search.ctrl.value.toLowerCase());
+        none.hidden = all.some((item) => !item.hidden);
     };
     body.append(search);
     if (current)
@@ -1651,7 +1671,7 @@ function showFormAdd(open = true) {
                     (layout.fieldSettings?.[current.name]?.label || current.field?.label || current.name)
             })
         );
-    body.append(items, ui.el('h3', '', { textContent: 'Components' }), components);
+    body.append(none, items, ui.el('h3', '', { textContent: 'Components' }), components);
     formToolPanel('Fields', body, open);
     if (open) search.ctrl.focus();
 }

@@ -30,7 +30,7 @@ async function loadRecords(page) {
     const q = (document.getElementById('recordSearch').value || '').trim();
 
     const table = currentTables.find((t) => t.id === currentTablePublicId);
-    const columns = (table ? table.fields : []).filter((f) => !f.isHidden);
+    const columns = table ? table.fields : [];
     document.getElementById('recordsHead').innerHTML =
         columns
             .map(
@@ -155,10 +155,28 @@ function recordLabel(rec) {
 const IDENTIFIER_ICON = '<i class="ph ph-key field-id-icon" title="Identifier field"></i>';
 
 function openNewRecordModal() {
+    recordSheet();
+}
+
+async function openRecord(id) {
+    const record = await ui.send(`/api/_admin/tables/${currentTablePublicId}/records/${id}`, {
+        failure: 'Could not open the record.'
+    });
+    if (record) recordSheet(record);
+}
+
+function recordInputText(type, value) {
+    if (value === null || value === undefined) return '';
+    if (type === 'multiselect') return joinOptions([].concat(value));
+    if (type === 'datetime') return String(value).slice(0, 16);
+    return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
+}
+
+function recordSheet(record) {
     const table = currentTables.find((t) => t.id === currentTablePublicId);
     if (!table) return;
     const fields = (table.fields || [])
-        .filter((f) => !f.isHidden && !NON_WRITABLE_TYPES.has(f.dataType))
+        .filter((f) => !NON_WRITABLE_TYPES.has(f.dataType))
         .sort((a, b) => a.position - b.position);
 
     const body = document.createElement('div');
@@ -168,6 +186,7 @@ function openNewRecordModal() {
         const type = normalizeFieldType(f.dataType);
         const label = (f.label || f.name) + (f.isRequired ? ' *' : '');
         const id = 'rf_' + f.name;
+        const stored = recordInputText(type, record?.data[f.name]);
         let row;
         if (type === 'longtext')
             row = ui.field(label, {
@@ -208,6 +227,7 @@ function openNewRecordModal() {
             });
         else if (type === 'select') {
             const opts = parseFieldOptions(f.optionsJson);
+            if (stored && !opts.includes(stored)) opts.push(stored);
             row = ui.field(label, {
                 id,
                 type: 'select',
@@ -226,12 +246,18 @@ function openNewRecordModal() {
             row = ui.field(label, {
                 id,
                 type: 'file',
-                help: f.helpText
+                help: stored ? 'Choose a file to replace the current one.' : f.helpText
             });
+            // An upload here is stored publicly, so it cannot replace a private attachment.
+            if (stored.startsWith('/api/forms/')) {
+                row.ctrl.disabled = true;
+                row.querySelector('.field-help').textContent = 'A visitor sent this file. You cannot replace it here.';
+            }
         } else if (type === 'reference') {
             const targetId = refTableId(f.optionsJson);
             row = ui.combobox(label, {
                 id,
+                value: stored,
                 placeholder: 'Search…',
                 help: f.helpText,
                 fetchOptions: (query, signal) => fetchReferenceOptions(targetId, query, signal)
@@ -258,7 +284,7 @@ function openNewRecordModal() {
             row = ui.field(label, {
                 id,
                 type: 'password',
-                help: f.helpText
+                help: record ? 'Leave empty to keep the current password.' : f.helpText
             });
         else if (type === 'slug') {
             row = ui.field(label, {
@@ -307,9 +333,13 @@ function openNewRecordModal() {
             const labelText = row.querySelector('.field-label-text');
             if (labelText) labelText.insertAdjacentHTML('beforeend', ' ' + IDENTIFIER_ICON);
         }
+        if (type === 'boolean') row.ctrl.checked = record?.data[f.name] === true;
+        else if (type !== 'file') row.ctrl.value = stored;
         inputs[f.name] = {
             type,
-            ctrl: row.ctrl
+            ctrl: row.ctrl,
+            // The browser can normalize a value, so compare with what the control shows.
+            before: type === 'boolean' ? row.ctrl.checked : row.ctrl.value
         };
         body.appendChild(row);
     });
@@ -324,7 +354,9 @@ function openNewRecordModal() {
 
     const actions = document.createElement('div');
     actions.className = 'form-actions';
-    const createBtn = ui.button('Create', () => ui.busy(createBtn, () => submitNewRecord(inputs)));
+    const createBtn = ui.button(record ? 'Save' : 'Create', () =>
+        ui.busy(createBtn, () => submitRecord(inputs, record))
+    );
     actions.appendChild(
         ui.button('Cancel', closeSheet, {
             variant: 'btn-outline'
@@ -332,12 +364,19 @@ function openNewRecordModal() {
     );
     actions.appendChild(createBtn);
 
-    openSheet('New record', body, actions);
+    openSheet(record ? 'Edit record' : 'New record', body, actions);
 }
 
-async function submitNewRecord(inputs) {
+async function submitRecord(all, record) {
+    const inputs = Object.fromEntries(
+        Object.entries(all).filter(
+            ([, { type, ctrl, before }]) => !record || (type === 'boolean' ? ctrl.checked : ctrl.value) !== before
+        )
+    );
+    if (record && !Object.keys(inputs).length) return closeSheet();
     const hasFile = Object.values(inputs).some((i) => i.type === 'file');
-    const url = `/api/_admin/tables/${currentTablePublicId}/records`;
+    const url = `/api/_admin/tables/${currentTablePublicId}/records${record ? '/' + record.id : ''}`;
+    const method = record ? 'PATCH' : 'POST';
     let res;
 
     if (hasFile) {
@@ -347,15 +386,16 @@ async function submitNewRecord(inputs) {
             if (type === 'file') {
                 if (ctrl.files[0]) fd.append(name, ctrl.files[0]);
             } else if (type === 'boolean') {
-                if (ctrl.checked) fd.append(name, 'true');
+                if (ctrl.checked || record) fd.append(name, String(ctrl.checked));
             } else if (type === 'multiselect') {
-                splitOptions(ctrl.value).forEach((v) => fd.append(name, v));
-            } else if (ctrl.value !== '') {
+                const chosen = splitOptions(ctrl.value);
+                (chosen.length || !record ? chosen : ['']).forEach((v) => fd.append(name, v));
+            } else if (ctrl.value !== '' || record) {
                 fd.append(name, ctrl.value);
             }
         }
         res = await fetch(url, {
-            method: 'POST',
+            method,
             body: fd
         });
     } else {
@@ -367,7 +407,10 @@ async function submitNewRecord(inputs) {
                 continue;
             }
             const raw = ctrl.value;
-            if (raw === '' || raw === null || raw === undefined) continue;
+            if (raw === '' || raw === null || raw === undefined) {
+                if (record) payload[name] = null;
+                continue;
+            }
             if (type === 'number' || type === 'currency') payload[name] = Number(raw);
             else if (type === 'multiselect') payload[name] = splitOptions(raw);
             else if (type === 'json' || type === 'array') {
@@ -379,7 +422,7 @@ async function submitNewRecord(inputs) {
             } else payload[name] = raw;
         }
         res = await fetch(url, {
-            method: 'POST',
+            method,
             headers: {
                 'Content-Type': 'application/json'
             },
@@ -388,8 +431,8 @@ async function submitNewRecord(inputs) {
     }
 
     const created = await ui.handle(res, {
-        success: 'Record created.',
-        failure: 'Could not create the record.'
+        success: record ? 'Record saved.' : 'Record created.',
+        failure: 'Could not save the record.'
     });
     if (!created) return;
     closeSheet();
