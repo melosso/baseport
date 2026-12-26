@@ -43,6 +43,9 @@ jobs:
             - name: Frontend tests
               run: node Scripts/test-frontend.js
 
+            - name: Installer tests
+              run: bash Scripts/test-install.sh
+
             - name: Upload coverage
               uses: actions/upload-artifact@v7
               with:

@@ -86,7 +86,7 @@ A backup covers the whole working directory:
 | `uploads/private/` | Form files in private buckets, never served statically                |
 | `appsettings.json` | Local configuration                                                   |
 
-The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** triggers one on demand and sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with a checksum per file. `appsettings.json` and `.env` are not included.
+The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** or `baseport backup` triggers one on demand, and **Settings > Backups** sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with a checksum per file. `appsettings.json` and `.env` are not included.
 
 Each snapshot passes `PRAGMA integrity_check` before it is archived. A failed check keeps the older archives and fails the job. Retention prunes only after a good archive exists, and one backup runs at a time.
 
@@ -244,6 +244,21 @@ docker compose pull && docker compose up -d
 :::
 
 Without the wrapper on the PATH, rerunning the installer has the same effect.
+
+On Linux the installer:
+
+1. Downloads the release, verifies its checksum and runs the new binary once. Baseport keeps running, and a failure here changes nothing.
+2. Stops Baseport and writes a backup to `backups/`. Without a backup the old version starts again.
+3. Starts the new version as the service and waits up to two minutes for `/api/readyz`.
+4. If the new version does not start: restores the backup and the old binary, starts the old version and exits 1. The database the new version changed is in `restore-previous-<time>/`.
+
+A new version that runs but does not answer within two minutes stays in place, because a large database can take longer to migrate. The command then exits 1 and prints the paths of the backup and the old binary.
+
+Without the systemd service, `update` does not start Baseport, so there is no automatic return. It prints the commands to go back.
+
+The update needs free disk space for the backup: about twice the database plus the uploads. The nightly job removes the archive once it exceeds the retention setting; copy it elsewhere to keep it longer.
+
+On Windows, `update` stops Baseport, replaces the binary and starts the service. It makes no backup: run `baseport backup` first.
 
 ## Verifying a release
 

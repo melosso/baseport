@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# One function: a download cut short runs nothing, and no child process reads the script from stdin.
+main() {
+
 REPO="${BASEPORT_REPO:-melosso/baseport}"
 # Root installs exist to be services, they default where a service account can read: /root is 0700, /opt is not.
 if [ "$(id -u)" = "0" ]; then
@@ -39,6 +42,16 @@ writable "$BIN" || fail "You cannot write to $BIN. Install as root, or pick anot
   curl -sSL $INSTALLER | sudo bash
   BASEPORT_BIN=\"\$HOME/.local/bin\" curl -sSL $INSTALLER | bash"
 
+SERVICE=no
+RUNDIR=""
+if command -v systemctl >/dev/null 2>&1; then
+  RUNDIR=$(systemctl show baseport.service -p WorkingDirectory --value 2>/dev/null || true)
+  if [ "$RUNDIR" = "$DIR" ]; then SERVICE=yes; fi
+fi
+if [ "$SERVICE" = "yes" ] && [ "$(id -u)" != "0" ]; then
+  fail "baseport.service runs from $DIR. Update it as root: curl -sSL $INSTALLER | sudo bash"
+fi
+
 TAG="${BASEPORT_VERSION:-}"
 if [ -z "$TAG" ]; then
   TAG=$(curl -fsSL "$API/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
@@ -52,7 +65,19 @@ ASSET="Baseport-$TAG-linux-$ARCH.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$TAG"
 
 TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+STOPPED=no
+cleanup() {
+  rm -rf "$TMP"
+  rm -f "$DIR/Baseport.new"
+  if [ ! -e "$DIR/Baseport" ] && [ -e "$DIR/Baseport.previous" ]; then mv "$DIR/Baseport.previous" "$DIR/Baseport"; fi
+  if [ "$STOPPED" = "service" ]; then
+    echo "The update did not finish. Starting the version that was installed." >&2
+    systemctl start baseport || true
+  elif [ "$STOPPED" = "process" ]; then
+    echo "The update did not finish and Baseport is stopped. Start it again: baseport" >&2
+  fi
+}
+trap cleanup EXIT
 
 echo "Installing $TAG into $DIR (override with BASEPORT_DIR)"
 curl -fSL --progress-bar -o "$TMP/$ASSET" "$BASE/$ASSET" || fail "Release $TAG has no asset named $ASSET."
@@ -73,8 +98,84 @@ if [ -e "$DIR/Baseport" ]; then UPDATE="yes"; fi
 if [ -f "$DIR/appsettings.json" ]; then rm -f "$TMP/payload/appsettings.json"; fi
 
 mkdir -p "$DIR"
+cp "$TMP/payload/Baseport" "$DIR/Baseport.new"
+chmod 755 "$DIR/Baseport.new"
+rm -f "$TMP/payload/Baseport"
+( cd "$DIR" && ./Baseport.new version >/dev/null ) || fail "Baseport $TAG does not run on this machine. Nothing was changed."
+
+if [ "$SERVICE" = "yes" ]; then
+  STOPPED=service
+  systemctl stop baseport || fail "baseport.service did not stop. Nothing was changed."
+fi
+# Matches processes by path: another install on this machine keeps running.
+for PROC in /proc/[0-9]*; do
+  if [ "$(readlink "$PROC/exe" 2>/dev/null || true)" != "$(readlink -f "$DIR/Baseport")" ]; then continue; fi
+  if [ "$STOPPED" = "no" ]; then STOPPED=process; fi
+  kill "${PROC#/proc/}" 2>/dev/null || true
+  for _ in $(seq 40); do
+    if [ ! -e "$PROC/exe" ]; then break; fi
+    sleep 1
+  done
+  if [ -e "$PROC/exe" ]; then fail "Baseport (pid ${PROC#/proc/}) did not stop in 40 seconds. Nothing was changed."; fi
+done
+
+# The new version migrates the database on start, the old one refuses it after that: this archive is the way back.
+ARCHIVE=""
+if [ "$UPDATE" = "yes" ] || [ -e "$DIR/baseport.db" ]; then
+  MAKER=""
+  for CANDIDATE in Baseport.new Baseport; do
+    if [ -x "$DIR/$CANDIDATE" ] && ( cd "$DIR" && "./$CANDIDATE" help 2>/dev/null ) | grep -E '^ +backup ' >/dev/null; then MAKER=$CANDIDATE; break; fi
+  done
+  if [ -n "$MAKER" ]; then
+    RC=0
+    OUT=$( cd "$DIR" && "./$MAKER" backup 2>&1 ) || RC=$?
+    echo "$OUT"
+    if [ "$RC" != "0" ] && [ "$RC" != "2" ]; then fail "No backup, no update. Nothing was changed."; fi
+    ARCHIVE=$(printf '%s\n' "$OUT" | sed -n 's/^Backup created: //p')
+  else
+    echo "Warning: $TAG cannot make a backup from the command line, continuing without one." >&2
+  fi
+fi
+
+if [ "$UPDATE" = "yes" ]; then mv -f "$DIR/Baseport" "$DIR/Baseport.previous"; fi
+mv -f "$DIR/Baseport.new" "$DIR/Baseport"
+
+if [ "$SERVICE" = "yes" ]; then
+  STOPPED=no
+  URL=$(systemctl cat baseport 2>/dev/null | sed -n 's/^ExecStart=.*--urls[= ]*\([^ ;]*\).*/\1/p' | tail -1 | sed -E 's#//(0\.0\.0\.0|\[::\]|\*|\+)#//localhost#')
+  URL=${URL:-http://localhost:5000}
+  echo "Starting $TAG and waiting for $URL/api/readyz"
+  systemctl start baseport || true
+  HEALTH=waiting
+  for _ in $(seq "${BASEPORT_WAIT:-120}"); do
+    sleep 1
+    case "$(systemctl show baseport -p ActiveState -p SubState -p NRestarts 2>/dev/null)" in
+      *ActiveState=failed*|*ActiveState=inactive*|*SubState=auto-restart*|*NRestarts=[1-9]*) HEALTH=failed; break ;;
+    esac
+    if curl -fsk --max-time 5 -o /dev/null "$URL/api/readyz" 2>/dev/null; then HEALTH=ok; break; fi
+  done
+  if [ "$HEALTH" = "failed" ]; then
+    echo "Baseport $TAG did not start. Going back to the version that was installed." >&2
+    systemctl stop baseport || true
+    if [ -n "$ARCHIVE" ] && ! ( cd "$DIR" && ./Baseport restore "$ARCHIVE" --yes ); then
+      fail "The backup could not be restored. Baseport is stopped, and the old program is $DIR/Baseport.previous.
+  Try again: baseport restore $ARCHIVE
+  Then: mv $DIR/Baseport.previous $DIR/Baseport && systemctl start baseport"
+    fi
+    if [ -e "$DIR/Baseport.previous" ]; then mv -f "$DIR/Baseport.previous" "$DIR/Baseport"; fi
+    systemctl start baseport || true
+    fail "Update to $TAG failed and was undone. The reason is in: journalctl -u baseport -n 50"
+  fi
+  if [ "$HEALTH" = "waiting" ]; then
+    fail "Baseport $TAG is running but did not answer on $URL yet. A large database can take longer.
+  Check it: baseport doctor
+  The old program is $DIR/Baseport.previous${ARCHIVE:+, the backup is $ARCHIVE}."
+  fi
+  rm -f "$DIR/Baseport.previous"
+fi
+WAS=$STOPPED
+STOPPED=no
 cp -R "$TMP/payload/." "$DIR/"
-chmod +x "$DIR/Baseport"
 
 if [ ! -e "$DIR/.env" ]; then
   cat > "$DIR/.env" <<'ENVFILE'
@@ -111,7 +212,6 @@ export BASEPORT_COMMAND BASEPORT_CALLER_DIR
 # A running binary cannot replace itself, so update is the one command that stays here.
 if [ "${1:-}" = "update" ]; then
   if { [ ! -w "$DIR" ] || [ ! -w "$BIN" ]; } && [ "$(id -u)" != "0" ]; then exec sudo -- "$0" "$@"; fi
-  [ -x "$DIR/Baseport" ] && "$DIR/Baseport" stop --force
   TMP=$(mktemp)
   trap 'rm -f "$TMP"' EXIT INT TERM
   curl -fsSL "$INSTALLER" -o "$TMP" || { echo "Could not download the installer from $INSTALLER." >&2; exit 1; }
@@ -155,15 +255,16 @@ case "$DIR" in
   *) SERVICE_OK=yes ;;
 esac
 
-# An update leaves the service on the old binary until it restarts, do it here instead of telling the user to.
-if [ "$(id -u)" = "0" ] && [ -e /etc/systemd/system/baseport.service ]; then
-  RUNDIR=$(systemctl show baseport.service -p WorkingDirectory --value 2>/dev/null || true)
-  if [ "$RUNDIR" = "$DIR" ]; then
-    systemctl restart baseport && echo "baseport.service restarted on the new binary."
-  else
-    echo "Note: baseport.service runs from $RUNDIR, which was not updated."
-    echo "  BASEPORT_DIR=\"$RUNDIR\" curl -sSL $INSTALLER | sudo bash"
-  fi
+if [ "$SERVICE" = "yes" ]; then
+  echo "baseport.service is running $TAG."
+elif [ -n "$RUNDIR" ]; then
+  echo "Note: baseport.service runs from $RUNDIR, which was not updated."
+  echo "  curl -sSL $INSTALLER | sudo BASEPORT_DIR=\"$RUNDIR\" bash"
+fi
+if [ "$WAS" = "process" ]; then echo "Baseport was running without a service and is stopped. Start it again: baseport"; fi
+if [ "$SERVICE" = "no" ] && [ "$UPDATE" = "yes" ]; then
+  echo "If $TAG does not start, go back${ARCHIVE:+ with: baseport restore $ARCHIVE
+  then}: mv $DIR/Baseport.previous $DIR/Baseport"
 fi
 
 echo
@@ -177,6 +278,7 @@ echo "  baseport stop --force                stop it however it is running"
 echo "  baseport status                      is it running, and where"
 echo "  baseport logs                        follow the logs, and show the first-start login"
 echo "  baseport doctor                      check this install"
+echo "  baseport backup                      save the database, uploads and keys"
 echo "  baseport update                      pull the latest release"
 echo "  baseport uninstall [--purge]         remove it, --purge deletes the data too"
 echo "  baseport help                        everything else"
@@ -191,3 +293,6 @@ case ":$PATH:" in
     echo "  echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.bashrc && . ~/.bashrc"
     ;;
 esac
+}
+
+main "$@"
