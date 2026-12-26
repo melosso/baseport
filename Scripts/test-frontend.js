@@ -2556,10 +2556,14 @@ test('FieldNameIsMadeFromItsLabel', () => {
     const js = read('js/tables.js');
     const start = js.indexOf('function fieldNameFrom');
     const name = new Function(js.slice(start, js.indexOf('async function addField')) + 'return fieldNameFrom;')();
-    assert.deepStrictEqual(
-        ['E-mail', 'Internal status', 'Café', '2nd line', '_ok', '!?'].map(name),
-        ['E_mail', 'Internal_status', 'Cafe', '_2nd_line', '_ok', '']
-    );
+    assert.deepStrictEqual(['E-mail', 'Internal status', 'Café', '2nd line', '_ok', '!?'].map(name), [
+        'E_mail',
+        'Internal_status',
+        'Cafe',
+        '_2nd_line',
+        '_ok',
+        ''
+    ]);
 });
 
 test('EmbedInHeadRendersInBody', () => {
