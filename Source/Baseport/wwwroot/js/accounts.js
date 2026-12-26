@@ -143,8 +143,7 @@ function adminNotice(a) {
 
     wrap.append(
         ui.el('p', 'muted', {
-            textContent:
-                'Password, role, and status changes are disabled for admin accounts to prevent console takeovers. Use the shell commands below. Name, address, and API token remain editable here.'
+            textContent: 'Change an admin password, role or status with the shell commands below.'
         })
     );
 

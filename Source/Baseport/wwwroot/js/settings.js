@@ -245,8 +245,7 @@ async function submitAuthSettings(btn) {
 async function rotateAuthKey(btn) {
     const ok = await ui.confirm({
         title: 'Rotate the signing key?',
-        message:
-            'Every access and refresh token issued so far stops working, and every signed-in user has to sign in again.',
+        message: 'This signs everyone out, including you.',
         confirmLabel: 'Rotate',
         danger: true
     });
@@ -317,7 +316,7 @@ async function loadApiTables() {
         const docsGroup = document.createElement('span');
         docsGroup.className = 'api-table-state';
         docsGroup.title = t.apiEnabled
-            ? 'Whether this table appears in the OpenAPI document. Beware, this does not disable the API.'
+            ? 'Show this table in the API documentation. The API itself stays on.'
             : 'Turn the REST API on first. An unpublished table is never listed.';
         docsGroup.append('OpenAPI');
         const docsToggle = apiSwitch(`apiDocs-${t.id}`, t.apiDocsEnabled !== false, (checked) =>
@@ -886,7 +885,7 @@ function openOidcSheet(id) {
         id: 'oidcAuthority',
         value: p ? p.authority : '',
         placeholder: 'https://auth.example.com',
-        help: 'The discovery document is read from this address on save; a wrong URL is refused there instead of at sign-in.'
+        help: 'The sign-in address of the provider. We check it when you save.'
     });
 
     const redirect = ui.field('Redirect URL', {
@@ -1168,7 +1167,7 @@ function openBucketSheet(id) {
                 ? 'Only forms store files here. Each download needs permission.'
                 : value === 'public'
                   ? 'Anyone with a file link can download it.'
-                  : 'Public files open from a link. Private files are stored by forms and need permission.';
+                  : 'Anyone with the link opens public files. Private files need permission.';
         name.querySelector('.field-help').textContent =
             'Lowercase letters, digits and hyphens.' + (value === 'private' ? '' : ' Part of the URL.');
         [description.querySelector('.field-help'), enabled, allowJwt, methods].forEach((row) =>

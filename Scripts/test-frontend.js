@@ -2521,6 +2521,19 @@ test('FormCanvasUsesLightTokens', () => {
     assert.ok(/:root,\s*#formCanvas \{/.test(read('app.css')), 'canvas text is unreadable in the dark theme');
 });
 
+test('ConsoleHelpIsShorterThanFifteenWords', () => {
+    const views = fs.readdirSync(path.join(wwwroot, 'admin/views')).map((name) => read('admin/views/' + name));
+    const texts = views.flatMap((view) =>
+        [...view.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim())
+    );
+    for (const name of [...fs.readdirSync(path.join(wwwroot, 'js')).filter((n) => n.endsWith('.js')), '../forms.js'])
+        for (const m of read('js/' + name).matchAll(/'([A-Z](?:[^'\\\n]|\\.)* (?:[^'\\\n]|\\.)*)'/g)) texts.push(m[1]);
+    assert.deepStrictEqual(
+        texts.filter((text) => text.split(/\s+/).length >= 15),
+        []
+    );
+});
+
 test('EmbedReportsFailedList', () => {
     const embed = read('embed.js');
     const load = embed.slice(

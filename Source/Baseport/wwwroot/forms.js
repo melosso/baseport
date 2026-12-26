@@ -316,7 +316,7 @@ function renderKindFieldPickers(config) {
         'lookupMatchFields',
         identifierCandidates(),
         cfg.matchFields || [],
-        'This table has no field a visitor could type. Mark one as an identifier in the table builder.'
+        'Visitors need a field to search by. Mark one as identifier in the table.'
     );
     document.getElementById('lookupMatchFields').onchange = () => syncLookupOnboardNav();
     lookupResultOrder = (cfg.resultFields || []).filter((n) => selectableFields().some((f) => f.name === n));
@@ -373,9 +373,7 @@ function renderFormAccess(cfg, distribution) {
                         ? [[cfg.parentField, cfg.parentField + ' (unavailable)']]
                         : [])
                 ],
-                help: cfg.parentField
-                    ? 'Publish this form, then select it in a Child table block of the other form.'
-                    : ''
+                help: cfg.parentField ? 'Publish this form, then select it under Linked records in another form.' : ''
             })
         );
     if (!owned) return;
@@ -1790,7 +1788,7 @@ function stepSettings(body, row) {
     const title = ui.field('Step title', {
         value: row.step?.title,
         placeholder: 'Start a step here',
-        help: designing ? 'A title starts a new step at this row. Clear it to remove the step break.' : ''
+        help: designing ? 'A title starts a new step here. Clear it to remove the step.' : ''
     });
     title.ctrl.maxLength = 120;
     const actions = ui.el('div', 'row');
@@ -2616,8 +2614,7 @@ function rowFields(row) {
         if (!candidates.length) {
             const hint = document.createElement('p');
             hint.className = 'muted field-hint';
-            hint.innerText =
-                'No array field with line-item columns yet. Add columns to an array field in the table schema first.';
+            hint.innerText = 'No list field with columns yet. Add one to the table first.';
             div.appendChild(hint);
         } else {
             const lab = document.createElement('label');
@@ -2765,8 +2762,7 @@ function childColumnsEditor(wrap, row) {
     if (!candidates.length) {
         const hint = document.createElement('p');
         hint.className = 'muted field-hint';
-        hint.innerText =
-            'No table has a reference field pointing back at this table yet. Add one in the table builder first.';
+        hint.innerText = 'No table links to this one yet. Add a reference field there first.';
         wrap.appendChild(hint);
         return;
     }

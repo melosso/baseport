@@ -31,7 +31,7 @@ function applyProxySettings(table) {
     token.value = '';
     delete token.dataset.clear;
     document.getElementById('proxyTokenState').innerText = table.hasProxyToken
-        ? 'A token is set. Type a new one to replace it; the current one is never shown.'
+        ? 'A token is saved. Enter a new one to replace it.'
         : 'No token set. The remote API will be called unauthenticated.';
 }
 
@@ -188,7 +188,7 @@ function openEndpointSheet(id) {
     const methods = ui.methodSwitches(
         ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
         table.apiMethods,
-        'When a method is turned off, it is removed from the documentation and rejected by the API.'
+        'The API refuses methods you turn off and hides them from the documentation.'
     );
 
     body.append(exposed, apiName, docsEnabled, displayName, namespace, documentation, scopeField, methods);
@@ -618,8 +618,8 @@ function subSchemaEditor(f, isList) {
     const hint = document.createElement('p');
     hint.className = 'sheet-note';
     hint.innerText = isList
-        ? 'Leave empty for a plain list of values. Add members to turn this into line items a submit form can render as an add/remove-row table.'
-        : 'Leave empty to store any object. Add members to give the object a schema the API publishes and validates.';
+        ? 'Leave empty for a simple list. Add members to collect rows, like order lines.'
+        : 'Leave empty to accept any object. Add members to check its contents.';
     wrap.appendChild(hint);
 
     const hidden = document.createElement('input');
@@ -827,7 +827,7 @@ function openFieldEditor(fieldId) {
         const required = document.getElementById('feRequired');
         if (required && !required.checked) {
             required.checked = true;
-            ui.toast('Identifier fields are required: a record stored without one could never be found by it.');
+            ui.toast('An identifier must be required, so every record can be found.');
         }
     });
     wrap.appendChild(identifierRow);

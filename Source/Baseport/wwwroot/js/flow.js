@@ -522,8 +522,7 @@ function flowTriggerPanel() {
     if (trigger.type === 'button')
         parts.push(
             ui.el('p', 'muted', {
-                textContent:
-                    'After publishing, open an app, add a button and let it run this action for the rows of a list.'
+                textContent: 'After publishing, add a button to an app and choose this action.'
             })
         );
     return parts;
@@ -591,7 +590,7 @@ function flowWebhookPanel(trigger) {
     return [
         address,
         ui.el('p', 'muted', {
-            textContent: 'Send a POST request with the key as a bearer token and a unique event ID in X-Event-Id.'
+            textContent: 'POST with the key as bearer token and a unique X-Event-Id header.'
         }),
         flowRow(key),
         flowFieldList('Fields to read', trigger.fields)
@@ -770,7 +769,7 @@ function flowReviewPanel(step, table) {
                 ...accounts.map((a) => [a.id, a.username]),
                 ...(step.assignee && !known ? [[step.assignee, 'Unavailable account']] : [])
             ],
-            'The reviewer signs in and opens Requests. People who submitted or changed the request cannot decide.'
+            'The reviewer decides under Requests. People who edited the request cannot decide.'
         ),
         show,
         optional(
@@ -791,7 +790,7 @@ function flowReviewPanel(step, table) {
         remind,
         ...(step.remind ? [flowDurationField('Remind after', step, 'remind')] : []),
         flowDurationField('Expires after', step, 'expire'),
-        flowHelp('An expired request is never approved. Add a path for the decision "expired" to escalate it.')
+        flowHelp('Expired requests are never approved. Add an "expired" path to follow up.')
     ];
 }
 

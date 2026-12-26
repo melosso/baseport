@@ -222,7 +222,7 @@ async function deleteApp() {
     const session = appSession;
     const remove = await ui.confirm({
         title: 'Delete app?',
-        message: 'This deletes the app, its history and its member list. Forms and records stay available.',
+        message: 'Deletes the app, its history and members. Forms and records stay.',
         confirmLabel: 'Delete',
         danger: true
     });
@@ -854,9 +854,7 @@ function appButtonPanel(block) {
                 ? [[block.openFrom, 'Run an action that is not available']]
                 : [])
         ],
-        help: usable.length
-            ? ''
-            : 'To run an action, publish one that starts from a button and add its list to this screen.'
+        help: usable.length ? '' : 'Publish an action that starts from a button, then add its list here.'
     });
     kind.ctrl.onchange = () => {
         block.openFrom = kind.ctrl.value || null;

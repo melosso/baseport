@@ -4,7 +4,7 @@ const SSO_PROBLEMS = {
     no_account: 'No account found matching this login provider.',
     disabled: 'This account has been disabled.',
     no_console: 'Your account does not have access to the console.',
-    not_linked: 'Unable to link identity. It may already be connected to another account or the session expired.',
+    not_linked: 'Linking failed. Sign in again, or check that no other account uses it.',
     insecure: 'Sign-in needs HTTPS on this address.'
 };
 
