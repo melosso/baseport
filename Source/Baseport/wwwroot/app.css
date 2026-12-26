@@ -2721,7 +2721,10 @@ code {
     margin-top: 0.5rem;
 }
 
-#formLive,
+#formConflict {
+    margin-bottom: 1rem;
+}
+
 #formCanvas [data-slot] {
     width: 100%;
     min-height: 3.5rem;
@@ -2739,19 +2742,9 @@ code {
     width: 100%;
     max-width: none;
 }
-#formConflict {
-    margin-bottom: 1rem;
-}
 
 #formSaveState:empty {
     display: none;
-}
-
-#formSaveState {
-}
-
-#formDeleteBtn {
-    margin-top: 1.5rem;
 }
 
 .sheet-body .builder-raw-json pre {

@@ -139,19 +139,14 @@ function contractDetails(body, contract, doc) {
             `${price} in ${currency}, ${discountPercent}% discount, ${taxPercent}% tax`
         );
     }
+    const labelOf = (tableId, name) =>
+        (tableId === formSession.editor.tableId && doc.layout.fieldSettings?.[name]?.label) ||
+        currentTables.find((t) => t.id === tableId)?.fields?.find((f) => f.name === name)?.label ||
+        name;
     for (const destination of contract.destinations) {
         const fields = contract.bindings
             .filter((b) => b.tableId === destination.tableId)
-            .map((b) => {
-                const field = currentTables
-                    .find((t) => t.id === b.tableId)
-                    ?.fields?.find((f) => f.name === b.publicName);
-                return (
-                    (b.tableId === formSession.editor.tableId && doc.layout.fieldSettings?.[b.publicName]?.label) ||
-                    field?.label ||
-                    b.publicName
-                );
-            });
+            .map((b) => labelOf(b.tableId, b.publicName));
         const access = [
             destination.readVersion && (destination.readVersion === 'local' ? 'Reads' : 'Proxy GET'),
             destination.writeMethod === 'local'
@@ -174,10 +169,16 @@ function contractDetails(body, contract, doc) {
             settings?.bucket &&
                 'Files in bucket ' + (fileBuckets.find((b) => b.id === settings.bucket)?.name || settings.bucket)
         ].filter(Boolean);
-        if (changes.length) formProperty(body, name, changes.join(' · '));
+        if (changes.length) formProperty(body, labelOf(formSession.editor.tableId, name), changes.join(' · '));
     }
     for (const workflow of contract.workflows)
-        formProperty(body, 'Workflow · ' + tableName(workflow.tableId), workflow.trigger + ' · ' + workflow.actionId);
+        formProperty(
+            body,
+            'Action · ' + tableName(workflow.tableId),
+            workflow.trigger === 'onUpdate' ? 'Starts after a change' : 'Starts after a new record'
+        );
+    if (doc.config.submitLabel) formProperty(body, 'Button text', doc.config.submitLabel);
+    if (doc.config.successMessage) formProperty(body, 'Message after sending', doc.config.successMessage);
     if (doc.config.onSuccessRedirect) formProperty(body, 'Opens another page', doc.config.onSuccessRedirect);
 }
 
