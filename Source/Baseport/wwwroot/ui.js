@@ -746,6 +746,13 @@ const ui = (() => {
         return wrap;
     }
 
+    // A collapsed group of settings. Open it when it already has a value, so nothing in use is hidden.
+    function section(title, open, ...children) {
+        const wrap = el('details', 'form-section', { open: !!open });
+        wrap.append(el('summary', '', { textContent: title }), ...children);
+        return wrap;
+    }
+
     function button(label, onClick, { variant = '', size = '', type = 'button', title } = {}) {
         const b = el('button', ['btn', variant, size].filter(Boolean).join(' '), {
             type,
@@ -1088,6 +1095,7 @@ const ui = (() => {
         fragment,
         escape,
         el,
+        section,
         field,
         menu,
         combobox,

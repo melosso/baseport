@@ -74,7 +74,7 @@ A field of type **Object** displays one input for each of its members. A member 
 
 ### Confirmation
 
-Select the submit button on the canvas to change its **Button text** (`config.submitLabel`, up to 40 characters) and the **Message after sending** (`config.successMessage`, up to 500 characters). After a successful submission the visitor sees the message and **Send another response**. An address under **Open another page** replaces the message.
+Select the submit button on the canvas to change its **Button text** (`config.submitLabel`, up to 40 characters) and the **Message after sending** (`config.successMessage`, up to 500 characters). After a successful submission the visitor sees the message and **Send another response**. An address under **Settings > Advanced > Open another page** replaces the message.
 
 ### Conditions
 
@@ -89,7 +89,7 @@ Fields grouped together share their visibility rule. **Show this group when** li
 
 ### Steps and review
 
-Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row in **Advanced layout**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
+Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row under **Settings > Advanced**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
 
 For example, start **Contact** at Name, **Delivery** at City and **Request details** at Details. Apply the Country condition above. Choose **Test** and try both answers. If every question in a step is hidden, the visitor skips it and the step count changes.
 
@@ -99,7 +99,7 @@ For API clients, a top-level layout row can carry `"step": {"id": "delivery0001"
 
 ### Repeated rows
 
-Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Linked records** for rows in another table. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** in Advanced layout to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
+Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Linked records** for rows in another table. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** under **Settings > Advanced** to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
 
 ### Field settings
 

@@ -167,43 +167,25 @@
                     <p class="muted field-hint" id="submitInactiveHint">
                         Turn on “Create records” or “View own records” to use this layout.
                     </p>
-                    <details class="form-section">
-                        <summary>Order pricing</summary>
-                        <div class="form-shape hidden" id="formPricing"></div>
-                    </details>
-                    <details class="form-section">
-                        <summary>Submissions</summary>
-                        <div class="setting-row">
-                            <div class="setting-label"><label for="formSubmitLabel">Button text</label></div>
-                            <input type="text" id="formSubmitLabel" class="input" maxlength="40" placeholder="Submit" />
+                    <div class="setting-row">
+                        <div class="setting-label"><label for="formSubmitLabel">Button text</label></div>
+                        <input type="text" id="formSubmitLabel" class="input" maxlength="40" placeholder="Submit" />
+                    </div>
+                    <div class="setting-row">
+                        <div class="setting-label">
+                            <label for="formSuccessMessage">Message after sending</label>
+                            <p class="muted">Visitors see this when their answers are saved.</p>
                         </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <label for="formSuccessMessage">Message after sending</label>
-                                <p class="muted">Visitors see this when their answers are saved.</p>
-                            </div>
-                            <textarea
-                                id="formSuccessMessage"
-                                class="input textarea"
-                                rows="2"
-                                maxlength="500"
-                                placeholder="Your answers were sent."
-                            ></textarea>
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-label">
-                                <label for="formSuccessRedirect">Open another page</label>
-                                <p class="muted">Enter an address expression, or leave blank to show the message.</p>
-                            </div>
-                            <div class="input-group">
-                                <input
-                                    type="text"
-                                    id="formSuccessRedirect"
-                                    class="input mono"
-                                    placeholder="'/thanks?id=' + data.Id"
-                                />
-                            </div>
-                        </div>
+                        <textarea
+                            id="formSuccessMessage"
+                            class="input textarea"
+                            rows="2"
+                            maxlength="500"
+                            placeholder="Your answers were sent."
+                        ></textarea>
+                    </div>
+                    <details class="form-section" id="formLimits">
+                        <summary>Limits</summary>
                         <div class="setting-row">
                             <div class="setting-label">
                                 <label for="formHourlyLimit">Most submissions per hour</label>
@@ -222,8 +204,26 @@
                             />
                         </div>
                     </details>
+                    <details class="form-section" id="formPricingSection">
+                        <summary>Order pricing</summary>
+                        <div class="form-shape hidden" id="formPricing"></div>
+                    </details>
                     <details class="form-section" id="formStructure">
-                        <summary>Advanced layout</summary>
+                        <summary>Advanced</summary>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="formSuccessRedirect">Open another page</label>
+                                <p class="muted">Enter an address expression, or leave blank to show the message.</p>
+                            </div>
+                            <div class="input-group">
+                                <input
+                                    type="text"
+                                    id="formSuccessRedirect"
+                                    class="input mono"
+                                    placeholder="'/thanks?id=' + data.Id"
+                                />
+                            </div>
+                        </div>
                         <div class="builder">
                             <div class="builder-palette">
                                 <h4>Fields</h4>
@@ -380,50 +380,56 @@
                         </div>
                         <div class="check-grid" id="listSearchFields"></div>
                     </div>
-                    <div class="setting-row stack">
-                        <div class="setting-label">
-                            <label>Filters</label>
-                            <p class="muted">Show only records that match.</p>
+                    <details class="form-section" id="listMore">
+                        <summary>More options</summary>
+                        <div class="setting-row stack">
+                            <div class="setting-label">
+                                <label>Filters</label>
+                                <p class="muted">Show only records that match.</p>
+                            </div>
+                            <div>
+                                <div id="listFilters"></div>
+                                <button type="button" class="btn btn-outline btn-sm" data-click="addListFilter">
+                                    Add filter
+                                </button>
+                            </div>
                         </div>
-                        <div>
-                            <div id="listFilters"></div>
-                            <button type="button" class="btn btn-outline btn-sm" data-click="addListFilter">
-                                Add filter
-                            </button>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="listSortField">Sort</label>
+                                <p class="muted">Defaults to newest first.</p>
+                            </div>
+                            <div class="input-group">
+                                <select id="listSortField" class="input"></select>
+                                <select id="listSortDir" class="input">
+                                    <option value="desc">Descending</option>
+                                    <option value="asc">Ascending</option>
+                                </select>
+                            </div>
                         </div>
-                    </div>
-                    <div class="setting-row stack">
-                        <div class="setting-label">
-                            <label>Row actions</label>
-                            <p class="muted">Add a link to every row, such as View.</p>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="listPageSize">Rows per page</label>
+                                <p class="muted">Choose from 1 to 200.</p>
+                            </div>
+                            <input type="number" id="listPageSize" class="input" min="0" max="200" value="25" />
                         </div>
-                        <div>
-                            <div id="listActions"></div>
-                            <button type="button" class="btn btn-outline btn-sm" data-click="addListAction">
-                                Add action
-                            </button>
+                    </details>
+                    <details class="form-section" id="listAdvanced">
+                        <summary>Advanced</summary>
+                        <div class="setting-row stack">
+                            <div class="setting-label">
+                                <label>Row actions</label>
+                                <p class="muted">Add a link to every row, such as View.</p>
+                            </div>
+                            <div>
+                                <div id="listActions"></div>
+                                <button type="button" class="btn btn-outline btn-sm" data-click="addListAction">
+                                    Add action
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <label for="listSortField">Sort</label>
-                            <p class="muted">Defaults to newest first.</p>
-                        </div>
-                        <div class="input-group">
-                            <select id="listSortField" class="input"></select>
-                            <select id="listSortDir" class="input">
-                                <option value="desc">Descending</option>
-                                <option value="asc">Ascending</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="setting-row">
-                        <div class="setting-label">
-                            <label for="listPageSize">Rows per page</label>
-                            <p class="muted">Choose from 1 to 200.</p>
-                        </div>
-                        <input type="number" id="listPageSize" class="input" min="0" max="200" value="25" />
-                    </div>
+                    </details>
                 </div>
             </div>
             <div class="form-shape" id="formLifecycle">

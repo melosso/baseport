@@ -139,6 +139,10 @@ function loadFormsModule() {
         'formSuccessRedirect',
         'formSubmitLabel',
         'formHourlyLimit',
+        'formLimits',
+        'formPricingSection',
+        'listMore',
+        'listAdvanced',
         'formSuccessMessage',
         'formNoTables',
         'formSetup'
@@ -160,6 +164,12 @@ function loadFormsModule() {
             input.ctrl = input;
             dom.byId[id] = input;
             return input;
+        },
+        section: (title, open, ...children) => {
+            const e = dom.element('details');
+            e.open = !!open;
+            e.append(...children);
+            return e;
         },
         el: (t, c) => {
             const e = dom.element(t);
@@ -3588,9 +3598,23 @@ test('ComputedTypeDisablesFields', () => {
     assert.ok(/el\.checked = false/.test(fn), 'a ticked switch survives the change to a computed type');
 });
 
+test('FormSectionsOpenForStoredValues', () => {
+    const { dom, module } = loadFormsModule();
+    module.applyKindConfig({ hourlyLimit: 5, sortDir: 'asc' });
+    assert.equal(dom.byId.formLimits.open, true);
+    assert.equal(dom.byId.listMore.open, true);
+    assert.ok(!dom.byId.formStructure.open && !dom.byId.listAdvanced.open, 'an unused section opened');
+});
+
+test('ValidationRuleAcceptsItsOwnField', () => {
+    const src = read('js/tables.js');
+    const save = src.slice(src.indexOf('    if (newValidationExpr) {'), src.indexOf('const newPattern ='));
+    assert.ok(/fieldDraft\.map\(\(x\) => \(x === draft \? newName : x\.name\)\)/.test(save));
+});
+
 test('IdentifierSelectsRequired', () => {
     const src = read('js/tables.js');
-    const editor = src.slice(src.indexOf("settingSwitch('feUnique'"), src.indexOf("settingSwitch('feHidden'"));
+    const editor = src.slice(src.indexOf('const identifierRow ='), src.indexOf("fieldInputRow('Read rule'"));
     assert.ok(/required\.checked = true/.test(editor), 'ticking Identifier no longer ticks Required');
 
     const body = src.slice(

@@ -142,7 +142,7 @@ function showDraft(editor, tag) {
     document.getElementById('formKindBadge').innerText = editor.kind === 'list' ? 'List' : 'Form';
     fillTableSelect(editor.tableId);
     document.getElementById('formTable').disabled = true;
-    document.getElementById('formStructure').open = false;
+    document.querySelectorAll('#formSettings .form-section').forEach((section) => (section.open = false));
     document.getElementById('builderViewport').value = 'desktop';
     setBuilderViewport();
     layout = structuredClone(doc.layout);
@@ -460,6 +460,15 @@ function applyKindConfig(cfg, distribution) {
     document.getElementById('formSubmitLabel').value = cfg.submitLabel || '';
     document.getElementById('formSuccessMessage').value = cfg.successMessage || '';
     document.getElementById('formHourlyLimit').value = cfg.hourlyLimit || '';
+    // Settings in use are never hidden behind a closed section.
+    const used = {
+        formLimits: cfg.hourlyLimit,
+        formPricingSection: cfg.pricing,
+        formStructure: cfg.onSuccessRedirect,
+        listMore: cfg.filters?.length || cfg.sortField || cfg.sortDir === 'asc' || (cfg.pageSize || 25) !== 25,
+        listAdvanced: cfg.actions?.length
+    };
+    for (const [id, value] of Object.entries(used)) if (value) document.getElementById(id).open = true;
 
     lookupOnboardStep = (cfg.matchFields || []).length === 0 && (cfg.resultFields || []).length === 0 ? 0 : -1;
     renderLookupOnboardNav();
@@ -724,7 +733,7 @@ function renderListCanvas() {
 
         const renderRow = document.createElement('label');
         renderRow.className = 'brow-field-label';
-        renderRow.innerText = 'Render expression (optional)';
+        renderRow.innerText = 'Display expression';
         const input = document.createElement('input');
         input.className = 'input input-sm mono';
         input.value = col.render || '';
@@ -733,7 +742,7 @@ function renderListCanvas() {
             col.render = input.value.trim();
         };
         renderRow.appendChild(input);
-        row.appendChild(renderRow);
+        row.append(ui.section('Advanced', col.render, renderRow));
 
         wireColumnDrag(row);
         canvas.appendChild(row);
@@ -2116,6 +2125,10 @@ function fieldProperties(name, column, row, open = true) {
     if (!designing) body.append(location);
     const controlled = field.isReadOnly || COMPUTED_TYPES.includes(field.dataType);
     let required, readOnly, initial, reference, bucket;
+    const more = ui.section(
+        'More options',
+        settings.defaultValue || settings.referenceLabel || settings.bucket || settings.readOnly
+    );
     if (controlled)
         body.append(ui.el('p', 'muted', { textContent: 'The table controls this value. Visitors cannot change it.' }));
     else {
@@ -2130,7 +2143,7 @@ function fieldProperties(name, column, row, open = true) {
                 options: [['', 'Use the current label'], ...labels.map((f) => [f.name, f.label || f.name])],
                 help: target?.name
             });
-            body.append(reference);
+            more.append(reference);
         } else if (field.dataType === 'file' && !formTableIsProxy) {
             bucket = ui.field('Store files in', {
                 type: 'select',
@@ -2147,7 +2160,7 @@ function fieldProperties(name, column, row, open = true) {
             bucket.ctrl.addEventListener('change', () => {
                 bucket.querySelector('.field-help').textContent = fileStorageHelp(bucket.ctrl.value);
             });
-            body.append(bucket);
+            more.append(bucket);
         } else if (
             !['array', 'json', 'multiselect', 'file', 'password', 'slug'].includes(field.dataType) &&
             !field.writeRule &&
@@ -2167,7 +2180,7 @@ function fieldProperties(name, column, row, open = true) {
                 placeholder: field.defaultValue || 'Use table default',
                 ...(options && { type: 'select', options: [['', 'Use table default'], ...options] })
             });
-            body.append(initial);
+            more.append(initial);
         }
         const conditional = row.showIf || layout.rows.some((parent) => parent.showIf && parent.rows?.includes(row));
         required = ui.field(conditional && !field.isRequired ? 'Required when visible' : 'Required', {
@@ -2177,7 +2190,8 @@ function fieldProperties(name, column, row, open = true) {
         });
         required.ctrl.disabled = field.isRequired;
         readOnly = ui.field('Read only', { type: 'checkbox', value: settings.readOnly });
-        body.append(required, readOnly);
+        more.append(readOnly);
+        body.append(required, more);
     }
     function update(changed) {
         const next = { ...layout.fieldSettings?.[name] };

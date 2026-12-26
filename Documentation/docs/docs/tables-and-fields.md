@@ -44,6 +44,8 @@ Nested members cannot be `calculated`, `derived`, `systemid`, `slug` or `passwor
 
 ## Constraints
 
+The field editor shows the name, label, type and **Required** first. **More options** and **Advanced** contain the other settings. A section opens by itself if one of its settings has a value.
+
 Every field has `Label`, `HelpText`, `DefaultValue`, `Min`, `Max` and `Pattern`, and these switches:
 
 - **Required**: rejects a write that leaves the field empty.

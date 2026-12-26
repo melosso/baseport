@@ -762,11 +762,22 @@ function openFieldEditor(fieldId) {
         settingSwitch('feRequired', f.isRequired, 'Required', 'Submissions without a value are rejected.')
     );
 
+    const bounded = (value) => value !== null && value !== undefined;
+    const more = ui.section(
+        'More options',
+        f.defaultValue || f.currency || f.isUnique || f.isHidden || [f.min, f.max, f.scale].some(bounded)
+    );
+    const advanced = ui.section(
+        'Advanced',
+        f.pattern || f.validationExpr || f.isIdentifier || f.readRule || f.writeRule || f.transitions
+    );
+    wrap.append(more, advanced);
+
     const defaultRow = document.createElement('div');
     defaultRow.id = 'feDefaultRow';
-    wrap.appendChild(defaultRow);
+    more.append(defaultRow);
     const instanceCurrency = (settingsData && settingsData.currency) || 'EUR';
-    wrap.appendChild(
+    more.append(
         fieldSelectRow(
             'Currency code',
             'feCurrency',
@@ -777,17 +788,18 @@ function openFieldEditor(fieldId) {
 
     const boundsRow = document.createElement('div');
     boundsRow.className = 'grid-form two';
+    boundsRow.id = 'feBoundsRow';
     boundsRow.appendChild(
         fieldInputRow('Minimum', 'feMin', f.min === null || f.min === undefined ? '' : String(f.min), '')
     );
     boundsRow.appendChild(
         fieldInputRow('Maximum', 'feMax', f.max === null || f.max === undefined ? '' : String(f.max), '')
     );
-    wrap.appendChild(boundsRow);
+    more.append(boundsRow);
     const boundsHint = document.createElement('p');
     boundsHint.className = 'sheet-note';
     boundsHint.id = 'feBoundsHint';
-    wrap.appendChild(boundsHint);
+    more.append(boundsHint);
 
     const scaleRow = fieldInputRow(
         'Decimal places',
@@ -796,31 +808,29 @@ function openFieldEditor(fieldId) {
         'Leave blank for no limit'
     );
     scaleRow.id = 'feScaleRow';
-    wrap.appendChild(scaleRow);
+    more.append(scaleRow);
 
-    wrap.appendChild(
-        fieldInputRow('Validation pattern (regex, optional)', 'fePattern', f.pattern, 'e.g. ^[A-Z]{2}[0-9]{9}$', true)
-    );
+    more.append(settingSwitch('feUnique', f.isUnique, 'Unique', 'Reject a submission whose value already exists.'));
+    more.append(settingSwitch('feHidden', f.isHidden, 'Hidden', 'Never shown on forms. You still see it in Records.'));
+    const transitionsRow = document.createElement('div');
+    transitionsRow.id = 'feTransitionsRow';
+    advanced.append(transitionsRow);
+
+    advanced.append(fieldInputRow('Format pattern', 'fePattern', f.pattern, 'e.g. ^[A-Z]{2}[0-9]{9}$', true));
     const patHint = document.createElement('p');
     patHint.className = 'sheet-note';
     patHint.id = 'fePatternHint';
-    patHint.innerText = 'Leave blank for no format check. Validated on submit and against the example value.';
-    wrap.appendChild(patHint);
+    patHint.innerText = 'A regular expression the whole answer must match.';
+    advanced.append(patHint);
 
-    wrap.appendChild(
-        fieldInputRow(
-            'Validation rule (JS expression, optional)',
-            'feValidationExpr',
-            f.validationExpr,
-            'data.Qty <= data.Stock',
-            true
-        )
+    advanced.append(
+        fieldInputRow('Validation rule', 'feValidationExpr', f.validationExpr, 'data.Qty <= data.Stock', true)
     );
     const valExprHint = document.createElement('p');
     valExprHint.className = 'expr-status';
     valExprHint.id = 'feValidationExprStatus';
-    wrap.appendChild(valExprHint);
-    wrap.appendChild(
+    advanced.append(valExprHint);
+    advanced.append(
         fieldInputRow(
             'Validation message',
             'feValidationMessage',
@@ -829,14 +839,11 @@ function openFieldEditor(fieldId) {
         )
     );
 
-    wrap.appendChild(
-        settingSwitch('feUnique', f.isUnique, 'Unique', 'Reject a submission whose value already exists.')
-    );
     const identifierRow = settingSwitch(
         'feIdentifier',
         f.isIdentifier,
         'Identifier',
-        'Offer this field as a match key in lookup forms. Requires Required.'
+        'Lets visitors look up a record by this field.'
     );
     identifierRow.ctrl.addEventListener('change', () => {
         if (!identifierRow.ctrl.checked) return;
@@ -846,12 +853,9 @@ function openFieldEditor(fieldId) {
             ui.toast('An identifier must be required, so every record can be found.');
         }
     });
-    wrap.appendChild(identifierRow);
-    wrap.appendChild(
-        settingSwitch('feHidden', f.isHidden, 'Hidden', 'Never shown on forms. You still see it in Records.')
-    );
-    wrap.appendChild(fieldInputRow('Read rule', 'feReadRule', f.readRule, "_USER_.role = 'consumer'", true));
-    wrap.appendChild(fieldInputRow('Write rule', 'feWriteRule', f.writeRule, '_ROW_.owner = _USER_.id', true));
+    advanced.append(identifierRow);
+    advanced.append(fieldInputRow('Read rule', 'feReadRule', f.readRule, "_USER_.role = 'consumer'", true));
+    advanced.append(fieldInputRow('Write rule', 'feWriteRule', f.writeRule, '_ROW_.owner = _USER_.id', true));
 
     const valPanel = document.createElement('div');
     valPanel.id = 'feValidation';
@@ -863,7 +867,7 @@ function openFieldEditor(fieldId) {
         ui.button('Validate', validateFieldEditor, { variant: 'btn-outline' }),
         ui.el('span', 'form-actions-spacer'),
         ui.button('Cancel', closeSheet, { variant: 'btn-outline' }),
-        ui.button('Apply to draft', saveFieldChanges, { title: 'Save fields on the table to commit this change.' })
+        ui.button('Apply', saveFieldChanges, { title: 'Save fields on the table to commit this change.' })
     );
 
     openSheet('Edit field · ' + f.name, wrap, actions);
@@ -878,9 +882,7 @@ function openFieldEditor(fieldId) {
         validateValidationExprLive();
     });
     debounceValidationExprValidate();
-    attachFieldExprAutocomplete(document.getElementById('feValidationExpr'), () =>
-        fieldDraft.filter((x) => String(fieldKey(x)) !== String(editingFieldId)).map((x) => x.name)
-    );
+    attachFieldExprAutocomplete(document.getElementById('feValidationExpr'), () => fieldDraft.map((x) => x.name));
     return;
 
     function syncFeDefault() {
@@ -896,7 +898,7 @@ function openFieldEditor(fieldId) {
         if (t === 'select' || t === 'multiselect') {
             const opts = currentOptionDraft();
             if (!opts.length) {
-                row.appendChild(fieldInputRow('Default value', 'feDefault', current, 'Define options above first'));
+                row.appendChild(fieldInputRow('Default value', 'feDefault', current, 'Add choices first'));
                 return;
             }
             if (t === 'select') {
@@ -958,6 +960,19 @@ function openFieldEditor(fieldId) {
         document.getElementById('feScaleRow').classList.toggle('hidden', t !== 'number' && t !== 'currency');
         const hint = document.getElementById('feBoundsHint');
         if (!hint) return;
+        const bounds = [
+            'number',
+            'currency',
+            'text',
+            'longtext',
+            'richtext',
+            'slug',
+            'password',
+            'json',
+            'array'
+        ].includes(t);
+        document.getElementById('feBoundsRow').classList.toggle('hidden', !bounds);
+        hint.classList.toggle('hidden', !bounds);
         hint.innerText =
             t === 'number' || t === 'currency'
                 ? 'Smallest and largest accepted value. Leave blank for no bound.'
@@ -965,9 +980,7 @@ function openFieldEditor(fieldId) {
                   ? 'Shortest and longest accepted length in characters. Leave blank for no bound.'
                   : t === 'slug' || t === 'password' || t === 'json'
                     ? 'Longest accepted length in characters (Minimum is ignored). Leave blank for no bound.'
-                    : t === 'array'
-                      ? 'Most items accepted (Minimum is ignored). Leave blank for no bound.'
-                      : 'Bounds do not apply to this type.';
+                    : 'Most items accepted (Minimum is ignored). Leave blank for no bound.';
     }
 
     function syncFeConfig() {
@@ -975,6 +988,8 @@ function openFieldEditor(fieldId) {
         syncComputedGuards(t);
         const row = document.getElementById('feCfgRow');
         row.innerHTML = '';
+        const transitions = document.getElementById('feTransitionsRow');
+        transitions.replaceChildren();
         if (t === 'calculated' || t === 'derived') {
             row.appendChild(
                 fieldInputRow(
@@ -1000,24 +1015,21 @@ function openFieldEditor(fieldId) {
                 fieldDraft.filter((x) => String(fieldKey(x)) !== String(editingFieldId)).map((x) => x.name)
             );
         } else if (t === 'select' || t === 'multiselect') {
-            row.appendChild(
-                fieldInputRow(
-                    'Options (comma separated; use \\, for a literal comma)',
-                    'feConfig',
-                    (() => {
-                        try {
-                            const o = JSON.parse(f.optionsJson || '[]');
-                            return Array.isArray(o) ? joinOptions(o) : '';
-                        } catch (e) {
-                            return '';
-                        }
-                    })(),
-                    'red, blue, green'
-                )
+            let options = [];
+            try {
+                options = JSON.parse(f.optionsJson || '[]');
+            } catch (e) {}
+            row.append(
+                ui.field('Choices', {
+                    id: 'feConfig',
+                    value: Array.isArray(options) ? joinOptions(options) : '',
+                    placeholder: 'red, blue, green',
+                    help: 'Separate choices with commas. Write \\, for a comma inside a choice.'
+                })
             );
             document.getElementById('feConfig').addEventListener('input', syncFeDefault);
             if (t === 'select')
-                row.append(
+                transitions.append(
                     ui.field('Allowed changes', {
                         id: 'feTransitions',
                         type: 'textarea',
@@ -1074,11 +1086,6 @@ function openFieldEditor(fieldId) {
             row.appendChild(lab);
         } else if (t === 'array' || t === 'json') {
             row.appendChild(subSchemaEditor(f, t === 'array'));
-        } else {
-            const hint = document.createElement('p');
-            hint.className = 'sheet-note';
-            hint.innerText = 'No additional configuration needed for this type.';
-            row.appendChild(hint);
         }
     }
 
@@ -1292,7 +1299,7 @@ async function saveFieldChanges() {
         return;
     }
     if (newValidationExpr) {
-        const fieldNames = fieldDraft.filter((x) => String(fieldKey(x)) !== String(editingFieldId)).map((x) => x.name);
+        const fieldNames = fieldDraft.map((x) => (x === draft ? newName : x.name));
         const r = await fetch('/api/_admin/validate-expression', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
