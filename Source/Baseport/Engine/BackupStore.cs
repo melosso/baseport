@@ -112,6 +112,8 @@ public static class BackupStore
         await FileStore.ReclaimGate.WaitAsync(ct);
         try
         {
+            // VACUUM INTO accepts an empty file and keeps its mode.
+            await PrivateFiles.Create(snapshot).DisposeAsync();
             await using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = source, Pooling = false }.ToString()))
             {
                 await conn.OpenAsync(ct);

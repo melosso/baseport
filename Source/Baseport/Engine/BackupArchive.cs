@@ -50,7 +50,7 @@ public static class BackupArchive
             sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(db, ct));
 
         var entries = new List<BackupEntry>(files.Count);
-        await using (var stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await using (var stream = PrivateFiles.Create(target))
         await using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
         {
             foreach (var (entry, source) in files)

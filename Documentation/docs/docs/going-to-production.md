@@ -90,6 +90,8 @@ The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the fi
 
 Each snapshot passes `PRAGMA integrity_check` before it is archived. A failed check keeps the older archives and fails the job. Retention prunes only after a good archive exists, and one backup runs at a time.
 
+On Linux the database and the archives are readable only by the account that runs Baseport (mode `600`), and every start applies this to existing files. A copy script needs that account or root.
+
 `backups/` is on the same disk as the database; copy it off the host, or enable **Export to S3** (**Settings > Backups**: bucket, region, optional endpoint for S3-compatible storage, prefix, access key and secret). Keep the bucket private: an archive holds password hashes, encrypted proxy tokens and the `keys/` ring that decrypts them. The S3 copy leaves out `baseport.key`: whoever holds that key can sign tokens for any account. Restoring an S3 archive therefore ends every session.
 
 Restore an archive into a scratch directory once a quarter, start Baseport on it and sign in. An archive that was never restored is not a verified backup.

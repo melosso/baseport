@@ -124,6 +124,7 @@ try
 
     var dbSource = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;
     var dbFile = Path.GetFullPath(dbSource == ":memory:" ? "baseport.db" : dbSource);
+    if (dbSource != ":memory:") PrivateFiles.Restrict(dbFile);
     builder.Services.AddDataProtection()
         .SetApplicationName("Baseport")
         .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(Path.GetDirectoryName(dbFile)!, "keys")));

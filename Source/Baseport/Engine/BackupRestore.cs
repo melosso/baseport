@@ -15,7 +15,7 @@ public static class BackupRestore
 
         var dataDir = Path.GetDirectoryName(data.Database)!;
         var staging = Path.Combine(dataDir, $"restore-staging-{DateTime.UtcNow:yyyyMMddHHmmssfff}");
-        Directory.CreateDirectory(staging);
+        PrivateFiles.CreateDirectory(staging);
         try
         {
             var (plan, problem) = archive.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
@@ -38,7 +38,7 @@ public static class BackupRestore
     private static async Task<(RestorePlan?, string?)> StageDatabaseAsync(string archive, string staging, CancellationToken ct)
     {
         await using (var input = File.OpenRead(archive))
-        await using (var output = File.Create(Path.Combine(staging, BackupArchive.DatabaseEntry)))
+        await using (var output = PrivateFiles.Create(Path.Combine(staging, BackupArchive.DatabaseEntry)))
             await input.CopyToAsync(output, ct);
         return (new RestorePlan(archive, staging, DatabaseOnly: true, SigningKey: false, new FileInfo(archive).Length), null);
     }
@@ -85,7 +85,8 @@ public static class BackupRestore
 
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await using var input = await entry.OpenAsync(ct);
-                await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite);
+                var isPublic = entry.FullName.StartsWith("uploads/", StringComparison.Ordinal) && !entry.FullName.StartsWith("uploads/private/", StringComparison.Ordinal);
+                await using var output = isPublic ? new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite) : PrivateFiles.Create(target);
                 if (await CopyCappedAsync(input, output, file.Bytes, ct) != file.Bytes)
                     return (null, $"The archive entry {entry.FullName} does not match the size its manifest gives.");
                 if (file.Sha256 is null) continue;
@@ -149,7 +150,7 @@ public static class BackupRestore
     {
         var dataDir = Path.GetDirectoryName(data.Database)!;
         var aside = Path.Combine(dataDir, $"restore-previous-{DateTime.UtcNow:yyyyMMddHHmmssfff}");
-        Directory.CreateDirectory(aside);
+        PrivateFiles.CreateDirectory(aside);
 
         var current = new List<string> { data.Database, data.Database + "-wal", data.Database + "-shm" };
         if (!plan.DatabaseOnly) current.AddRange([data.Uploads, data.Keys, data.SigningKey]);
