@@ -172,7 +172,7 @@
                         <div class="form-shape hidden" id="formPricing"></div>
                     </details>
                     <details class="form-section">
-                        <summary>After submission</summary>
+                        <summary>Submissions</summary>
                         <div class="setting-row">
                             <div class="setting-label"><label for="formSubmitLabel">Button text</label></div>
                             <input type="text" id="formSubmitLabel" class="input" maxlength="40" placeholder="Submit" />
@@ -203,6 +203,23 @@
                                     placeholder="'/thanks?id=' + data.Id"
                                 />
                             </div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-label">
+                                <label for="formHourlyLimit">Most submissions per hour</label>
+                                <p class="muted">
+                                    Pauses the form for everyone when reached. Leave blank for no limit.
+                                </p>
+                            </div>
+                            <input
+                                type="number"
+                                id="formHourlyLimit"
+                                class="input"
+                                min="1"
+                                max="100000"
+                                step="1"
+                                placeholder="No limit"
+                            />
                         </div>
                     </details>
                     <details class="form-section" id="formStructure">

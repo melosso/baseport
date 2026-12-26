@@ -138,6 +138,7 @@ function loadFormsModule() {
         'lookupStepNotFound',
         'formSuccessRedirect',
         'formSubmitLabel',
+        'formHourlyLimit',
         'formSuccessMessage',
         'formNoTables',
         'formSetup'

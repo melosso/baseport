@@ -6,6 +6,20 @@ namespace Baseport;
 
 internal static class FormSubmission
 {
+    internal const string HourlyLimit = "hourlyLimit";
+
+    // Call inside the write transaction, so parallel submissions cannot pass the limit together.
+    internal static async Task<IResult?> LimitRefusalAsync(AppDbContext db, HttpContext ctx, FormConfig form, CancellationToken ct)
+    {
+        if (QueryEngine.ParseConfig(form.ConfigJson)[HourlyLimit] is not { } value) return null;
+        var since = DateTime.UtcNow.AddHours(-1);
+        var recent = await db.SubmissionReceipts.CountAsync(r => r.FormId == form.Id && r.ResultTag == null && r.CreatedAt > since, ct);
+        if (recent < value.GetValue<int>()) return null;
+        AuditLogMiddleware.Note(ctx, "Hourly form limit reached");
+        ctx.Response.Headers.RetryAfter = "3600";
+        return ApiProblems.Write(ctx, ApiProblem.TooManyRequests, "This form has reached its hourly limit. Try again later.");
+    }
+
     internal sealed record Result(SubmissionReceipt? Receipt, IResult? Error, long AddedBytes = 0);
 
     internal static async Task SaveRecordAsync(AppDbContext db, FormConfig form, TableDefinition table, string id, JsonObject obj, CancellationToken ct, string? actorId = null)
@@ -62,6 +76,7 @@ internal static class FormSubmission
             return Fail(ApiProblem.Conflict, "This key already belongs to a different submission.");
         if (previous != null && published.Policy != null &&
             !await RecordAccess.AllowsAsync(db, table, fields, Permission.Read, caller, previous.RecordId)) return new(null, Results.NotFound());
+        if (previous is null && await LimitRefusalAsync(db, ctx, form, ct) is { } full) return new(null, full);
         if (request.Children.Any(p => !plan.Children.Any(c => c.ComponentId == p.Key)))
             return Fail(ApiProblem.BadRequest, "Unknown child component.");
 

@@ -340,4 +340,6 @@ Public form routes are rate limited per client and per form.
 | List and `/f/{formId}` | 60         |
 | Schema                 | 60         |
 
+**Most submissions per hour** (`config.hourlyLimit`, 1 to 100,000, off by default) is a limit for the whole form. It counts accepted submissions from all visitors in the last hour. Further submissions return 429 until older ones pass the hour. A retry with the same `Idempotency-Key` still returns its receipt. Choose a limit well above normal traffic: an attacker who reaches it also stops real visitors. A proxy table does not support this limit.
+
 Behind a reverse proxy, `Baseport__TrustForwardedHeaders=true` is required; without it every visitor shares one budget. See [Going to production](/docs/going-to-production).

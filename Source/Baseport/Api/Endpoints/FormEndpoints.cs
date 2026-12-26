@@ -218,6 +218,7 @@ $$"""
             if (current.Form.PublishedRevision != loaded.Form.PublishedRevision || current.Table.IsProxy != loaded.Table.IsProxy)
                 return RevisionConflict(ctx);
             var (_, table, fields, plan) = current;
+            if (!table.IsProxy && await FormSubmission.LimitRefusalAsync(db, ctx, current.Form, ct) is { } full) return full;
             inputs = fields.Where(f => plan.Renders(f) && FormPlan.Editable(f) && f.Name != table.ScopeField).ToList();
             FormPlan.KeepInputs(obj, inputs);
             if (!plan.ApplyConditions(obj, inputs)) return Results.NotFound();
@@ -281,7 +282,8 @@ $$"""
             var (_, table, _, plan) = loaded;
             if (plan.ChildFor(childTable) is not { } childPlan) return Results.NotFound();
             if (!loaded.Methods.Submit) return MethodRefused(ctx, loaded.Methods);
-            if (loaded.Policy != null || plan.RequiresSubmission) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
+            // Rows sent here have no receipt, so a limited form cannot count them.
+            if (loaded.Policy != null || plan.RequiresSubmission || QueryEngine.ParseConfig(loaded.Form.ConfigJson).ContainsKey(FormSubmission.HourlyLimit)) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Submit this form and its rows together.");
             if (string.IsNullOrWhiteSpace(refId)) return Results.BadRequest(new { errors = new[] { "refId is required." } });
 
             if (!FormAccess.AllowsChild(ctx, loaded.Form, loaded.Caller, refId)) return Results.NotFound();

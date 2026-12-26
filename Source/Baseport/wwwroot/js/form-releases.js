@@ -186,6 +186,7 @@ function contractDetails(body, contract, doc) {
         );
     if (doc.config.submitLabel) formProperty(body, 'Button text', doc.config.submitLabel);
     if (doc.config.successMessage) formProperty(body, 'Message after sending', doc.config.successMessage);
+    if (doc.config.hourlyLimit) formProperty(body, 'Hourly limit', `${doc.config.hourlyLimit} submissions`);
     if (doc.config.onSuccessRedirect) formProperty(body, 'Opens another page', doc.config.onSuccessRedirect);
 }
 
@@ -249,6 +250,7 @@ async function reviewForm() {
                     {
                         title: 'formTitle',
                         'config.audience': 'formAudience',
+                        'config.hourlyLimit': 'formHourlyLimit',
                         'config.ownerField': 'formOwner',
                         'config.statusField': 'formStatus',
                         ...(issue.path.startsWith('config.pricing') && { [issue.path]: 'formPricingLines' })

@@ -322,6 +322,8 @@ public static class FormDraftEndpoints
         if ((document.Distribution ?? form.Distribution) != FormDistribution.Standalone &&
             (!document.Config.TryGetProperty("audience", out var audience) || audience.ToString() != "authenticated"))
             issues.Add(new("distribution.audience", form.Id, "config.audience", "A form that is only available in apps requires sign-in."));
+        if (table.IsProxy && document.Config.TryGetProperty(FormSubmission.HourlyLimit, out _))
+            issues.Add(new("limit.proxy", form.Id, "config.hourlyLimit", "Remove the hourly limit. A proxy table does not count submissions."));
         issues.AddRange(await FormEndpoints.ValidateDefinitionAsync(db, review.Document.Candidate(form), table, ct));
         return review with { Diagnostics = issues };
     }

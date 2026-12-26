@@ -829,6 +829,9 @@ public static class FieldValidation
 
         foreach (var problem in new[] { TextProblem(config, "submitLabel", 40), TextProblem(config, "successMessage", 500) })
             if (problem != null) errs.Add(problem);
+        if (config.TryGetProperty(FormSubmission.HourlyLimit, out var hourly) &&
+            (hourly.ValueKind != JsonValueKind.Number || !hourly.TryGetInt32(out var limit) || limit is < 1 or > 100_000))
+            errs.Add("Set the hourly limit to a whole number from 1 to 100000.");
 
         var actions = FormActions.Parse(form.Actions);
         if (form.IsReadOnly && actions.Contains(FormActions.Submit))

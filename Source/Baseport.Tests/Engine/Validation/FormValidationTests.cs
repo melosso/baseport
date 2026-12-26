@@ -40,6 +40,11 @@ public class FormValidationTests
     [InlineData("""{"submitLabel":5}""", "[]", "'submitLabel' must be text")]
     [InlineData("""{"successMessage":{"html":"x"}}""", "[]", "'successMessage' must be text")]
     [InlineData("""{"submitLabel":"01234567890123456789012345678901234567890"}""", "[]", "'submitLabel' is too long")]
+    [InlineData("""{"hourlyLimit":0}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":100001}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":1.5}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":"5"}""", "[]", "hourly limit")]
+    [InlineData("""{"hourlyLimit":null}""", "[]", "hourly limit")]
     [InlineData("{}", """{"rows":[{"t":"text"}]}""", "enter a heading or text")]
     [InlineData("{}", """{"rows":[{"t":"text","text":["x"]}]}""", "'text' must be text")]
     public void FormRejectsInvalidTextAndMessages(string config, string layout, string error)

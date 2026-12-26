@@ -68,6 +68,7 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<Record>().ToTable("_records");
         modelBuilder.Entity<SubmissionReceipt>().ToTable("_form_receipts").HasIndex(r => r.KeyHash).IsUnique();
         modelBuilder.Entity<SubmissionReceipt>().HasIndex(r => new { r.FormId, r.PublishedRevision });
+        modelBuilder.Entity<SubmissionReceipt>().HasIndex(r => new { r.FormId, r.CreatedAt });
         modelBuilder.Entity<OrderRevision>().ToTable("_order_revisions").HasIndex(r => new { r.RecordId, r.Revision }).IsUnique();
         modelBuilder.Entity<OrderRevision>().HasIndex(r => r.ReceiptId).IsUnique();
         modelBuilder.Entity<FormRelease>().ToTable("_form_releases").HasIndex(r => new { r.FormId, r.Version }).IsUnique();

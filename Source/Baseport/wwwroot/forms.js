@@ -459,6 +459,7 @@ function applyKindConfig(cfg, distribution) {
     document.getElementById('formSuccessRedirect').value = cfg.onSuccessRedirect || '';
     document.getElementById('formSubmitLabel').value = cfg.submitLabel || '';
     document.getElementById('formSuccessMessage').value = cfg.successMessage || '';
+    document.getElementById('formHourlyLimit').value = cfg.hourlyLimit || '';
 
     lookupOnboardStep = (cfg.matchFields || []).length === 0 && (cfg.resultFields || []).length === 0 ? 0 : -1;
     renderLookupOnboardNav();
@@ -972,6 +973,8 @@ function collectConfig() {
             cfg.onSuccessRedirect = document.getElementById('formSuccessRedirect').value.trim();
             cfg.submitLabel = document.getElementById('formSubmitLabel').value.trim();
             cfg.successMessage = document.getElementById('formSuccessMessage').value.trim();
+            const limit = document.getElementById('formHourlyLimit').value.trim();
+            if (limit) cfg.hourlyLimit = Number(limit);
         }
         return cfg;
     }
