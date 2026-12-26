@@ -33,16 +33,16 @@ SITES = {
             "/": {
                 "title": "My orders",
                 "forms": [
-                    ("My orders", ["Orders - Overview status open", "Open orders"]),
-                    ("Place an order", ["Orders - Create new", "Place an order"]),
-                    ("Become a customer", ["Customers - Create new", "Become a customer"]),
+                    ("My orders", ["Open orders"]),
+                    ("Place an order", ["Place an order"]),
+                    ("Become a customer", ["Become a customer"]),
                 ],
             },
             "/order": {
                 "title": "View order",
                 "forms": [
-                    ("View order", ["Orders - Look up", "Track your order"]),
-                    ("Order lines", ["OrderLines - Overview", "Order lines"]),
+                    ("View order", ["Track your order"]),
+                    ("Order lines", ["Order lines"]),
                 ],
             },
         },
@@ -57,31 +57,31 @@ SITES = {
             "/": {
                 "title": "Open orders worklist",
                 "forms": [
-                    ("Open orders worklist", ["Orders - Worklist", "Orders - Overview status open"]),
+                    ("Open orders worklist", ["Open orders"]),
                 ],
             },
             "/order-lines": {
                 "title": "Order lines",
                 "forms": [
-                    ("Order lines", ["OrderLines - Overview", "Order lines"]),
+                    ("Order lines", ["Order lines"]),
                 ],
             },
             "/catalogue": {
                 "title": "Product catalogue",
                 "forms": [
-                    ("Product catalogue", ["Products - Catalogue", "Catalogue"]),
+                    ("Product catalogue", ["Catalogue"]),
                 ],
             },
             "/stock": {
                 "title": "Stock on hand",
                 "forms": [
-                    ("Stock on hand", ["StockLevels - By location", "Products - Stock"]),
+                    ("Stock on hand", ["Stock on hand"]),
                 ],
             },
             "/shipments": {
                 "title": "Shipments",
                 "forms": [
-                    ("Shipments", ["Shipments - Overview"]),
+                    ("Shipments", ["Shipments"]),
                 ],
             },
         },

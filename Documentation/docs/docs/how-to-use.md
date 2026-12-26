@@ -80,4 +80,4 @@ Two switches are checked before access rules:
 
 ## Demo data
 
-`./POPULATE.sh` (source checkout) creates products, customers, orders and order lines with references between them: about 294,000 rows in roughly twenty seconds. `SCALE=0.05` reduces this to 15,000 rows.
+`./POPULATE.sh` (source checkout) creates products, customers, orders and order lines with references between them: about 294,000 rows in roughly twenty seconds. `SCALE=0.05` reduces this to 15,000 rows. It also creates ten public forms and the **Sales desk** app, and turns on public sign-in for that app.
