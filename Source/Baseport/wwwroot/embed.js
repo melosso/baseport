@@ -1218,7 +1218,9 @@
                 const action = custom.find(visible);
                 submit.hidden = !checking || (!preview && custom.length > 0 && !action);
                 submit.textContent = preview
-                    ? 'Check answers'
+                    ? custom.length
+                        ? 'Check answers'
+                        : submitLabel || 'Submit'
                     : editing
                       ? 'Save changes'
                       : action?.textContent || submitLabel || 'Submit';
@@ -1278,7 +1280,7 @@
                 );
                 return false;
             }
-            if (confirm) toast('These answers pass the checks in this browser.', 'success');
+            if (confirm) toast('These answers are complete. Test does not save them.', 'success');
             return true;
         }
 
@@ -1419,7 +1421,11 @@
                 const check = document.createElement('button');
                 check.type = 'button';
                 check.dataset.checkAnswers = '';
-                check.textContent = 'Check answers';
+                check.textContent = hasSubmitButton
+                    ? 'Check answers'
+                    : formConfig.requiresQuote
+                      ? 'Review order'
+                      : cfg.submitLabel || 'Submit';
                 check.onclick = () => {
                     clearInvalid();
                     checkAnswers(formEl, true);

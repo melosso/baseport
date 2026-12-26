@@ -40,17 +40,20 @@ public static class FragmentEndpoints
             var html = new StringBuilder();
             foreach (var t in ordered)
             {
-                html.Append($"<tr class=\"row-link\"{Html.Click("navigate", $"/tables/{t.Id}")}>")
+                var count = recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0;
+                // An empty table opens on its fields.
+                var target = $"/tables/{t.Id}" + (count > 0 ? "/records" : "");
+                html.Append($"<tr class=\"row-link\"{Html.Click("navigate", target)}>")
                     .Append(Html.RawCell(Html.Object("table", "blue", t.Name) + (t.IsProxy ? " " + Html.Badge("proxy") : "")))
                     .Append(Description(t.Description))
                     .Append(Html.RawCell(Html.Num(t.Fields.Count), "r"))
                     .Append(Html.RawCell(Html.Num(formCounts.FirstOrDefault(f => f.TableId == t.Id)?.Count ?? 0), "r"))
-                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.Num(recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0), "r"))
+                    .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.Num(count), "r"))
                     .Append(Html.RawCell(t.ApiEnabled ? $"<code>{Html.Text(t.ApiName)}</code>" : Html.Muted("Off")))
                     .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") : Html.BytesHtml(DataSize(t)), "r"))
                     .Append(Html.RawCell(t.IsProxy ? Html.Muted("-") :
                         $"<span class=\"muted\" title=\"Estimated from row and index-column counts; SQLite's dbstat isn't compiled into this build, this isn't an exact measurement.\">~{Html.BytesHtml(IndexSize(t))}</span>", "r"))
-                    .Append(Open($"/tables/{t.Id}"))
+                    .Append(Open(target))
                     .Append("</tr>");
             }
             return Results.Text(html.ToString(), Fragment);

@@ -457,12 +457,12 @@ async function run() {
                 await phoneWidth();
                 await click('formPreviewBtn');
                 const answer = (name) => p.locator('.baseport-embed [data-name=' + name + ']');
-                await button('Check answers').waitFor();
+                await p.locator('.baseport-embed [data-check-answers]:visible').waitFor();
                 assert.equal(await p.locator('#formCanvas button[type=submit]').count(), 0);
                 assert.equal(await field('Name').count(), 0);
                 // The server evaluates conditions in Test, so the button moves when Details hides.
                 await answer('Details').waitFor({ state: 'hidden' });
-                await button('Check answers').click();
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 await p.locator('[data-name=Name].baseport-invalid').waitFor();
                 await p.getByText(/Account name is required/).waitFor();
                 await answer('Name').fill('Sample only');
@@ -476,7 +476,7 @@ async function run() {
                 await answer('Country').selectOption('Other');
                 await answer('Details').waitFor();
                 assert.equal(await answer('Details').inputValue(), '');
-                await button('Check answers').click();
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 await p.locator('[data-name=Details].baseport-invalid').waitFor();
                 await shot('test');
                 await click('formPreviewBtn');
@@ -657,7 +657,7 @@ async function run() {
                 await answer('Details').fill('Test');
                 await next.click();
                 await review.getByText('Test', { exact: true }).waitFor();
-                await button('Check answers').click();
+                await p.locator('.baseport-embed [data-check-answers]:visible').click();
                 assert.equal(writes(), 0);
                 await click('formPreviewBtn');
                 await field('Name').waitFor();

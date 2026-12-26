@@ -720,6 +720,7 @@ const ui = (() => {
 
         search.addEventListener('blur', () => {
             setTimeout(() => {
+                if (document.activeElement === search) return;
                 closeList();
                 if (!hidden.value && pendingValue) {
                     hidden.value = pendingValue;
