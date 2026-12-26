@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { firefox } = require('playwright');
 
+// node Scripts/test-form-editor.js --width=375 runs one width, so both can run at the same time.
+const only = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8));
 const before = process.argv.includes('--baseline');
 let legacy = before;
 const root = 'Source/Baseport/wwwroot';
@@ -33,7 +35,7 @@ async function run() {
     console.log('Firefox', browser.version());
     const failures = [];
     try {
-        for (const width of [1280, 375]) {
+        for (const width of only ? [only] : [1280, 375]) {
             const p = await browser.newPage({ viewport: { width, height: 840 }, hasTouch: width === 375 });
             p.setDefaultTimeout(5000);
             const errors = [],
@@ -780,6 +782,8 @@ async function run() {
                     const pending = response();
                     await button('Submit').click();
                     assert.equal((await pending).status(), 200);
+                    await p.getByText('Thank you').waitFor();
+                    await button('Send another response').click();
                     await answer('Name').waitFor();
                     assert.equal(await answer('Name').inputValue(), '');
                     assert.equal(await items.locator('tbody tr').count(), 0);
@@ -802,7 +806,7 @@ async function run() {
     } catch (e) {
         console.error(e);
         const page = browser.contexts().at(-1)?.pages().at(-1);
-        if (page) await page.screenshot({ path: output + '/error.png' });
+        if (page) await page.screenshot({ path: output + '/error-' + (only || 'all') + '.png' });
         throw e;
     } finally {
         await browser.close();

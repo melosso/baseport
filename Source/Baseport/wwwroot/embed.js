@@ -93,6 +93,7 @@
                 width: 100%;
             }
             .baseport-embed form { margin: 0; }
+            .baseport-embed label + small, .baseport-embed .baseport-ms + small { display: block; margin: -.5rem 0 .75rem; color: var(--baseport-muted); }
             .baseport-toasts { position: fixed; bottom: 1rem; right: 1rem; z-index: 2147483000; display: flex; flex-direction: column; gap: .5rem; max-width: min(24rem, calc(100vw - 2rem)); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: .875rem; }
             .baseport-toast { padding: .625rem .75rem; border-radius: .5rem; color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / .18); cursor: pointer; }
             .baseport-toast-success { background: #2d9d5f; }
@@ -220,6 +221,7 @@
             .baseport-embed .baseport-sheet-actions { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: .5rem; margin: 0 -1.25rem; padding: .75rem 1.25rem; background: var(--baseport-surface); border-top: 1px solid var(--baseport-border); }
             .baseport-embed .baseport-sheet-actions button { margin: 0; }
             @media (max-width: 40rem) { .baseport-embed [data-row-form] :is(th, td):nth-child(n + 3):not(:last-child) { display: none; } }
+            @media (max-width: 40rem) { .baseport-toasts { top: 1rem; bottom: auto; left: 1rem; } }
             @media (max-width: 40rem) { .baseport-embed .baseport-sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: .75rem .75rem 0 0; } }
             .baseport-embed [data-review] dt { font-size: .875rem; }
             .baseport-embed [data-review] dd { margin: 0; font-weight: 500; white-space: pre-wrap; }
@@ -261,6 +263,12 @@
                 min-width: 0;
             }
             .baseport-group legend { font-weight: 600; font-size: .875rem; padding: 0 .25rem; color: inherit; }
+            .baseport-group > small { display: block; margin: 0 0 .75rem; color: var(--baseport-muted); }
+            .baseport-text h4 { margin: 0 0 .25rem; }
+            .baseport-text p { white-space: pre-line; }
+            .baseport-embed [data-receipt] { outline: none; }
+            .baseport-embed [data-receipt] p { margin: 0 0 1rem; white-space: pre-line; }
+            .baseport-embed [data-receipt] a { display: block; margin: 0 0 1rem; }
             .baseport-subtotal {
                 display: flex;
                 justify-content: space-between;
@@ -457,6 +465,7 @@
             );
         }
         let pendingChildTables = [];
+        const objectInputs = new Map();
         const referenceLabels = rowEditor?.labels ?? new Map();
 
         const TEXT_LENGTH_TYPES = new Set(['text', 'longtext', 'richtext', 'slug', 'email', 'url', 'password']);
@@ -485,7 +494,11 @@
               : fetch(`${api}/schema`).then((res) => (res.ok ? res.json() : Promise.reject(res.status)));
         const rendered = schema
             .then((data) =>
-                (usesPreact(data.form.layoutJson) ? ensurePreactHtm(apiBase) : Promise.resolve()).then(() => data)
+                (usesPreact(data.form.layoutJson) ||
+                data.table.fields.some((f) => f.dataType === 'array' && arrayColumns(f))
+                    ? ensurePreactHtm(apiBase)
+                    : Promise.resolve()
+                ).then(() => data)
             )
             .then(async (data) => {
                 tableSchema = data.table;
@@ -632,8 +645,13 @@
 
         function displayValue(v) {
             if (v === null || v === undefined || v === '') return '-';
-            if (Array.isArray(v)) return v.join(', ');
-            if (typeof v === 'object') return JSON.stringify(v);
+            if (typeof v === 'object')
+                return (
+                    Object.values(v)
+                        .map(displayValue)
+                        .filter((text) => text !== '-')
+                        .join(', ') || '-'
+                );
             return String(v);
         }
 
@@ -1077,7 +1095,7 @@
         }
 
         // Pages hide their content for navigation only. Conditions alone remove answers.
-        function stepNavigation(pages, table) {
+        function stepNavigation(pages, table, submitLabel) {
             formEl.noValidate = true;
             const review = document.createElement('section');
             review.dataset.review = '';
@@ -1103,7 +1121,7 @@
                 current;
             const visible = (el) => !el.closest('[hidden][data-show-if]');
             const content =
-                '[data-name], .baseport-table, .baseport-subtotal, .baseport-readonly, button:not([data-submit-action])';
+                '[data-name], .baseport-text, .baseport-table, .baseport-subtotal, .baseport-readonly, button:not([data-submit-action])';
 
             function summarize() {
                 review.replaceChildren();
@@ -1186,7 +1204,7 @@
                     ? 'Check answers'
                     : editing
                       ? 'Save changes'
-                      : action?.textContent || 'Submit';
+                      : action?.textContent || submitLabel || 'Submit';
                 if (checking) summarize();
                 else review.replaceChildren();
                 if (focus) progress.focus();
@@ -1317,21 +1335,29 @@
                 parent.append(formEl);
                 return;
             }
-            if (stepped && !preview?.design) navigation = stepNavigation(pages, table);
+            if (stepped && !preview?.design) navigation = stepNavigation(pages, table, cfg.submitLabel);
             if (!rowEditor && !navigation && !hasSubmitButton && (!preview || preview.design)) {
                 const saveBtn = document.createElement('button');
                 saveBtn.type = 'submit';
                 saveBtn.dataset.save = '';
                 saveBtn.disabled = !!preview;
-                saveBtn.innerText = formConfig.requiresQuote ? 'Review order' : editing ? 'Save changes' : 'Submit';
+                saveBtn.innerText = formConfig.requiresQuote
+                    ? 'Review order'
+                    : editing
+                      ? 'Save changes'
+                      : cfg.submitLabel || 'Submit';
                 formEl.appendChild(saveBtn);
             }
 
             formEl.addEventListener('input', (e) => {
                 if (navigation || e.target.closest?.('[data-lines]')) clearInvalid();
                 else if (e.target && e.target.classList) {
-                    e.target.classList.remove('baseport-invalid');
-                    e.target.removeAttribute('aria-invalid');
+                    const object = e.target.closest?.('.baseport-object');
+                    for (const el of [e.target, ...(object?.querySelectorAll('.baseport-invalid') || [])]) {
+                        el.classList.remove('baseport-invalid');
+                        el.removeAttribute('aria-invalid');
+                    }
+                    if (!formEl.querySelector('.baseport-invalid')) validationMessage?.remove();
                 }
                 triggerReactiveUpdate();
             });
@@ -1424,14 +1450,16 @@
             function refused(res) {
                 closeQuote();
                 const block = pendingChildTables.find((entry) => entry.id === res.componentId);
-                const message = res.errors?.join(' ') || 'Submit failed. Please try again.';
+                const message =
+                    res.errors?.map((text) => withLabels(text, block?.columns || tableSchema.fields)).join(' ') ||
+                    'Submit failed. Try again.';
                 if (block) {
                     const input = block.markInvalid(res.rowIndex, res.invalid || []);
                     const at = res.rowIndex == null ? '' : `, row ${res.rowIndex + 1}`;
                     validationMessage = toast(`${block.name}${at}. ${message}`, 'error');
                     return input;
                 }
-                markInvalid(res.invalid || []);
+                markInvalid(res.invalid, res.errors);
                 validationMessage = toast(message, 'error');
                 return invalidTarget(formEl.querySelector('.baseport-invalid'));
             }
@@ -1547,36 +1575,45 @@
                                 return;
                             }
                         }
-                        toast('Thanks, your submission was received.', 'success');
                         closeQuote();
                         accepted = undefined;
                         if (portal) window.dispatchEvent(new CustomEvent('baseport:saved'));
-                        if (portal?.close && !res.order) return portal.close();
-                        if (res.order) {
-                            const receipt = orderSummary(res.order.amounts, 'Order received');
-                            const reference = document.createElement('p');
-                            reference.textContent = 'Reference ' + res.order.reference;
-                            receipt.children[0].after(reference);
-                            if (canOpen) recordLink(receipt, res.recordId);
-                            receipt.dataset.receipt = '';
-                            formEl.before(receipt);
-                            const again = document.createElement('button');
-                            again.type = 'button';
-                            again.className = 'baseport-btn-custom';
-                            again.textContent = 'Place another order';
-                            again.onclick = () => {
-                                receipt.remove();
-                                formEl.hidden = false;
-                                formEl.querySelector('input, select, textarea, button')?.focus();
-                            };
-                            receipt.append(again);
-                            formEl.hidden = true;
-                            receipt.tabIndex = -1;
-                            receipt.focus();
-                            formEl.reset();
-                            return;
+                        if (portal?.close && !res.order) {
+                            toast(cfg.successMessage || 'Your answers were sent.', 'success');
+                            return portal.close();
                         }
-                        if (res.recordId && canOpen) recordLink(formEl, res.recordId);
+                        const receipt = res.order
+                            ? orderSummary(res.order.amounts, 'Order received')
+                            : document.createElement('section');
+                        const text = document.createElement('p');
+                        if (res.order) {
+                            text.textContent = 'Reference ' + res.order.reference;
+                            receipt.children[0].after(text);
+                        } else {
+                            text.textContent = 'Your answers were sent.';
+                            receipt.append(heading('Thank you'), text);
+                        }
+                        if (cfg.successMessage) {
+                            const message = res.order ? document.createElement('p') : text;
+                            message.textContent = cfg.successMessage;
+                            text.after(...(res.order ? [message] : []));
+                        }
+                        if (canOpen && res.recordId) recordLink(receipt, res.recordId);
+                        receipt.dataset.receipt = '';
+                        const again = document.createElement('button');
+                        again.type = 'button';
+                        again.className = 'baseport-btn-custom';
+                        again.textContent = res.order ? 'Place another order' : 'Send another response';
+                        again.onclick = () => {
+                            receipt.remove();
+                            formEl.hidden = false;
+                            formEl.querySelector('input:not([type=hidden]), select, textarea, button')?.focus();
+                        };
+                        receipt.append(again);
+                        formEl.before(receipt);
+                        formEl.hidden = true;
+                        receipt.tabIndex = -1;
+                        receipt.focus();
                         formEl.reset();
                     } else invalidInput = refused(res);
                 } catch {
@@ -1917,6 +1954,7 @@
                 paint();
             }
             clearAnswers.set(wrap, reset);
+            if (field) clearAnswers.set(hidden, reset);
             if (field && Array.isArray(readOnlyData?.[field.name])) {
                 rows = structuredClone(readOnlyData[field.name]);
                 paint();
@@ -1925,6 +1963,7 @@
                 pendingChildTables.push({
                     id: child.componentId,
                     name: label,
+                    columns,
                     rows: operations,
                     markInvalid: (index, invalid) => {
                         if (index == null)
@@ -1988,6 +2027,18 @@
                 return div;
             }
 
+            if (row.t === 'text') {
+                const div = document.createElement('div');
+                div.className = 'baseport-text';
+                if (row.title) {
+                    const title = document.createElement('h4');
+                    title.innerText = row.title;
+                    div.append(title);
+                }
+                if (row.text) div.append(description(row.text));
+                return div.childNodes.length ? div : null;
+            }
+
             if (row.t === 'button') return buildActionButton(row);
 
             if (row.t === 'button_bar') {
@@ -2027,7 +2078,7 @@
                 leg.innerText = row.title;
                 wrap.appendChild(leg);
             }
-            (row.cols || []).forEach((col) => {
+            (row.cols || []).forEach((col, index) => {
                 const colDiv = document.createElement('div');
                 colDiv.className = 'baseport-col';
                 const total = row.cols.length || 1;
@@ -2084,32 +2135,23 @@
                 parent.appendChild(row);
                 return;
             }
-            const label = document.createElement('label');
-            label.innerText = fieldLabel(field) + (download ? ' (replace file)' : field.isRequired ? ' *' : '');
+            const members = ['json', 'array'].includes(field.dataType) && arrayColumns(field);
+            if (members && field.dataType === 'array') {
+                parent.append(renderLines(fieldLabel(field), members, table, field));
+                return;
+            }
+            if (members) {
+                const object = renderObject(field, current, name, parent);
+                const hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.dataset.name = name;
+                hidden.dataset.kind = 'json';
+                parent.lastChild.append(hidden);
+                objectInputs.set(hidden, { ...object, isRequired: field.isRequired });
+                return;
+            }
             const input = createFieldInput(field);
-
-            const limits = field.accept?.length
-                ? `${field.accept.map((e) => e.slice(1).toUpperCase()).join(', ')}, up to ${Math.floor(field.maxBytes / 1048576)} MB.`
-                : '';
-            const helpText = [field.helpText, limits].filter(Boolean).join(' ');
-            const help = helpText ? document.createElement('small') : null;
-            if (help) {
-                help.innerText = helpText;
-                help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
-                input.setAttribute('aria-describedby', help.id);
-            }
-
-            if (input.dataset && (input.dataset.multiselect || input.dataset.standalone)) {
-                input.setAttribute('role', 'group');
-                input.setAttribute('aria-label', fieldLabel(field));
-                parent.appendChild(label);
-                parent.appendChild(input);
-            } else {
-                label.appendChild(input);
-                parent.appendChild(label);
-            }
-            if (download) parent.appendChild(download);
-            if (help) parent.appendChild(help);
+            appendInput(field, input, parent, download ? ' (replace file)' : field.isRequired ? ' *' : '', download);
             if (input.type === 'file' && !preview) {
                 const remove = document.createElement('button');
                 remove.type = 'button';
@@ -2133,6 +2175,34 @@
             }
         }
 
+        function appendInput(field, input, parent, suffix, download) {
+            const label = document.createElement('label');
+            label.innerText = fieldLabel(field) + suffix;
+
+            const limits = field.accept?.length
+                ? `${field.accept.map((e) => e.slice(1).toUpperCase()).join(', ')}, up to ${Math.floor(field.maxBytes / 1048576)} MB.`
+                : '';
+            const helpText = [field.helpText, limits].filter(Boolean).join(' ');
+            const help = helpText ? document.createElement('small') : null;
+            if (help) {
+                help.innerText = helpText;
+                help.id = 'baseport-help-' + crypto.getRandomValues(new Uint32Array(2)).join('-');
+                input.setAttribute('aria-describedby', help.id);
+            }
+
+            if (input.dataset && (input.dataset.multiselect || input.dataset.standalone)) {
+                input.setAttribute('role', 'group');
+                input.setAttribute('aria-label', fieldLabel(field));
+                parent.appendChild(label);
+                parent.appendChild(input);
+            } else {
+                label.appendChild(input);
+                parent.appendChild(label);
+            }
+            if (download) parent.appendChild(download);
+            if (help) parent.appendChild(help);
+        }
+
         function parseOptions(field) {
             try {
                 const o = JSON.parse(field.optionsJson || '[]');
@@ -2150,7 +2220,7 @@
             }
         }
 
-        function createFieldInput(field) {
+        function createFieldInput(field, stored = readOnlyData?.[field.name]) {
             const type = field.dataType || 'text';
             let el;
 
@@ -2207,7 +2277,7 @@
                     c.type = 'checkbox';
                     c.value = o;
                     c.dataset.name = field.name;
-                    c.checked = readOnlyData?.[field.name]?.includes(o) || false;
+                    c.checked = stored?.includes?.(o) || false;
                     lab.appendChild(c);
                     lab.appendChild(document.createTextNode(' ' + o));
                     el.appendChild(lab);
@@ -2259,8 +2329,8 @@
             } else if (type === 'array') {
                 el = document.createElement('textarea');
                 el.rows = 3;
-                el.placeholder = '["a", "b"]';
-                el.dataset.kind = 'json';
+                el.placeholder = 'One value per line';
+                el.dataset.kind = stored?.some?.((v) => String(v).includes('\n')) ? 'json' : 'list';
             } else {
                 el = document.createElement('input');
                 el.type = 'text';
@@ -2280,9 +2350,10 @@
                 else if (TEXT_LENGTH_TYPES.has(type)) el.maxLength = field.max;
             }
             if (editing) {
-                const value = readOnlyData[field.name];
+                const value = stored;
                 if (el.type === 'checkbox') el.checked = !!value;
                 else if (el.type === 'file') el.required = field.isRequired && !value;
+                else if (el.dataset.kind === 'list') el.value = value?.join('\n') ?? '';
                 else if (el.dataset.kind === 'json' && value != null) el.value = JSON.stringify(value);
                 else el.value = value ?? '';
                 return el;
@@ -2291,10 +2362,19 @@
                 if (el.type === 'checkbox') el.defaultChecked = field.defaultValue === 'true';
                 else if (el.tagName === 'SELECT') {
                     for (const option of el.options) option.defaultSelected = option.value === field.defaultValue;
-                } else if (!el.value) el.defaultValue = field.defaultValue;
+                } else if (el.dataset.kind === 'list') el.defaultValue = listLines(field.defaultValue);
+                else if (!el.value) el.defaultValue = field.defaultValue;
             }
 
             return el;
+        }
+
+        function listLines(json) {
+            try {
+                return JSON.parse(json).join('\n');
+            } catch (e) {
+                return json;
+            }
         }
 
         function createReferenceCombobox(field, cell) {
@@ -2487,31 +2567,116 @@
                 if (!el.dataset.name) return;
                 (groups[el.dataset.name] = groups[el.dataset.name] || []).push(el);
             });
-            const data = {};
-            Object.keys(groups).forEach((name) => {
-                const els = groups[name];
-                if (els.length === 1 && !els[0].closest('[data-multiselect]')) {
-                    const el = els[0];
-                    if (el.type === 'checkbox') data[name] = el.checked;
-                    else if (el.type === 'file') data[name] = el.files[0] || null;
-                    else if (el.dataset.kind === 'num' || el.dataset.kind === 'calc') {
-                        const v = el.value;
-                        data[name] = v !== '' && !isNaN(Number(v)) ? Number(v) : v;
-                    } else if (el.dataset.kind === 'json') {
-                        if (el.value === '') data[name] = '';
-                        else {
-                            try {
-                                data[name] = JSON.parse(el.value);
-                            } catch (e) {
-                                data[name] = el.value; // not valid json, let the server reject it
-                            }
-                        }
-                    } else data[name] = el.value;
-                } else {
-                    data[name] = els.filter((el) => el.type === 'checkbox' && el.checked).map((el) => el.value);
+            for (const [hidden, object] of objectInputs) {
+                const value = object.read();
+                object.require(object.isRequired);
+                hidden.value = value && JSON.stringify(value);
+            }
+            return Object.fromEntries(
+                Object.entries(groups).map(([name, els]) => [name, readAnswer(els, readOnlyData?.[name])])
+            );
+        }
+
+        function readAnswer(els, stored) {
+            const el = els[0];
+            if (els.length > 1 || el.closest('[data-multiselect]'))
+                return els.filter((e) => e.type === 'checkbox' && e.checked).map((e) => e.value);
+            if (el.type === 'checkbox') return el.checked;
+            if (el.type === 'file') return el.files[0] || null;
+            const text = el.value;
+            if (text === '') return '';
+            if (el.dataset.kind === 'num' || el.dataset.kind === 'calc')
+                return isNaN(Number(text)) ? text : Number(text);
+            if (el.dataset.kind === 'list') {
+                const lines = text
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+                // An unchanged number or boolean keeps its type.
+                return lines.length ? lines.map((line) => stored?.find?.((v) => String(v) === line) ?? line) : '';
+            }
+            if (el.dataset.kind === 'json') {
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    return text; // not valid json, let the server reject it
                 }
-            });
-            return data;
+            }
+            return text;
+        }
+
+        // Unset members are omitted. Members that the visitor did not change keep the stored value.
+        function renderMembers(owner, stored, path, parent) {
+            const parts = arrayColumns(owner)
+                .filter((m) => !m.isHidden)
+                .map((m) => {
+                    const at = path + '.' + m.name;
+                    const before = stored?.[m.name];
+                    let part;
+                    if (m.isReadOnly) part = { read: () => before ?? '', require() {} };
+                    else if (m.dataType === 'json' && arrayColumns(m)) part = renderObject(m, before, at, parent);
+                    else {
+                        const input = createFieldInput(
+                            { ...m, isRequired: false, options: parseOptions(m) },
+                            before ?? null
+                        );
+                        const els = input.dataset.multiselect ? [...input.querySelectorAll('input')] : [input];
+                        for (const el of els) {
+                            delete el.dataset.name;
+                            el.dataset.member = at;
+                        }
+                        appendInput(m, input, parent, m.isRequired ? ' *' : '');
+                        part = {
+                            read: () => readAnswer(els, before),
+                            require: (on) => !input.dataset.multiselect && (input.required = on)
+                        };
+                    }
+                    return {
+                        ...part,
+                        name: m.name,
+                        before,
+                        isRequired: !!m.isRequired,
+                        initial: JSON.stringify(part.read())
+                    };
+                });
+            let filled;
+            return {
+                read() {
+                    const next = { ...stored };
+                    filled = !!stored;
+                    for (const part of parts) {
+                        const value = part.read();
+                        const same = JSON.stringify(value) === part.initial;
+                        if (same && part.before !== undefined) continue;
+                        if (value === '' || (Array.isArray(value) && !value.length)) {
+                            if (part.before == null) delete next[part.name];
+                            else next[part.name] = null;
+                            continue;
+                        }
+                        next[part.name] = value;
+                        if (!same) filled = true;
+                    }
+                    return filled ? next : '';
+                },
+                require(on) {
+                    for (const part of parts) part.require(part.isRequired && (on || filled));
+                }
+            };
+        }
+
+        function renderObject(field, stored, path, parent) {
+            const box = document.createElement('fieldset');
+            box.className = 'baseport-group baseport-object';
+            const legend = document.createElement('legend');
+            legend.innerText = fieldLabel(field) + (field.isRequired ? ' *' : '');
+            box.append(legend);
+            if (field.helpText) {
+                const help = document.createElement('small');
+                help.innerText = field.helpText;
+                box.append(help);
+            }
+            parent.append(box);
+            return renderMembers(field, stored, path, box);
         }
 
         function toFormData(data) {
@@ -2671,15 +2836,40 @@
             });
         }
 
-        function markInvalid(names) {
+        function markInvalid(names, messages = []) {
+            const mark = (el) => {
+                el.classList.add('baseport-invalid');
+                el.setAttribute('aria-invalid', 'true');
+            };
             (names || []).forEach((name) => {
                 formEl.querySelectorAll('input, select, textarea').forEach((el) => {
-                    if (el.dataset.name === name) {
-                        el.classList.add('baseport-invalid');
-                        el.setAttribute('aria-invalid', 'true');
-                    }
+                    if (el.dataset.name !== name) return;
+                    if (!objectInputs.has(el)) return mark(el);
+                    const members = [...el.parentElement.querySelectorAll('[data-member]')];
+                    const wrong = members.filter((m) =>
+                        messages.some((text) => text.startsWith(m.dataset.member + ' '))
+                    );
+                    (wrong.length ? wrong : members.slice(0, 1)).forEach(mark);
                 });
             });
+        }
+
+        // Server messages start with the field name. Visitors know the field by its label.
+        function withLabels(message, fields) {
+            const next = (list, text) =>
+                list
+                    .filter((f) => text.startsWith(f.name + ' ') || text.startsWith(f.name + '.'))
+                    .sort((a, b) => b.name.length - a.name.length)[0];
+            let field = next(fields, message);
+            const labels = [];
+            let rest = message;
+            while (field) {
+                labels.push(fieldLabel(field));
+                rest = rest.slice(field.name.length);
+                field = rest[0] === '.' && next(arrayColumns(field) || [], rest.slice(1));
+                if (field) rest = rest.slice(1);
+            }
+            return labels.join(': ') + rest;
         }
 
         function validate(scope = formEl) {
@@ -2725,7 +2915,7 @@
                         return;
                     }
                 }
-                if (field.dataType === 'array') {
+                if (field.dataType === 'array' && group[0].dataset.kind !== 'list') {
                     const columns = arrayColumns(field);
                     try {
                         const parsed = JSON.parse(group[0].value);

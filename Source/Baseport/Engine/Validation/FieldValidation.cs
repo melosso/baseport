@@ -627,7 +627,7 @@ public static class FieldValidation
         foreach (var row in rows.EnumerateArray())
         {
             var t = row.ValueKind == JsonValueKind.Object && row.TryGetProperty("t", out var tp) ? tp.GetString() : null;
-            if (t is not ("row" or "group" or "subtotal" or "button" or "container" or "line_items" or "child_table" or "button_bar"))
+            if (t is not ("row" or "group" or "subtotal" or "button" or "container" or "line_items" or "child_table" or "button_bar" or "text"))
             {
                 errs.Add($"Row {rowIdx + 1}: unknown row type '{t}'.");
                 rowIdx++;
@@ -651,6 +651,12 @@ public static class FieldValidation
                 }
                 var fmt = row.TryGetProperty("format", out var fm) ? fm.GetString() : "currency";
                 if (fmt is not ("plain" or "currency")) errs.Add($"Row {rowIdx + 1}: subtotal format must be 'plain' or 'currency'.");
+            }
+            else if (t == "text")
+            {
+                var problem = TextProblem(row, "title", 120) ?? TextProblem(row, "text", 2000);
+                if (problem != null) errs.Add($"Row {rowIdx + 1}: {problem}");
+                else if (IsBlank(row, "title") && IsBlank(row, "text")) errs.Add($"Row {rowIdx + 1}: enter a heading or text.");
             }
             else if (t == "button")
             {
@@ -718,6 +724,14 @@ public static class FieldValidation
         }
         return errs;
     }
+
+    private static string? TextProblem(JsonElement owner, string name, int max) =>
+        !owner.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null ? null
+        : value.ValueKind != JsonValueKind.String ? $"'{name}' must be text."
+        : value.GetString()!.Length > max ? $"'{name}' is too long (max {max} characters)." : null;
+
+    private static bool IsBlank(JsonElement owner, string name) =>
+        !owner.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString());
 
     // Proxy field names must match the remote API, and proxy tables have no SQL view.
     public static string? ReservedNameProblem(TableDefinition table, string name) =>
@@ -812,6 +826,9 @@ public static class FieldValidation
             errs.AddRange(ValidateList(config, names));
             return errs;
         }
+
+        foreach (var problem in new[] { TextProblem(config, "submitLabel", 40), TextProblem(config, "successMessage", 500) })
+            if (problem != null) errs.Add(problem);
 
         var actions = FormActions.Parse(form.Actions);
         if (form.IsReadOnly && actions.Contains(FormActions.Submit))

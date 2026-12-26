@@ -24,7 +24,7 @@ internal sealed record FormDocument(
             return new(1, title, "", [], true, JsonSerializer.SerializeToElement(new { rows = Array.Empty<object>() }),
                 JsonSerializer.SerializeToElement(new { columns = fields.Take(6).Select(f => f.Name) }));
 
-        var rows = fields.Where(FormPlan.Editable).Select(f => new
+        var rows = fields.Where(f => FormPlan.Editable(f) && (!FreeForm(f) || FormContract.NeedsInput(f))).Select(f => new
         {
             id = Ids.NewShortId(12),
             t = "row",
@@ -33,6 +33,10 @@ internal sealed record FormDocument(
         return new(1, title, "", [FormActions.Submit], false,
             JsonSerializer.SerializeToElement(new { rows }), JsonSerializer.SerializeToElement(new { }));
     }
+
+    // Visitors would have to type JSON.
+    private static bool FreeForm(FieldDefinition field) =>
+        FieldTypes.Of(field).Name == "json" && FieldValidation.NestedFields(field.OptionsJson).Count == 0;
 
     internal static FormDocument Current(FormConfig form) => (form.DraftJson is { } draft
         ? JsonSerializer.Deserialize<FormDocument>(draft, JsonSerializerOptions.Web) ?? throw new JsonException("Invalid draft.")

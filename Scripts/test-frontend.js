@@ -688,7 +688,7 @@ test('EmbedToastsStackUpToLimit', () => {
 test('EmbedMarksInvalidFields', () => {
     const src = read('embed.js');
     assert.ok(src.includes('markInvalid(result.invalid)'), 'client-side invalid fields are not marked');
-    assert.ok(src.includes('markInvalid(res.invalid || [])'), 'server invalid fields are not marked');
+    assert.ok(src.includes('markInvalid(res.invalid, res.errors)'), 'server invalid fields are not marked');
     assert.ok(src.includes("el.classList.add('baseport-invalid')"), 'invalid class is never added');
     assert.ok(src.includes("classList.remove('baseport-invalid')"), 'invalid class is never cleared on input');
     const css = read('embed.js');
@@ -2308,6 +2308,7 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
                 selector.includes('[hidden]') ? [{ dataset: { name: 'Hidden' } }] : [control],
             setAttribute() {},
             removeAttribute() {},
+            before() {},
             reset: () => resets++
         };
         const fetch = async (url, options) => {
@@ -2321,6 +2322,8 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
             'fetch',
             'File',
             'portal',
+            'document',
+            'heading',
             `const formId = 'orders', api = ${src.slice(src.indexOf('apiBase +\n'), src.indexOf(';', src.indexOf('apiBase +\n'))).replace('apiBase', "''")};
         const navigation = null, preview = null, editing = null, formIsReadOnly = false, cfg = {}, table = {childTables:[{}]},
         formConfig = {publishedRevision:'revision'}, randomUuid = () => crypto.randomUUID(),
@@ -2330,7 +2333,14 @@ for (const portal of [null, { app: 'app1', screen: 'screen1', revision: 'release
         let validationMessage;
         ${handler}
         return () => formEl.onsubmit({preventDefault(){}});`
-        )(formEl, fetch, class {}, portal);
+        )(
+            formEl,
+            fetch,
+            class {},
+            portal,
+            { createElement: () => Object.assign(element(), { focus() {}, after() {} }) },
+            element
+        );
         await Promise.all([submit(), submit()]);
         assert.equal(calls.length, 1);
         assert.equal(resets, 0);
@@ -2475,7 +2485,7 @@ test('EmbedLoadsPreact', () => {
     assert.ok(embed.includes('function usesPreact('), 'usesPreact is missing');
     assert.ok(/line_items\|child_table/.test(embed), 'usesPreact no longer checks for both Preact-based block types');
     assert.ok(
-        /usesPreact\(data\.form\.layoutJson\) \? ensurePreactHtm\(apiBase\)/.test(embed),
+        /usesPreact\(data\.form\.layoutJson\)[\s\S]{0,200}\? ensurePreactHtm\(apiBase\)/.test(embed),
         'the schema fetch no longer waits for ensurePreactHtm before rendering'
     );
 });

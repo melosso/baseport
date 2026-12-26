@@ -140,7 +140,7 @@ $$"""
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
     <title>Embed Preview</title>
 </head>
-<body style="font-family:system-ui; margin:0; padding:1rem;">
+<body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
     <script src="/embed.js?id={{fpid}}"></script>
 </body>
 </html>
@@ -399,7 +399,7 @@ $$"""
 <title>{{Html.Text(form.Title.Length > 0 ? form.Title : table.Name)}}</title>
 <meta name='description' content='{{Html.Text(Html.Shorten(form.Description, 160))}}'>
 </head>
-<body style="font-family:system-ui; margin:0; padding:1rem;">
+<body style="font-family:system-ui; margin:0 auto; max-width:46rem; padding:1.5rem 1rem;">
 <div id='baseport-ssr'>{{body}}</div>
 <script src="{{origin}}/embed.js?id={{Html.Text(fpid)}}" data-record="{{Html.Text(record)}}"></script>
 </body>
