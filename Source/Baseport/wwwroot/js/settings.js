@@ -408,6 +408,7 @@ async function loadJobs() {
         schedule.type = 'text';
         schedule.className = 'input input-sm';
         schedule.value = job.schedule;
+        schedule.setAttribute('aria-label', 'Schedule for ' + job.name);
         scheduleTd.appendChild(schedule);
         tr.appendChild(scheduleTd);
 

@@ -1157,6 +1157,10 @@ li.CodeMirror-hint-active {
     color: hsl(var(--muted-foreground));
 }
 
+#jobsBody .input {
+    min-width: 8rem;
+}
+
 .cell-actions.end {
     justify-content: flex-end;
 }
@@ -3139,6 +3143,15 @@ td.cell-actions > * {
     .toolbar > .input,
     .toolbar > .search-box {
         flex: 1 1 9rem;
+    }
+
+    .api-table-row {
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+    }
+
+    .api-table-row .api-table-name {
+        flex-basis: 100%;
     }
 
     .grid-form,
