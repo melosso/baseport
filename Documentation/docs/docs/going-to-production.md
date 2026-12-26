@@ -6,7 +6,7 @@ description: "Configuration, reverse proxy, service install, backups, jobs and d
 # Going to production
 
 :::warning
-Baseport is pre-alpha. The database schema and API surface change between commits, without backward compatibility for existing data.
+Baseport is pre-alpha. Databases are upgraded in place, but the API can still change between releases. See [Compatibility](/docs/compatibility).
 :::
 
 ## Configuration

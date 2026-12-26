@@ -54,7 +54,27 @@ Send the latest editor ETag, including its quotes, in `If-Match` on save, publis
 
 ### Arrange fields
 
-Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for row and column controls. On a phone, **More** contains settings and device width.
+Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for multi-column rows. On a phone, **More** contains settings and device width.
+
+### Add blocks
+
+Choose **Add** and select a component. A new component is placed below the selected item. Select it on the canvas to edit, move or remove it.
+
+| Component          | Purpose                                                           |
+| ------------------ | ----------------------------------------------------------------- |
+| Text               | A heading, instructions, or both                                  |
+| Group              | Fields in a titled box                                            |
+| Section            | Rows that share one condition                                     |
+| Line items         | Rows saved in a list field of the same record                     |
+| Linked records     | Rows saved in another table                                       |
+| Calculated value   | A result based on the answers                                     |
+| Button, Button bar | Submit, clear, cancel, validate, open a link or run an expression |
+
+A field of type **Object** displays one input for each of its members. A member marked as required needs an answer once any member of the object has one. An object without members is left out of a new form, because a visitor would have to type JSON.
+
+### Confirmation
+
+Select the submit button on the canvas to change its **Button text** (`config.submitLabel`, up to 40 characters) and the **Message after sending** (`config.successMessage`, up to 500 characters). After a successful submission the visitor sees the message and **Send another response**. An address under **Open another page** replaces the message.
 
 ### Conditions
 
@@ -79,7 +99,7 @@ For API clients, a top-level layout row can carry `"step": {"id": "delivery0001"
 
 ### Repeated rows
 
-Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Child table** for related records. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** in Advanced layout to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
+Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Linked records** for rows in another table. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** in Advanced layout to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
 
 ### Field settings
 
@@ -157,9 +177,9 @@ Publishing a form leaves the records API and account token permissions unchanged
 
 A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. PUT and PATCH proxy targets require an authenticated audience. The upstream service receives the configured proxy credential. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
 
-## Child tables
+## Linked records
 
-A **Child table** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.
+A **Linked records** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.
 
 | Action | Behavior                                                                                             |
 | ------ | ---------------------------------------------------------------------------------------------------- |
@@ -176,7 +196,7 @@ Several forms can share one row form, such as an affected asset on both a ticket
 
 1. Create a form on the child table. Leave out the reference field.
 2. Under **Settings**, set **Audience** to **Only in apps** and **Submitted** to the parent table, then publish.
-3. In the other form, add a **Child table** block and select the form under **Row form**.
+3. In the other form, add a **Linked records** block and select the form under **Row form**.
 
 The visitor adds and edits each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. Nothing is stored until the containing form is submitted. The containing form and its rows are saved together or not at all.
 
