@@ -76,22 +76,11 @@ public sealed class OutboundHttpTests : IAsyncDisposable
     public async Task DefaultClientRefusesPrivateAddress()
     {
         ProxyTarget.Configure(new AppSettings());
-        var registrations = new ServiceCollection().AddOutboundHttp();
-        if (_listener.InMemory)
-            registrations.AddHttpClient(ProxyTarget.OidcClient).ConfigurePrimaryHttpMessageHandler((handler, _) =>
-            {
-                var sockets = Assert.IsType<SocketsHttpHandler>(handler);
-                Assert.Null(sockets.ConnectCallback);
-                sockets.ConnectCallback = (_, ct) => _listener.ConnectAsync(ct);
-            });
-        using var services = registrations.BuildServiceProvider();
+        using var services = new ServiceCollection().AddOutboundHttp().BuildServiceProvider();
         var factory = services.GetRequiredService<IHttpClientFactory>();
 
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
             factory.CreateClient().GetAsync($"http://127.0.0.1:{Port}/", TestContext.Current.CancellationToken));
         Assert.Contains("private or loopback", ex.ToString());
-
-        using var response = await factory.CreateClient(ProxyTarget.OidcClient).GetAsync($"http://127.0.0.1:{Port}/", TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Found, response.StatusCode);
     }
 }

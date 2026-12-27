@@ -43,6 +43,7 @@ public class AuthTests
     [InlineData("/api/_admin/proxy/create", false)]
     [InlineData("/api/_admin/fragments/tables", false)]
     [InlineData("/api/_admin/fragments/indexes/abc", false)]
+    [InlineData("/api/_admin/fragments/schema/abc", false)]
 
     [InlineData("/api/healthz", true)]
     [InlineData("/api/readyz", true)]
@@ -152,6 +153,9 @@ public class AuthTests
     [InlineData("garbage")]
     [InlineData("pbkdf2$notanumber$c2FsdA==$aGFzaA==")]
     [InlineData("pbkdf2$1000$!!!notbase64$aGFzaA==")]
+    [InlineData("pbkdf2$1$c2FsdA==$")]
+    [InlineData("pbkdf2$0$c2FsdA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+    [InlineData("pbkdf2$2000000000$c2FsdA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
     public void MalformedHashFailsClosed(string stored) =>
         Assert.False(AdminAuth.VerifyPassword("anything", stored));
 

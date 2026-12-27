@@ -76,7 +76,7 @@ public static class OidcEndpoints
             }
         }).RequireRateLimiting(RateLimit.Oidc);
 
-        app.MapGet($"{Base}/{{slug}}/callback", async (AppDbContext db, HttpContext ctx, IHttpClientFactory clients,
+        app.MapGet($"{Base}/{{slug}}/callback", async (AppDbContext db, HttpContext ctx,
             string slug, string? code, string? state, string? error) =>
         {
 
@@ -102,7 +102,7 @@ public static class OidcEndpoints
             OidcIdentity? identity;
             try
             {
-                identity = await OidcFlow.CompleteAsync(provider, flow, code, clients.CreateClient(ProxyTarget.OidcClient), ctx.RequestAborted);
+                identity = await OidcFlow.CompleteAsync(provider, flow, code, ctx.RequestAborted);
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException)
             {
@@ -131,15 +131,7 @@ public static class OidcEndpoints
             var now = DateTime.UtcNow;
             user.LastLoginAt = now;
             RetireOneTimePassword(user);
-            try
-            {
-                await db.SaveChangesAsync();
-            }
-            catch (DbUpdateException ex)
-            {
-                Serilog.Log.Warning(ex, "Could not link {Username} to {Provider}: the identity is already held by another account.", user.Username, provider.Slug);
-                return Results.Redirect(Back(flow.Console, OidcFlow.Failed));
-            }
+            await db.SaveChangesAsync();
 
             AuditLogMiddleware.Note(ctx, $"{Door(flow.Console)} sign-in as {user.Username} through {provider.Name}");
             AdminAuth.IssueCookies(ctx, await UserTokens.IssueAsync(db, user, now));
@@ -249,6 +241,7 @@ public static class OidcEndpoints
             var document = await OidcFlow.DocumentAsync(new OidcProvider { Id = provider.Id, Authority = authority }, token);
             if (string.IsNullOrEmpty(document.AuthorizationEndpoint) || string.IsNullOrEmpty(document.TokenEndpoint))
                 return $"{OidcFlow.MetadataAddress(authority)} does not declare an authorization and token endpoint.";
+            if (OidcFlow.TokenEndpointProblem(authority, document.TokenEndpoint) is { } endpointProblem) return endpointProblem;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -324,6 +317,16 @@ public static class OidcEndpoints
             user.OidcProviderId = provider.Id;
             user.OidcSubject = identity.Subject;
             user.UpdatedAt = DateTime.UtcNow;
+            try
+            {
+                // Saved before any refusal below, or the next sign-in finds no link and creates a second account.
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex)
+            {
+                Serilog.Log.Warning(ex, "Could not link {Username} to {Provider}: the identity is already held by another account.", user.Username, provider.Slug);
+                return (null, OidcFlow.Failed);
+            }
         }
 
         if (user is null)

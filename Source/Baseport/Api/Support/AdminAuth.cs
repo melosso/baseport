@@ -13,6 +13,7 @@ public static class AdminAuth
     public static string SeededUsername() => "admin-" + RandomNumberGenerator.GetString(ReadableAlphabet, 8);
 
     private const int Iterations = 600_000;
+    private const int MaxIterations = 5_000_000;
     private const int SaltBytes = 16;
     private const int HashBytes = 32;
 
@@ -29,7 +30,8 @@ public static class AdminAuth
 
         var parts = (stored ?? "").Split('$');
         if (parts.Length != 4 || parts[0] != "pbkdf2") return false;
-        if (!int.TryParse(parts[1], out var iterations)) return false;
+        // A restored database can hold any cost, and every sign-in attempt pays it.
+        if (!int.TryParse(parts[1], out var iterations) || iterations is < 1 or > MaxIterations) return false;
 
         byte[] salt, expected;
         try
@@ -38,6 +40,7 @@ public static class AdminAuth
             expected = Convert.FromBase64String(parts[3]);
         }
         catch (FormatException) { return false; }
+        if (expected.Length != HashBytes) return false;
 
         var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
         return CryptographicOperations.FixedTimeEquals(actual, expected);

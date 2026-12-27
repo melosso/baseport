@@ -392,6 +392,38 @@ public class OidcTests : IDisposable
         Assert.Equal("sub-1", user.OidcSubject);
     }
 
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, OidcFlow.Disabled)]
+    public async Task EmailLinkIsStoredBeforeRefusal(bool disabled, string expected)
+    {
+        var provider = Provider(createAccounts: true);
+        var existing = Account("someone", email: "jane@example.com", disabled: disabled);
+
+        var (_, problem) = await OidcEndpoints.ResolveAccountAsync(_db, provider,
+            new OidcIdentity("sub-1", "", "jane@example.com", EmailVerified: true));
+
+        Assert.Equal(expected, problem);
+        _db.ChangeTracker.Clear();
+        var stored = await _db.UserAccounts.SingleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((existing.Id, "sub-1"), (stored.Id, stored.OidcSubject));
+    }
+
+    [Theory]
+    [InlineData("https://10.0.0.5", "https://10.0.0.5/token", true)]
+    [InlineData("http://127.0.0.1:9091", "http://127.0.0.1:9091/token", true)]
+    [InlineData("https://8.8.8.8", "https://1.1.1.1/token", true)]
+    [InlineData("https://8.8.8.8", "https://10.0.0.5/token", false)]
+    [InlineData("http://127.0.0.1:9091", "http://127.0.0.1:8031/token", false)]
+    [InlineData("https://8.8.8.8", "http://8.8.8.8/token", false)]
+    [InlineData("https://8.8.8.8", "", false)]
+    public void TokenEndpointIsPublicOrOnIssuer(string authority, string endpoint, bool allowed)
+    {
+        ProxyTarget.AllowPrivateHere.Value = false;
+
+        Assert.Equal(allowed, OidcFlow.TokenEndpointProblem(authority, endpoint) is null);
+    }
+
     [Fact]
     public async Task UnknownSubjectRequiresProvisioning()
     {
