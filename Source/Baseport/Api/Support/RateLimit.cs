@@ -18,10 +18,11 @@ public static class RateLimit
     public const string Docs = "docs";
     public const string Health = "health";
     public const string Hook = "hook";
+    public const string Mcp = "mcp";
 
     private static readonly (string Name, int PerMinute)[] Policies =
     {
-        (Submit, 20), (Lookup, 10), (List, 60), (Schema, 60), (Portal, 600), (Auth, 10), (Oidc, 20), (ClientError, 10), (Upload, 30), (Docs, 60), (Health, 120), (Hook, 120)
+        (Submit, 20), (Lookup, 10), (List, 60), (Schema, 60), (Portal, 600), (Auth, 10), (Oidc, 20), (ClientError, 10), (Upload, 30), (Docs, 60), (Health, 120), (Hook, 120), (Mcp, 120)
     };
 
     public static string ClientKey(HttpContext ctx) =>

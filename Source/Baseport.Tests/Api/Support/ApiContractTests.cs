@@ -16,6 +16,7 @@ public partial class ApiContractTests
     private static readonly Dictionary<string, string> Excluded = new(StringComparer.Ordinal)
     {
         ["/api/openapi.json"] = "the document itself",
+        ["/api/mcp"] = "MCP endpoint, described by the protocol itself",
         ["/api/healthz"] = "liveness probe for load balancers and Docker",
         ["/api/readyz"] = "readiness probe for load balancers and Docker",
         ["/api/client-errors"] = "browser error beacon for the console and embed",
@@ -57,6 +58,8 @@ public partial class ApiContractTests
         builder.Services.AddDbContext<AppDbContext>(o => AppDbContext.Configure(o, connection));
         builder.Services.AddOutboundHttp();
         builder.Services.AddBaseportRateLimiter();
+        builder.Services.AddBaseportMcp();
+        builder.Configuration[McpEndpoints.EnabledKey] = "true";
         builder.Services.AddSingleton<AuditLogWriter>();
         builder.Services.AddSingleton<ImportRunner>();
 
@@ -69,7 +72,7 @@ public partial class ApiContractTests
     private static List<(string Pattern, string Method)> Routes()
     {
         return Endpoints()
-            .Select(e => (Pattern: "/" + e.RoutePattern.RawText!.TrimStart('/'), Methods: e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []))
+            .Select(e => (Pattern: "/" + e.RoutePattern.RawText!.Trim('/'), Methods: e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []))
             .Where(e => e.Pattern.StartsWith("/api/", StringComparison.Ordinal))
             .SelectMany(e => e.Methods.Select(m => (Normalize(e.Pattern), m.ToUpperInvariant())))
             .Distinct()

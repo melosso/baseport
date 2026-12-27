@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public sealed class RelatedFormTests : FormTestHost
 {
     private const string Rows = "assetRowsA01";

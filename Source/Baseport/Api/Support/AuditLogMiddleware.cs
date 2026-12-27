@@ -14,6 +14,9 @@ public static class AuditLogMiddleware
             || path.Equals("/api/_admin/logs", StringComparison.OrdinalIgnoreCase)
             || path.Equals(ClientErrorEndpoints.Route, StringComparison.OrdinalIgnoreCase)) return false;
 
+        // Tool calls that write leave a note. The rest is protocol traffic and reads.
+        if (path.Equals(McpEndpoints.Route, StringComparison.OrdinalIgnoreCase)) return hasNote;
+
         return hasNote
             || !(HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method))
             || path.StartsWith("/api/_admin", StringComparison.OrdinalIgnoreCase);

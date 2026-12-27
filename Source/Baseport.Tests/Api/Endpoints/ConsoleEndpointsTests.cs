@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public class ConsoleEndpointsTests : IDisposable
 {
     private readonly SqliteConnection _connection;

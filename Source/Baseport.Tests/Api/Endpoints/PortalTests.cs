@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public sealed class PortalTests : FormTestHost
 {
     private const string AppsRoute = "/api/_admin/apps";

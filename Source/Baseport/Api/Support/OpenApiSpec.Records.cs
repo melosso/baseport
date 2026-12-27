@@ -40,14 +40,14 @@ public static partial class OpenApiSpec
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static string Documentation(TableDefinition t)
+    internal static string Documentation(TableDefinition t)
     {
         if (!string.IsNullOrWhiteSpace(t.ApiDocumentation)) return t.ApiDocumentation;
         if (!string.IsNullOrWhiteSpace(t.Description)) return t.Description;
         return $"Records of {DisplayName(t)}.";
     }
 
-    private static string DisplayName(TableDefinition t) =>
+    internal static string DisplayName(TableDefinition t) =>
         string.IsNullOrWhiteSpace(t.ApiDisplayName) ? t.ApiName : t.ApiDisplayName;
 
     private static string SchemaName(TableDefinition t)
@@ -142,28 +142,7 @@ public static partial class OpenApiSpec
     public static JsonObject BuildSchemas(IReadOnlyList<TableDefinition> tables)
     {
         var schemas = new JsonObject();
-        foreach (var t in tables)
-        {
-            var props = new JsonObject();
-            var required = new JsonArray();
-            foreach (var f in t.Fields)
-            {
-                var type = FieldTypes.Of(f);
-                var ps = FieldSchema(f);
-                var stamped = f.Name == t.ScopeField;
-                if (type.Computed || stamped) ps["readOnly"] = true;
-                if (type.Secret) ps["writeOnly"] = true;
-                props[f.Name] = ps;
-                if (f.IsRequired && !f.IsHidden && !type.Computed && !stamped) required.Add(f.Name);
-            }
-            schemas[SchemaName(t)] = new JsonObject
-            {
-                ["type"] = "object",
-                ["description"] = t.Description,
-                ["properties"] = props,
-                ["required"] = required
-            };
-        }
+        foreach (var t in tables) schemas[SchemaName(t)] = TableSchema(t);
 
         schemas[ProblemSchema] = new JsonObject
         {
@@ -183,6 +162,29 @@ public static partial class OpenApiSpec
             ["required"] = new JsonArray((JsonNode)"type", (JsonNode)"title", (JsonNode)"status", (JsonNode)"errors")
         };
         return schemas;
+    }
+
+    internal static JsonObject TableSchema(TableDefinition t)
+    {
+        var props = new JsonObject();
+        var required = new JsonArray();
+        foreach (var f in t.Fields)
+        {
+            var type = FieldTypes.Of(f);
+            var ps = FieldSchema(f);
+            var stamped = f.Name == t.ScopeField;
+            if (type.Computed || stamped) ps["readOnly"] = true;
+            if (type.Secret) ps["writeOnly"] = true;
+            props[f.Name] = ps;
+            if (f.IsRequired && !f.IsHidden && !type.Computed && !stamped) required.Add(f.Name);
+        }
+        return new JsonObject
+        {
+            ["type"] = "object",
+            ["description"] = t.Description,
+            ["properties"] = props,
+            ["required"] = required
+        };
     }
 
     private static JsonObject FieldSchema(FieldDefinition f)
