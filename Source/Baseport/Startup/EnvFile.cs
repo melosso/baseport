@@ -20,7 +20,7 @@ public static partial class EnvFile
         ["BASEPORT_URLS"] = "urls"
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public static readonly FrozenSet<string> ComposeOnly = new[] { "BASEPORT_TAG", "BASEPORT_PORT" }.ToFrozenSet(StringComparer.Ordinal);
+    public static readonly FrozenSet<string> ComposeOnly = new[] { "BASEPORT_TAG", "BASEPORT_PORT", "TZ" }.ToFrozenSet(StringComparer.Ordinal);
 
     public static readonly FrozenSet<string> KnownKeys = Aliases.Values.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 

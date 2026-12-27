@@ -297,23 +297,23 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
         foreach (var table in tables.Values.Where(t => t.ScopeField.Length != 0))
             Bind(table, table.ScopeField, form.Id, "contract.destinations." + table.Id + ".scope");
 
-        var permissions = tables.Values.OrderBy(t => t.Id).Select(t => new
+        var permissions = tables.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new
         {
             t.Id,
             t.CreateRule,
             t.ReadRule,
             t.ScopeField,
             Fields = t.Fields.Where(f => bindings.Any(b => b.FieldId == f.Id) && (f.ReadRule.Length > 0 || f.WriteRule.Length > 0))
-                .OrderBy(f => f.Id).Select(f => new { f.Id, f.ReadRule, f.WriteRule })
+                .OrderBy(f => f.Id, StringComparer.Ordinal).Select(f => new { f.Id, f.ReadRule, f.WriteRule })
         });
         var policy = JsonSerializer.Serialize(permissions);
         if (layout is JsonObject rootLayout && rootLayout["fieldSettings"] is JsonObject settings)
             policy += settings.ToJsonString();
         if (methods.Update)
-            policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
+            policy += JsonSerializer.Serialize(tables.Values.OrderBy(t => t.Id, StringComparer.Ordinal).Select(t => new { t.Id, t.UpdateRule, t.DeleteRule }));
         var workflows = await FormContract.WorkflowsAsync(db, destinations.Values, methods.Update, ct);
         var contract = new FormContract(config["audience"]?.ToString() ?? "public", document.IsReadOnly, methods, bindings,
-            destinations.Values.OrderBy(d => d.TableId).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString() + config["pricing"]?.ToJsonString()),
+            destinations.Values.OrderBy(d => d.TableId, StringComparer.Ordinal).ToArray(), workflows, ActionRunner.Hash(policy + config["editableStatuses"]?.ToJsonString() + config["pricing"]?.ToJsonString()),
             related.Count == 0 ? null : related);
         if (prior != null)
         {

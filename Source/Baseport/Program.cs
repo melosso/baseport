@@ -1,3 +1,4 @@
+using System.Globalization;
 using Baseport;
 using Baseport.Providers.Postgres;
 using Baseport.Providers.Tds;
@@ -6,6 +7,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Serilog;
+
+// The Windows build is not globalization-invariant, so pin the culture to format values as the other builds do.
+CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 
 if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
     Directory.SetCurrentDirectory(EnvFile.InstallDirectory());

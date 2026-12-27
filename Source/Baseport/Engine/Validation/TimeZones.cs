@@ -4,11 +4,11 @@ public static class TimeZones
 {
     private const int MaxLength = 64;
 
-    public static string HostDefault { get; } = Host();
+    public static string HostDefault { get; } = Host(TimeZoneInfo.Local.Id);
 
-    private static string Host()
+    internal static string Host(string id)
     {
-        var id = TimeZoneInfo.Local.Id;
+        if (id != "UTC" && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana)) id = iana;
         return id == "UTC" || (id.Contains('/') && IsValid(id)) ? id : "UTC";
     }
 

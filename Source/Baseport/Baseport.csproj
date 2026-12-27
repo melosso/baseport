@@ -4,7 +4,8 @@
     <AssemblyTitle>Baseport</AssemblyTitle>
     <AssemblyDescription>A no-code data platform with a form, lookup and list builder.</AssemblyDescription>
     <RootNamespace>Baseport</RootNamespace>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Windows needs ICU to map its own zone names to IANA names. -->
+    <InvariantGlobalization Condition="'$(RuntimeIdentifier)' != 'win-x64'">true</InvariantGlobalization>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <RuntimeIdentifiers>linux-x64;win-x64;linux-musl-x64;linux-musl-arm64</RuntimeIdentifiers>
     <EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer>

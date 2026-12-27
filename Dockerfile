@@ -16,6 +16,8 @@ RUN RID="linux-musl-$(case "$TARGETARCH" in amd64) echo x64 ;; *) echo "$TARGETA
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine AS runtime
 WORKDIR /app
 
+RUN apk add --no-cache tzdata
+
 RUN addgroup -S baseport && adduser -S -G baseport baseport
 
 COPY --from=build --chown=baseport:baseport /app/publish/Baseport ./Baseport

@@ -9,7 +9,7 @@ Process settings are read in this order, later sources winning: `appsettings.jso
 
 `baseport config` lists each setting with its source. `baseport config --check` and `baseport doctor` report `.env` lines that are invalid or override another source.
 
-Runtime settings (currency, time zone, authentication, jobs, sites, uploads, listeners) are managed under **Settings** in the console and stored in the database.
+Runtime settings (currency, time zone, authentication, jobs, sites, uploads, listeners) are managed under **Settings** in the console and stored in the database. A new database takes its time zone from the server. A container does not know the host's zone, so set `TZ` (for example `TZ=Europe/Amsterdam`) in `.env` before the first start, or change the zone in **Settings > Host**.
 
 ## Baseport section
 
@@ -49,6 +49,7 @@ The installer creates `.env` in the install directory with every setting comment
 | `BASEPORT_MCP_ENABLED`             | `Baseport:McpEnabled`            |
 | `BASEPORT_TAG`                     | Image tag, Docker only           |
 | `BASEPORT_PORT`                    | Published host port, Docker only |
+| `TZ`                               | Container time zone, Docker only |
 
 `BASEPORT_URLS` has no effect under `baseport service`, which passes `--urls`.
 
