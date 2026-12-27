@@ -170,6 +170,8 @@ public static class PublicApiEndpoints
             if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj) is { } createRefusal)
                 return ApiError(ctx, ApiProblem.Forbidden, createRefusal);
+            // Takes the write lock, so the unique check still holds when the record is saved.
+            await using var tx = await db.Database.BeginTransactionAsync();
             var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope);
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             if (table.IsProxy)
@@ -187,6 +189,7 @@ public static class PublicApiEndpoints
             };
             db.Records.Add(record);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
             ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
             return Results.Created(ApiLinks.Self(apiName, record.Id), dto);
@@ -221,6 +224,7 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.Forbidden, updateRefusal);
 
             if (await WriteConditionAsync(db, ctx, table, record, fields, caller) is { } condition) return condition;
+            await using var tx = await db.Database.BeginTransactionAsync();
             var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope);
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             await MultipartRecord.SaveFilesAsync(ctx, merged);
@@ -233,6 +237,7 @@ public static class PublicApiEndpoints
                     return ApiConditional.Failed(ctx);
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it and apply your change to the current one.");
             }
+            await tx.CommitAsync();
             var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
             // PUT transforms the input into a record envelope (RFC 9110 §9.3.4).
             if (!replace) ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();

@@ -19,8 +19,9 @@ public static class TableEndpoints
                 recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0)));
         });
 
-        app.MapPost("/api/_admin/tables", async (AppDbContext db, TableDefinition table) =>
+        app.MapPost("/api/_admin/tables", async (AppDbContext db, TableDefinition table, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var errs = await CreateProblemsAsync(db, table);
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             table.Id = Ids.NewShortId(12);
@@ -35,8 +36,9 @@ public static class TableEndpoints
             }
 
             db.Tables.Add(table);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
             await RecordIndexes.SyncAsync(db, table);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
@@ -140,10 +142,10 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
             await RecordIndexes.SyncAsync(db, table);
             await RecordEngine.ReconcileComputedAsync(db, table, new[] { field.Name });
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.FieldDto(field));
         });
 
@@ -224,8 +226,8 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
+            // Before the commit: the stored values move with the name, or neither changes.
             await RecordEngine.RenameFieldDataAsync(db, table, wasName, field.Name);
 
             var stale = FieldValidation.NormalizeType(field.DataType) != wasType
@@ -233,6 +235,7 @@ public static class TableEndpoints
                 : Array.Empty<string>();
             await RecordIndexes.SyncAsync(db, table);
             await RecordEngine.ReconcileComputedAsync(db, table, stale);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.FieldDto(field));
         });
 
@@ -260,10 +263,10 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
             await RecordIndexes.DropForAsync(db, new[] { field });
             await RecordEngine.DropFieldDataAsync(db, table, field.Name);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(new { deleted = field.Id });
         });
 
@@ -592,6 +595,7 @@ public static class TableEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (body, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
+            await using var tx = await db.Database.BeginTransactionAsync();
             var outcome = await RecordEngine.PrepareAsync(db, table, fields, body);
             if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
             await MultipartRecord.SaveFilesAsync(ctx, body);
@@ -605,6 +609,7 @@ public static class TableEndpoints
             };
             db.Records.Add(record);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Created($"/api/_admin/tables/{publicId}/records/{record.Id}", ApiDtos.RecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
@@ -627,12 +632,14 @@ public static class TableEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (patch, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
+            await using var tx = await db.Database.BeginTransactionAsync();
             var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, patch, replace: false);
             if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors });
             await MultipartRecord.SaveFilesAsync(ctx, merged);
 
             record.JsonData = merged.ToJsonString();
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Ok(ApiDtos.RecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 

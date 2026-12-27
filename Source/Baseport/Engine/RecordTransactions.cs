@@ -29,12 +29,15 @@ public static class RecordTransactions
             var ids = new List<string>();
             for (var i = 0; i < ops.Count; i++)
             {
+                // Read, check and write under one lock, or two requests can store the same unique value.
+                await using var single = tx is null ? await db.Database.BeginTransactionAsync(ct) : null;
                 var result = await ApplyAsync(db, ops[i], caller, ct);
                 if (result.Problem is not null)
                 {
                     if (tx is not null) await tx.RollbackAsync(ct);
                     return result with { Ids = tx is null ? ids : [], FailedIndex = i };
                 }
+                if (single is not null) await single.CommitAsync(ct);
                 ids.Add(result.Ids[0]);
             }
 

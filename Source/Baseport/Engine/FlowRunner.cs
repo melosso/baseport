@@ -82,6 +82,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
         while (_at < _ops.Count && run!.Status == ActionRunStatus.Pending)
         {
             _until = null;
+            await using var tx = _ops[_at].Step?.Type is FlowStep.Create or FlowStep.Update ? await db.Database.BeginTransactionAsync(ct) : null;
             var trace = await StepAsync(ct);
             if (trace != null)
             {
@@ -107,6 +108,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
             run.UpdatedAt = now;
             // Commit the record change and its checkpoint together.
             using (ActionTriggerGuard.Suppress()) await db.SaveChangesAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
             if (trace?.Result == TraceResult.Failed && !trace.Continued || _until != null || Stopwatch.GetElapsedTime(started) > Slice) return;
         }
         if (run!.Status != ActionRunStatus.Pending || _at < _ops.Count) return;
