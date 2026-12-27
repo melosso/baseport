@@ -65,7 +65,7 @@ if (args.Length > 0 && !args[0].StartsWith('-')) return CliHelp.Invalid();
 var logDirectory = Path.Combine(Directory.GetCurrentDirectory(), "log");
 try
 {
-    if (!Directory.Exists(logDirectory)) Directory.CreateDirectory(logDirectory);
+    if (!Directory.Exists(logDirectory)) PrivateFiles.CreateDirectory(logDirectory);
 }
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
@@ -91,6 +91,8 @@ catch (Exception ex)
 
 try
 {
+    // The log holds one-time passwords and sign-in codes.
+    PrivateFiles.RestrictDirectory(logDirectory);
     Log.Information("");
     Log.Information("Baseport {Version} - No-code data platform built on .NET", CliHelp.Version);
     Log.Information("");

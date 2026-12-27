@@ -30,6 +30,17 @@ public sealed class PrivateFilesTests : IDisposable
     }
 
     [Fact]
+    public void ExistingLogDirectoryBecomesOwnerOnly()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var log = Directory.CreateDirectory(Path.Combine(_dir, "log"), Everyone | UnixFileMode.UserExecute | UnixFileMode.OtherExecute).FullName;
+
+        PrivateFiles.RestrictDirectory(log);
+
+        Assert.Equal(OwnerOnly | UnixFileMode.UserExecute, File.GetUnixFileMode(log));
+    }
+
+    [Fact]
     public void ExistingFilesBecomeOwnerOnly()
     {
         if (OperatingSystem.IsWindows()) return;
