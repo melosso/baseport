@@ -13,6 +13,8 @@ Baseport is pre-alpha. The API can change between releases. Read [Compatibility]
 
 ## Install and start
 
+On Linux, Baseport needs the ICU library: `apt install libicu-dev` on Debian or Ubuntu, `dnf install libicu` on Fedora or RHEL. The installer tells you if it is missing. The Docker image includes it.
+
 ::: code-group
 
 ```sh [Linux]

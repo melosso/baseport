@@ -265,11 +265,15 @@ public sealed class SqlSourceTests : IDisposable
         Assert.Equal(secret.Id, c.AuthSecretId);
     }
 
+    [Fact]
+    public void BuildUsesIcu() =>
+        Assert.False(AppContext.TryGetSwitch("System.Globalization.Invariant", out var invariant) && invariant);
+
     [Theory]
     [InlineData(SqlSourceKind.SqlServer, true, true)]
     [InlineData(SqlSourceKind.SqlServer, false, false)]
     [InlineData(SqlSourceKind.Postgres, true, false)]
-    public void InvariantBuildRefusesSqlServer(SqlSourceKind kind, bool invariant, bool refused) =>
+    public void InvariantHostRefusesSqlServer(SqlSourceKind kind, bool invariant, bool refused) =>
         Assert.Equal(refused, SqlSource.BuildProblem(kind, invariant) is not null);
 
     [Fact]

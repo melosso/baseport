@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Serilog;
 
-// The Windows build is not globalization-invariant, so pin the culture to format values as the other builds do.
+// Values are formatted the same on every host, whatever its own language is.
 CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 
 if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
@@ -56,6 +56,8 @@ if (args.Length > 0 && args[0] is "help" or "-h" or "--help")
 
 if (args.Length > 0 && args[0] == "version")
 {
+    // Loads ICU, so the installer finds a host without it before it replaces a working version.
+    _ = CultureInfo.InvariantCulture.CompareInfo.Compare("a", "b");
     Console.WriteLine(CliHelp.Version);
     return 0;
 }

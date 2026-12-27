@@ -86,7 +86,7 @@ The only setting of a SQL connection is its connection string, stored as a secre
 | ---------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
 | SQLite     | An absolute file path (`Data Source=/srv/erp.db`). Baseport's own database is refused          | `Mode=ReadOnly`                    | One read transaction                                           |
 | PostgreSQL | Private addresses need **Allow private targets**                                               | `READ ONLY` transaction            | `REPEATABLE READ` transaction                                  |
-| SQL Server | The Windows build of Baseport. Private addresses need **Allow private targets**                | `ApplicationIntent=ReadOnly`       | `SNAPSHOT` isolation if the database has `ALLOW_SNAPSHOT_ISOLATION ON`, otherwise `READ COMMITTED` |
+| SQL Server | Private addresses need **Allow private targets**                                               | `ApplicationIntent=ReadOnly`       | `SNAPSHOT` isolation if the database has `ALLOW_SNAPSHOT_ISOLATION ON`, otherwise `READ COMMITTED` |
 
 A mirror from SQL Server without `SNAPSHOT` isolation is refused, unless the clone has **Allow reads without snapshot isolation (SQL Server)** on.
 

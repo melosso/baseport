@@ -72,13 +72,17 @@ public static class SqlSource
         }
     }
 
-    // Microsoft.Data.SqlClient refuses to connect in this mode, which every build but win-x64 sets.
+    // Microsoft.Data.SqlClient refuses to connect without ICU, which a host can still turn off with this variable.
+    private static bool IsInvariant() =>
+        AppContext.TryGetSwitch("System.Globalization.Invariant", out var on) && on
+        || Environment.GetEnvironmentVariable("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT") is { } value && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
+
     internal static string? BuildProblem(SqlSourceKind kind, bool invariant) =>
-        kind == SqlSourceKind.SqlServer && invariant ? "This build of Baseport cannot connect to SQL Server. The Windows build can." : null;
+        kind == SqlSourceKind.SqlServer && invariant ? "SQL Server needs language support, which is turned off here. Install ICU, remove DOTNET_SYSTEM_GLOBALIZATION_INVARIANT and restart Baseport." : null;
 
     public static string? ConnectionStringProblem(SqlSourceKind kind, string connectionString, string ownDatabase)
     {
-        if (BuildProblem(kind, AppContext.TryGetSwitch("System.Globalization.Invariant", out var invariant) && invariant) is { } build) return build;
+        if (BuildProblem(kind, IsInvariant()) is { } build) return build;
         try
         {
             if (kind == SqlSourceKind.Sqlite)

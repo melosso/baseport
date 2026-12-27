@@ -31,6 +31,8 @@ curl -sSL https://raw.githubusercontent.com/melosso/baseport/main/Scripts/instal
 iwr https://raw.githubusercontent.com/melosso/baseport/main/Scripts/install.ps1 | iex
 ```
 
+On Linux, Baseport needs the ICU library: `apt install libicu-dev` on Debian or Ubuntu, `dnf install libicu` on Fedora or RHEL. The installer tells you if it is missing.
+
 Then run `baseport` to start it, or `baseport service` to install it as a service.
 
 **Docker**
