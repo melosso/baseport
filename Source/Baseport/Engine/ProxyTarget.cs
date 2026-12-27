@@ -9,15 +9,11 @@ public static class ProxyTarget
 
     public static void Configure(AppSettings settings) => _allowPrivate = settings.ProxyPrivateTargetsEnabled;
 
-    public const string OidcClient = "oidc";
-
-    // oidc may reach a private idp
     public static IServiceCollection AddOutboundHttp(this IServiceCollection services)
     {
         services.AddHttpClient();
         services.ConfigureHttpClientDefaults(b => b.ConfigurePrimaryHttpMessageHandler(() => Handler())
             .ConfigureHttpClient(c => c.MaxResponseContentBufferSize = RemoteFetch.MaxBytesPerPage));
-        services.AddHttpClient(OidcClient).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         return services;
     }
 

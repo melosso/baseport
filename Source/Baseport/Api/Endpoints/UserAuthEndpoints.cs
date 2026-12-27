@@ -169,6 +169,8 @@ public static class UserAuthEndpoints
                 return Error(ctx, ApiProblem.Conflict, "This is the last enabled account and cannot be deleted.");
             if (await AdminEndpoints.IsLastEnabledAdmin(db, user))
                 return Error(ctx, ApiProblem.Conflict, "This is the last enabled admin and cannot be deleted.");
+            if (await FormApprovals.NeedsAdminAsync(db, user))
+                return Error(ctx, ApiProblem.Conflict, "Release approval needs at least two enabled admins. Add an admin or turn it off first.");
 
             await UserTokens.RevokeAllAsync(db, user.Id);
             db.UserAccounts.Remove(user);
@@ -265,10 +267,11 @@ public static class UserAuthEndpoints
             return Error(ctx, ApiProblem.TooManyRequests, "Too many sign-in attempts. Wait a few minutes and try again.");
         }
 
-        var user = await db.UserAccounts.FirstOrDefaultAsync(u =>
-            u.Username == handle || (u.Email == handle && handle != ""));
+        // Registration does not say that an address belongs to an admin, so two accounts can share one. The password decides.
+        var matches = await db.UserAccounts.Where(u => u.Username == handle || (u.Email == handle && handle != "")).ToListAsync();
+        var user = matches.DefaultIfEmpty().FirstOrDefault(u => AdminAuth.CheckPassword(password, u));
 
-        if (!AdminAuth.CheckPassword(password, user))
+        if (user == null)
         {
             LoginGuard.Failed(LoginGuard.Key($"user:{handle}", ctx));
             AuditLogMiddleware.Note(ctx, $"Failed end-user sign-in as \"{handle}\" with a password");
@@ -286,7 +289,8 @@ public static class UserAuthEndpoints
             return ApiProblems.Write(ctx, ApiProblem.Unauthorized, "That authenticator code is not valid.", extensions: Totp.RequiredExtension);
         }
 
-        LoginGuard.Succeeded(LoginGuard.Key($"user:{handle}", ctx));
+        // With a shared address, signing in to one account must not reset the guesses at the other.
+        if (matches.Count == 1) LoginGuard.Succeeded(LoginGuard.Key($"user:{handle}", ctx));
         user.LastLoginAt = now;
         await db.SaveChangesAsync();
 

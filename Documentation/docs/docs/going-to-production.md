@@ -5,21 +5,15 @@ description: "Configuration, reverse proxy, service install, backups, jobs and d
 
 # Going to production
 
-:::warning
-Baseport is pre-alpha. Databases are upgraded in place, but the API can still change between releases. See [Compatibility](/docs/compatibility).
-:::
-
 ## Configuration
 
-Settings go in `.env` in the install directory. Docker reads the `.env` beside `docker-compose.yml`.
+Process settings are in `.env`. See the [Configuration reference](/docs/configuration) for its location and all keys.
 
-```ini
+```ini [.env]
 BASEPORT_CONNECTION_STRING=Data Source=/data/baseport.db
 BASEPORT_TRUST_FORWARDED_HEADERS=true
 BASEPORT_ADMIN_ADDRESS=0.0.0.0:5264
 ```
-
-Runtime settings are managed under **Settings** in the console and stored in the database. Every key is listed in the [Configuration reference](/docs/configuration).
 
 ## Listening address
 
@@ -30,24 +24,39 @@ Runtime settings are managed under **Settings** in the console and stored in the
 | `http://localhost:5000` | The host only  |
 | `http://0.0.0.0:5000`   | Any interface  |
 
-`localhost` suits a reverse proxy on the same host. `0.0.0.0` is for direct connections from other machines. Baseport does not terminate TLS; a public `0.0.0.0` bind without a proxy carries unencrypted traffic.
+Use `localhost` with a reverse proxy on the same host. Baseport does not terminate TLS: traffic to a public address without a proxy is unencrypted.
 
 ## Reverse proxy
 
-`BASEPORT_TRUST_FORWARDED_HEADERS=true` makes Baseport read the client address and scheme from the proxy's forwarded headers. Without it:
+`BASEPORT_TRUST_FORWARDED_HEADERS=true` is required behind a proxy. Baseport then reads the client address and scheme from the forwarded headers. Without this setting:
 
-- rate limits key on the proxy address, so all clients share one budget;
-- sign-in is refused with "Sign-in needs HTTPS on this address", because the request appears to be plain HTTP.
+- all clients share one rate-limit budget;
+- sign-in is refused with "Sign-in needs HTTPS on this address".
 
-Session cookies are `Secure` unless the host is `localhost`, `127.0.0.1` or `[::1]`. Sign-in over plain HTTP on any other host is refused.
+### Sign-in without TLS
 
-`BASEPORT_ALLOW_INSECURE_SIGNIN=true` lifts both rules for a trusted network without TLS, such as a test server at `http://servername:5000`. Session cookies are then sent without `Secure` and can be taken over by anyone on the network path. The setting is config-only, logs a warning on every start, and fails `baseport doctor`. An SSH tunnel (`ssh -L 5000:localhost:5000 servername`, then `localhost:5000`) avoids it.
+Session cookies are `Secure`, and sign-in over plain HTTP is refused. The hosts `localhost`, `127.0.0.1` and `[::1]` are exempt. For a server without TLS, use an SSH tunnel and open `localhost:5000`:
 
-`BASEPORT_ADMIN_ADDRESS` moves the console to a second listener; the console routes return `404` on the public port. Publish that port on loopback only; in `docker-compose.yml`, add an entry such as `"127.0.0.1:5264:5264"` under `ports:`.
+```bash
+ssh -L 5000:localhost:5000 servername
+```
+
+::: danger
+`BASEPORT_ALLOW_INSECURE_SIGNIN=true` removes both rules. Anyone on the network path can take over a session. Use it on a trusted test network only.
+:::
+
+### Separate console address
+
+`BASEPORT_ADMIN_ADDRESS` moves the console to a second listener. The console routes return `404` on the public port. Publish the second port on loopback only:
+
+```yaml [docker-compose.yml]
+ports:
+  - "127.0.0.1:5264:5264"
+```
 
 ## Service install
 
-A root install uses `/opt/baseport` with the wrapper in `/usr/local/bin`. `service` writes the systemd unit:
+`baseport service` installs Baseport as a service. Install as root first:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/melosso/baseport/main/Scripts/install.sh | sudo bash
@@ -55,27 +64,23 @@ curl -sSL https://raw.githubusercontent.com/melosso/baseport/main/Scripts/instal
 sudo /usr/local/bin/baseport service
 ```
 
-`service` requires root: it creates a `baseport` system user and writes the unit. Host options are passed through to `ExecStart`:
+On Linux, `service` requires root, creates a `baseport` system user and writes the systemd unit. On Windows, it requires an administrator and installs a Windows service as `LocalService`. Host options are passed to the service:
 
 ```bash
 sudo /usr/local/bin/baseport service --urls http://0.0.0.0:5000
 ```
 
-The full path is required with `sudo`, whose `secure_path` excludes `~/.local/bin`.
+Running `service` again with other options rewrites the unit and restarts the service. `service` refuses if systemd is missing or if the service account cannot read the install directory.
 
-Rerunning `service` with different options rewrites the unit and restarts it. It refuses when systemd is missing or when the service account cannot read the install directory. A root install therefore defaults to `/opt`: `/root` is mode 0700 and unreadable to `User=baseport`.
+See [Command line](/docs/command-line) for service control and [install locations](/docs/command-line#install-location).
 
-Binary and data share `/opt/baseport`, because `baseport.db`, `log/` and `uploads/` are written relative to `WorkingDirectory`.
-
-Service control, `update`, `doctor` and `uninstall`: see [Command line](/docs/command-line).
-
-:::warning
-`baseport update` targets the directory the wrapper was installed from. With a local install (`~/.baseport`) and a service in `/opt/baseport`, the update changes the inactive copy. The installer warns on this mismatch; `BASEPORT_DIR` selects the correct directory.
+::: warning
+`baseport update` updates the directory of the wrapper. With a local install in `~/.baseport` and a service in `/opt/baseport`, the update changes the inactive copy. `BASEPORT_DIR` selects the correct directory.
 :::
 
 ## Backups
 
-A backup covers the whole working directory:
+The working directory contains all data:
 
 | File               | Contents                                                              |
 | ------------------ | --------------------------------------------------------------------- |
@@ -84,24 +89,29 @@ A backup covers the whole working directory:
 | `keys/`            | Encryption keys for secrets, proxy tokens and provider client secrets |
 | `uploads/public/`  | Files served at `/uploads`                                            |
 | `uploads/private/` | Form files in private buckets, never served statically                |
-| `appsettings.json` | Local configuration                                                   |
+| `appsettings.json`, `.env` | Local configuration. Not included in archives                 |
+| `log/`             | Log files. Not included in archives                                   |
+| `backups/`         | Archives                                                              |
 
-The `backup` job writes an archive to `backups/` daily at 03:00 and keeps the five most recent; **Settings > Backups** or `baseport backup` triggers one on demand, and **Settings > Backups** sets the retention. An archive is a zip holding `baseport.db`, `uploads/`, `keys/`, `baseport.key` and a `manifest.json` with a checksum per file. `appsettings.json` and `.env` are not included.
+The `backup` job writes an archive to `backups/` daily at 03:00 and retains the five most recent. **Settings > Backups** sets the retention. **Settings > Backups** and `baseport backup` also create an archive on demand. One backup runs at a time.
 
-Each snapshot passes `PRAGMA integrity_check` before it is archived. A failed check keeps the older archives and fails the job. Retention prunes only after a good archive exists, and one backup runs at a time.
+An archive is a zip with the data files and a `manifest.json` with a checksum per file. Each snapshot must pass `PRAGMA integrity_check`. If the check fails, the job fails and older archives are retained.
 
-On Linux the database and the archives are readable only by the account that runs Baseport (mode `600`), and every start applies this to existing files. A copy script needs that account or root.
+On Linux, the database and the archives have mode `600`, and `log/` has mode `700`. Every start applies these modes. The log contains one-time passwords and sign-in codes. A copy script or log shipper requires the Baseport account or root.
 
-`backups/` is on the same disk as the database; copy it off the host, or enable **Export to S3** (**Settings > Backups**: bucket, region, optional endpoint for S3-compatible storage, prefix, access key and secret). Keep the bucket private: an archive holds password hashes, encrypted proxy tokens and the `keys/` ring that decrypts them. The S3 copy leaves out `baseport.key`: whoever holds that key can sign tokens for any account. Restoring an S3 archive therefore ends every session.
+Copy `backups/` to another host, or turn on **Export to S3** (**Settings > Backups**). If an upload fails, the archive is retained on the server and the `backup` job has the status failed. The S3 copy excludes `baseport.key`, because the key can sign tokens for any account. Restoring an S3 archive ends every session.
 
-Restore an archive into a scratch directory once a quarter, start Baseport on it and sign in. An archive that was never restored is not a verified backup.
+::: warning
+An archive contains password hashes, encrypted credentials and the keys that decrypt them. Use private storage: anyone with read access can use the credentials.
+:::
+
+Test a restore every quarter: restore an archive into a separate directory, start Baseport on it and sign in.
 
 ### Recovery point
 
-Daily archives can lose up to 24 hours of changes. For a shorter recovery point, run [Litestream](https://litestream.io) beside Baseport. It streams `baseport.db` to object storage or a file path within seconds of each write:
+The recovery point of daily archives is up to 24 hours. For a shorter recovery point, run [Litestream](https://litestream.io) on the same host. Litestream copies `baseport.db` to object storage or a file path within seconds of each write:
 
-```yaml
-# /etc/litestream.yml
+```yaml [/etc/litestream.yml]
 dbs:
   - path: /opt/baseport/baseport.db
     replica:
@@ -109,11 +119,17 @@ dbs:
 ```
 
 ```bash
-litestream replicate                                   # runs beside the service
+litestream replicate
 litestream restore -o /opt/baseport/baseport.db /opt/baseport/baseport.db
 ```
 
-Litestream replicates the database only. Uploads, `keys/` and `baseport.key` still come from the archives: restore the newest archive first, then the Litestream copy of `baseport.db` over it, with Baseport stopped. Private form files uploaded after that archive are missing and answer `404`. Baseport issues no checkpoints of its own, which Litestream requires. On SELinux hosts, a containerised Litestream needs its volumes mounted with `:z`.
+Litestream copies the database only. To restore:
+
+1. Stop Baseport.
+2. Restore the newest archive for uploads, `keys/` and `baseport.key`.
+3. Restore the Litestream copy of `baseport.db` over it.
+
+Private form files that are newer than the archive return `404`. On SELinux hosts, mount the volumes of a Litestream container with `:z`.
 
 ### Restore
 
@@ -121,30 +137,39 @@ Litestream replicates the database only. Uploads, `keys/` and `baseport.key` sti
 baseport restore backups/baseport-20261001030000000-AbCd.zip
 ```
 
-The wrapper stops the service, runs the restore and starts the service again. The binary refuses while a Baseport process holds the database, and refuses an archive that:
+The wrapper stops the service, runs the restore and starts the service. The binary refuses if a Baseport process uses the database. It also refuses an archive with:
 
-- fails a checksum or `PRAGMA integrity_check`;
-- holds a file its manifest does not list, a path outside the data directory, or a file larger than listed;
-- carries a migration this version does not know (update Baseport first).
+- a failed checksum or `PRAGMA integrity_check`;
+- a file that is not in the manifest, is larger than its manifest entry, or has a path outside the data directory;
+- a migration that is unknown to this version (update Baseport first).
 
-The current `baseport.db`, `uploads/`, `keys/` and `baseport.key` move to `restore-previous-<time>/` beside them; nothing is deleted. `--yes` skips the confirmation. A `.db` snapshot from an older release restores the database only. After that, turn off the `private-files` job if you may return to the newer database: the job deletes private files the current database does not refer to. Pending migrations run on the next start.
+The current `baseport.db`, `uploads/`, `keys/` and `baseport.key` move to `restore-previous-<time>/`. `--yes` skips the confirmation. Pending migrations run on the next start.
+
+::: warning
+A `.db` snapshot from an older release restores the database only. The `private-files` job then deletes private files that the restored database does not refer to. Turn the job off if a return to the newer database is possible.
+:::
 
 ### Integrity
 
-Every start runs `PRAGMA quick_check`. After a crash or power loss (a `baseport.db-wal` file left behind), the check runs before the server listens, and a damaged database stops startup with one line that names the file. After a clean shutdown the server listens at once and the check runs in the background; damage stops the server with the same line. The check reads the whole file: about 11 seconds for a 700 MB database on disk. `baseport check` runs it on demand and exits 1 on damage; `baseport doctor` reports it.
+Every start runs `PRAGMA quick_check`. If the database is damaged, the server exits with an error that contains the file path.
+
+- After a crash or power loss, the check runs before the server listens.
+- After a clean shutdown, the check runs in the background.
+
+The check reads the whole file: about 11 seconds for a 700 MB database. `baseport check` runs the check on demand.
 
 ### One instance per database
 
-A server holds an exclusive lock on `baseport.lock` beside the database for its lifetime. A second server on the same database exits with one line. The lock is advisory: network file systems such as NFS do not honour it, and `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` turns it off (`doctor` warns when set).
+A running server has an exclusive lock on `baseport.lock` beside the database. A second server on the same database exits with an error. The lock has no effect on network file systems such as NFS, or if `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` is set.
 
 ## Health and limits
 
-| Route              | Answer                                                                       |
+| Route              | Response                                                                     |
 | ------------------ | ---------------------------------------------------------------------------- |
 | `GET /api/healthz` | `200` while the process runs                                                 |
-| `GET /api/readyz`  | `200` when the database answers and no migration is pending, otherwise `503` |
+| `GET /api/readyz`  | `200` if the database is available without pending migrations, otherwise `503` |
 
-Both are anonymous, answer on the public and the admin listener, and are limited to 120 requests per minute per client. The container image runs `/api/readyz` as its `HEALTHCHECK`; `baseport doctor` calls it too.
+Both routes are anonymous and available on the public and the admin listener. Limit: 120 requests per minute per client. The `HEALTHCHECK` of the container image uses `/api/readyz`.
 
 | Limit                                                             | Value                                                                          |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -152,9 +177,9 @@ Both are anonymous, answer on the public and the admin listener, and are limited
 | Uploads, record writes with files, imports, backups, proxy import | 10 min                                                                         |
 | Realtime streams (`/subscribe`)                                   | none                                                                           |
 | Concurrent HTTP connections                                       | 1000, `Baseport:MaxConnections`                                                |
-| Shutdown                                                          | 30 s: realtime streams close at once, a running job finishes within the window |
+| Shutdown                                                          | 30 s. Realtime streams close immediately. A running job can finish             |
 
-Statements on the SQL page, the wire listeners and scheduled queries keep their own 10 s limit.
+SQL statements have a separate [limit](/docs/sql-and-queries#accepted-statements).
 
 ## Metrics
 
@@ -176,58 +201,36 @@ A histogram or counter appears after its first measurement.
 
 ## Jobs
 
-The scheduler runs maintenance jobs; schedules and switches are under **Settings**.
+The scheduler runs maintenance jobs. Schedules and switches are under **Settings > Jobs**.
 
 | Key                 | Default       | Action                                                                            |
 | ------------------- | ------------- | --------------------------------------------------------------------------------- |
-| `backup`            | 03:00 daily   | Archive the database, uploads and keys into `backups/`, keep five                 |
+| `backup`            | 03:00 daily   | Write an archive, see [Backups](#backups)                                         |
 | `heartbeat`         | every 5 min   | Record scheduler liveness                                                         |
-| `logs-cleanup`      | 04:00 daily   | Prune audit rows past the log retention setting                                   |
+| `logs-cleanup`      | 04:00 daily   | Delete audit rows older than the log retention setting                            |
 | `session-cleanup`   | hourly        | Remove expired sessions, sign-in codes and lockouts                               |
-| `anonymous-cleanup` | 04:15 daily   | Delete abandoned anonymous accounts, see [Authentication](/docs/authentication)   |
-| `private-files`     | hourly        | Delete private form files nothing refers to, see [Files and uploads](/docs/files) |
+| `anonymous-cleanup` | 04:15 daily   | Delete unused [anonymous accounts](/docs/authentication#anonymous-accounts)       |
+| `private-files`     | hourly        | Delete [unused](/docs/files#unused-files) private form files                      |
 | `query-optimizer`   | 05:00 Sundays | `PRAGMA optimize`                                                                 |
+| `search-index`      | 05:30 Sundays | Optimize the full text index. Rebuild it if it differs from the records           |
+| `file-deletions`    | **off**       | Delete [unused](/docs/files#unused-files) public uploads                          |
 
-| `search-index` | 05:30 Sundays | Optimize the full text index, rebuild on drift |
-| `file-deletions` | **off** | Delete uploads no record refers to, see [Files and uploads](/docs/files) |
-
-`file-deletions` is off by default: an upload not yet attached to a record is indistinguishable from an abandoned one. When on, it skips uploads younger than one hour and removes unfinished uploads older than that.
-
-Clones are listed above the jobs; see [Import](/docs/import#clones).
-
-Saved SQL queries can run on the same scheduler; see [SQL and scheduled queries](/docs/sql-and-queries).
+The scheduler also runs [clones](/docs/import#clones) and [scheduled queries](/docs/sql-and-queries#scheduled-queries).
 
 ## Default-off switches
 
-| Switch                | Opens                                                                                               |
+| Switch                | Enables                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------- |
 | Public authentication | `/auth` and `/api/auth/v1`                                                                          |
 | Public registration   | Self sign-up                                                                                        |
 | Anonymous accounts    | Account creation by unauthenticated callers                                                         |
-| Postgres listener     | Postgres wire protocol, default `127.0.0.1:5432`                                                    |
-| TDS listener          | SQL Server wire protocol, default `127.0.0.1:1433`                                                  |
+| Postgres and TDS listeners | [SQL access](/docs/postgres-and-tds) to published tables                                       |
+| `Baseport:McpEnabled` | [MCP endpoint](/docs/mcp) for AI agents                                                             |
 | Allow private targets | Outbound proxy, action and webhook requests to private networks, including cloud metadata endpoints |
-
-## Wire listeners
-
-Both wire protocols send the API token in cleartext. A listener binds only to a loopback address unless `BASEPORT_ALLOW_REMOTE_PROVIDERS=true`. In Docker, container loopback is unreachable from the host, so the setting and a published port are both required. The console, the CLI and the listener at start all refuse a public bind address without it. Remote access requires an encrypted tunnel: [Encryption](/docs/postgres-and-tds#encryption).
-
-| Limit                    | Value                              |
-| ------------------------ | ---------------------------------- |
-| Message size             | 1 MB                               |
-| Connections per listener | 32; the next is closed immediately |
-| Handshake                | 10 seconds                         |
-| Statement                | 10 seconds                         |
-
-Listener setup and client connections: [Postgres and TDS clients](/docs/postgres-and-tds).
-
-## AI agents
-
-Record data and form submissions are untrusted input; an AI agent that reads them can be steered by visitor text. An agent account is a `consumer` with an API token limited to the required methods, an expiry date, and read rules restricted to its rows.
 
 ## Updating
 
-`baseport update` replaces the binary in the original install directory. `baseport.db`, `baseport.key`, `log/`, `uploads/`, `backups/` and `appsettings.json` are not changed.
+`baseport update` replaces the binary in the install directory and retains data and configuration. See [Compatibility](/docs/compatibility) for the guarantees between releases.
 
 ::: code-group
 
@@ -245,26 +248,25 @@ docker compose pull && docker compose up -d
 
 :::
 
-Without the wrapper on the PATH, rerunning the installer has the same effect.
+Without the wrapper on the PATH, run the installer again.
 
 On Linux the installer:
 
-1. Downloads the release, verifies its checksum and runs the new binary once. Baseport keeps running, and a failure here changes nothing.
-2. Stops Baseport and writes a backup to `backups/`. Without a backup the old version starts again.
+1. Downloads the release, verifies its checksum and runs the new binary once. Baseport is not stopped. If this step fails, nothing changes.
+2. Stops Baseport and writes a backup to `backups/`. If the backup fails, the old version starts again.
 3. Starts the new version as the service and waits up to two minutes for `/api/readyz`.
-4. If the new version does not start: restores the backup and the old binary, starts the old version and exits 1. The database the new version changed is in `restore-previous-<time>/`.
+4. If the new version does not start: restores the backup and the old binary, starts the old version and exits 1. The database of the new version is in `restore-previous-<time>/`.
 
-A new version that runs but does not answer within two minutes stays in place, because a large database can take longer to migrate. The command then exits 1 and prints the paths of the backup and the old binary.
-
-Without the systemd service, `update` does not start Baseport, so there is no automatic return. It prints the commands to go back.
-
-The update needs free disk space for the backup: about twice the database plus the uploads. The nightly job removes the archive once it exceeds the retention setting; copy it elsewhere to keep it longer.
+- If the new version runs but `/api/readyz` does not respond within two minutes: the new version is retained, because a large database can take longer to migrate. The command exits 1 and prints the paths of the backup and the old binary.
+- Without the systemd service: `update` does not start Baseport and does not revert automatically. It prints the commands to revert.
+- Required free disk space: about twice the database plus the uploads.
+- The retention setting applies to the backup. To retain it longer, copy it to another location.
 
 On Windows, `update` stops Baseport, replaces the binary and starts the service. It makes no backup: run `baseport backup` first.
 
 ## Verifying a release
 
-Each release archive carries a build provenance attestation and an SPDX SBOM (`Baseport-<tag>-<rid>.spdx.json`) on the release page. The container image carries both as registry attestations.
+Each release archive has a build provenance attestation and an SPDX SBOM (`Baseport-<tag>-<rid>.spdx.json`) on the release page. The container image has both as registry attestations.
 
 ```bash
 gh attestation verify Baseport-v0.1.0-linux-x64.tar.gz --repo melosso/baseport

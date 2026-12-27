@@ -29,6 +29,13 @@ public class TimeZonesTests
         Assert.Equal(TimeZones.HostDefault, new AppSettings().TimeZone);
     }
 
+    [Theory]
+    [InlineData("UTC", "UTC")]
+    [InlineData("Europe/Amsterdam", "Europe/Amsterdam")]
+    [InlineData("W. Europe Standard Time", "Europe/Berlin")]
+    [InlineData("Not A Zone", "UTC")]
+    public void HostZoneBecomesIanaName(string host, string expected) => Assert.Equal(expected, TimeZones.Host(host));
+
     [Fact]
     public void ZoneNameLengthIsLimited() =>
         Assert.False(TimeZones.IsValid("Europe/" + new string('a', 100)));

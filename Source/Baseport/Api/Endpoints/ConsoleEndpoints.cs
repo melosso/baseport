@@ -17,6 +17,7 @@ public static class ConsoleEndpoints
         "admin/views/apps.html",
         "admin/views/actions.html",
         "admin/views/sql.html",
+        "admin/views/api.html",
         "admin/views/schema.html",
         "admin/views/auth.html",
         "admin/views/logs.html",

@@ -183,7 +183,7 @@ public class JobsTests : IDisposable
     public async Task SessionCleanupReportsCount()
     {
         var result = await Jobs.Find("session-cleanup")!.Run(_db, Log, TestContext.Current.CancellationToken);
-        Assert.Equal("Removed 0 session(s), 0 code(s), 0 lockout entry(ies), 0 abandoned sign-in(s).", result);
+        Assert.Equal("Removed 0 sessions, 0 codes, 0 lockouts, 0 abandoned sign-ins.", result);
     }
 
     [Fact]

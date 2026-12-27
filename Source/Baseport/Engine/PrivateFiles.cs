@@ -28,14 +28,25 @@ public static class PrivateFiles
         var archives = Directory.Exists(backups) ? Directory.EnumerateFiles(backups, "baseport-*") : [];
         foreach (var file in new[] { database, database + "-wal", database + "-shm" }.Where(File.Exists).Concat(archives))
         {
-            try
-            {
-                if (File.GetUnixFileMode(file) != OwnerOnly) File.SetUnixFileMode(file, OwnerOnly);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Serilog.Log.Warning("Other users on this server may be able to read {File}: {Reason}", file, ex.Message);
-            }
+            SetMode(file, OwnerOnly);
+        }
+    }
+
+    public static void RestrictDirectory(string path)
+    {
+        if (!OperatingSystem.IsWindows()) SetMode(path, OwnerOnly | UnixFileMode.UserExecute);
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void SetMode(string path, UnixFileMode mode)
+    {
+        try
+        {
+            if (File.GetUnixFileMode(path) != mode) File.SetUnixFileMode(path, mode);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Serilog.Log.Warning("Other users on this server may be able to read {File}: {Reason}", path, ex.Message);
         }
     }
 }

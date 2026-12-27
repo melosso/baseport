@@ -23,7 +23,7 @@ internal static class ApiHttp
                 var status = ex is BadHttpRequestException bad ? bad.StatusCode : 500;
                 if (ex != null && status >= 500) Serilog.Log.Error(ex, "Unhandled exception on {Path}", ctx.Request.Path);
                 ctx.Response.StatusCode = status;
-                if (ctx.Request.Path.StartsWithSegments("/api")) await WriteErrorAsync(ctx);
+                if (ctx.Request.Path.StartsWithSegments("/api")) await WriteErrorAsync(ctx, (ex as SearchPatternException)?.Message);
             }
         });
 
@@ -56,13 +56,13 @@ internal static class ApiHttp
         });
     }
 
-    private static Task WriteErrorAsync(HttpContext ctx)
+    private static Task WriteErrorAsync(HttpContext ctx, string? detail = null)
     {
         var status = ctx.Response.StatusCode;
         var problem = ApiProblem.ForStatus(status);
         if (problem.Status != status) problem = problem with { Status = status };
         ctx.Response.Headers.CacheControl = "no-store";
-        return ApiProblems.Write(ctx, problem, status >= 500 ? "Internal server error." : problem.Title).ExecuteAsync(ctx);
+        return ApiProblems.Write(ctx, problem, status >= 500 ? "Internal server error." : detail ?? problem.Title).ExecuteAsync(ctx);
     }
 
     internal static bool IsJson(HttpRequest request) =>

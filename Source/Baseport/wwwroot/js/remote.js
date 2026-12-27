@@ -202,7 +202,7 @@ async function openConnectionSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete connection',
-                        message: `Remove ${c.name}?`,
+                        message: `Delete "${c.name}"? This cannot be undone.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });
@@ -248,11 +248,11 @@ async function testConnection(c) {
     if (c.protocol === 'baseport' || isSql(c.protocol)) {
         const tables = await ui.send(`/api/_admin/connections/${c.id}/tables`, {
             method: 'GET',
-            failure: 'The connection did not answer.'
+            failure: 'Could not reach the connection.'
         });
         if (tables)
             ui.toast(
-                `Connected. ${tables.length} ${c.protocol === 'baseport' ? 'published ' : ''}table(s).`,
+                `Connected. ${ui.count(tables.length, c.protocol === 'baseport' ? 'published table' : 'table')}.`,
                 'success'
             );
         return;
@@ -260,9 +260,9 @@ async function testConnection(c) {
     const result = await ui.send(`/api/_admin/connections/${c.id}/test`, {
         method: 'POST',
         body: { path: '', paging: 'auto' },
-        failure: 'The connection did not answer.'
+        failure: 'Could not reach the connection.'
     });
-    if (result) ui.toast(`Connected. ${result.rows} record(s) on the first page.`, 'success');
+    if (result) ui.toast(`Connected. ${ui.count(result.rows, 'record')} on the first page.`, 'success');
 }
 
 async function pathField(connectionSelect, apiOnly) {
@@ -346,7 +346,7 @@ async function openRemoteImport() {
                 const data = await ui.send('/api/_admin/imports/preview', {
                     method: 'POST',
                     body: payload(),
-                    failure: 'The API could not be read.'
+                    failure: 'Could not read the API.'
                 });
                 if (!data) return;
                 choices.show(data.columns || []);
@@ -360,7 +360,7 @@ async function openRemoteImport() {
             const started = await ui.send('/api/_admin/imports', {
                 method: 'POST',
                 body: payload(),
-                failure: 'The import could not start.'
+                failure: 'Could not start the import.'
             });
             if (!started) return;
             ui.closeSheet();
@@ -377,11 +377,11 @@ async function openRemoteImport() {
 async function followRun(id) {
     for (let i = 0; i < 3600; i++) {
         await new Promise((r) => setTimeout(r, 1000));
-        const run = await ui.send(`/api/_admin/imports/${id}`, { method: 'GET', failure: 'Lost track of the import.' });
+        const run = await ui.send(`/api/_admin/imports/${id}`, { method: 'GET', failure: 'Could not check the import status.' });
         if (!run) return;
         if (run.status !== 'done' && run.status !== 'failed') continue;
         if (run.status === 'done') ui.toast(runSummary(run), 'success', 8000);
-        else ui.toast(run.message || 'The import failed.', 'error', 10000);
+        else ui.toast(run.message || 'Could not import the data.', 'error', 10000);
         run.errors.forEach((e) => ui.toast(e, 'error', 10000));
         await reloadTables();
         return;
@@ -476,7 +476,7 @@ async function openCloneSheet(id) {
                         path: path.ctrl.value.trim(),
                         columns: choices.value()
                     },
-                    failure: 'The table could not be read.'
+                    failure: 'Could not read the table.'
                 });
                 if (data) choices.show(data.columns || []);
             }),
@@ -550,7 +550,7 @@ async function openCloneSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete clone',
-                        message: `Remove ${c.name}? The table and its records stay.`,
+                        message: `Delete "${c.name}"? The table and its records stay. This cannot be undone.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });

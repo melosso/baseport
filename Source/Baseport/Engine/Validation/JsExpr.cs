@@ -139,7 +139,8 @@ public static class JsExpr
             return c;
         }
 
-        private Node ParseLogical() => ParseBinaryLevel(ParseEquality, new[] { "&&", "||" });
+        private Node ParseLogical() => ParseBinaryLevel(ParseAnd, new[] { "||" });
+        private Node ParseAnd() => ParseBinaryLevel(ParseEquality, new[] { "&&" });
         private Node ParseEquality() => ParseBinaryLevel(ParseRelational, new[] { "==", "!=", "===", "!==" });
         private Node ParseRelational() => ParseBinaryLevel(ParseAdditive, new[] { "<", "<=", ">", ">=" });
         private Node ParseAdditive() => ParseBinaryLevel(ParseMultiplicative, new[] { "+", "-" });
@@ -249,6 +250,29 @@ public static class JsExpr
         var node = p.ParseExpression();
         if (p.Pos < toks.Count) throw new FormatException($"Unexpected token '{toks[p.Pos].Text}'");
         return node;
+    }
+
+    // Follows the three spellings Walk accepts: Field, data.Field and data['Field'].
+    internal static string RenameField(string expr, string from, string to)
+    {
+        List<Token> toks;
+        try { toks = Tokenize(expr); }
+        catch (FormatException) { return expr; }
+
+        bool Is(int i, string text) => i >= 0 && i < toks.Count && toks[i].Kind != Tok.Str && toks[i].Text == text;
+        var result = new StringBuilder(expr);
+        for (var i = toks.Count - 1; i >= 0; i--)
+        {
+            if (toks[i].Text != from) continue;
+            var start = toks[i].Kind switch
+            {
+                Tok.Id when (Is(i - 1, ".") ? Is(i - 2, "data") : from != "data" && !Is(i + 1, "(")) => toks[i].Pos,
+                Tok.Str when Is(i - 1, "[") && Is(i - 2, "data") => toks[i].Pos + 1,
+                _ => -1
+            };
+            if (start >= 0) result.Remove(start, from.Length).Insert(start, to);
+        }
+        return result.ToString();
     }
 
     public static ValidationResult Validate(string expr, IReadOnlyCollection<string> fieldNames) =>
@@ -426,13 +450,16 @@ public static class JsExpr
         };
     }
 
+    // Halves go up, as in JavaScript, so the form and the server show the same total.
+    internal static double Round(double value) => Math.Floor(value + 0.5);
+
     private static object Builtin(string name, List<object> args)
     {
         var nums = args.Select(AsNum).ToList();
         switch (name)
         {
             case "GETDATE": return DateTime.UtcNow.ToString("yyyy-MM-dd");
-            case "round": return nums.Count > 0 ? Math.Round(nums[0]) : 0.0;
+            case "round": return nums.Count > 0 ? Round(nums[0]) : 0.0;
             case "abs": return Math.Abs(nums[0]);
             case "floor": return Math.Floor(nums[0]);
             case "ceil": return Math.Ceiling(nums[0]);

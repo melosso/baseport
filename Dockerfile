@@ -16,6 +16,8 @@ RUN RID="linux-musl-$(case "$TARGETARCH" in amd64) echo x64 ;; *) echo "$TARGETA
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine AS runtime
 WORKDIR /app
 
+RUN apk add --no-cache tzdata icu-libs
+
 RUN addgroup -S baseport && adduser -S -G baseport baseport
 
 COPY --from=build --chown=baseport:baseport /app/publish/Baseport ./Baseport
@@ -24,6 +26,7 @@ RUN mkdir -p /data && chown baseport:baseport /data
 USER baseport
 
 ENV BASEPORT_CONNECTION_STRING="Data Source=/data/baseport.db" \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false \
     ASPNETCORE_URLS="http://+:5000"
 WORKDIR /data
 

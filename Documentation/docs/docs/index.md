@@ -5,13 +5,15 @@ description: "What Baseport is and what a running instance provides"
 
 # Introduction
 
-Baseport is a single executable with an embedded SQLite database; no separate database server is required. Tables are defined in the admin console. A published table gets a REST API, live updates over Server-Sent Events, and optional public forms.
+Baseport is a single executable with an embedded SQLite database. It requires no database server. Tables are defined in the admin console. A published table has a REST API, live updates over Server-Sent Events and optional public forms.
 
-:::warning
-Baseport is pre-alpha. Databases are upgraded in place, but the API can still change between releases. Read [Compatibility](/docs/compatibility) before you store production data.
+::: warning
+Baseport is pre-alpha. The API can change between releases. Read [Compatibility](/docs/compatibility) before you store production data.
 :::
 
 ## Install and start
+
+On Linux, Baseport needs the ICU library: `apt install libicu-dev` on Debian or Ubuntu, `dnf install libicu` on Fedora or RHEL. The installer tells you if it is missing. The Docker image includes it.
 
 ::: code-group
 
@@ -42,37 +44,25 @@ volumes:
 
 Releases ship `linux-x64` and `win-x64` builds.
 
-The first start writes an admin username and a one-time password to the log; `baseport logs` prints both again. Sign in at `http://localhost:5000/_/admin`. The one-time password must be replaced before the console loads.
+The first start writes an admin username and a one-time password to the log. `baseport logs` prints both. Sign in at `http://localhost:5000/_/admin` and replace the one-time password.
 
-`--urls http://localhost:5000` binds loopback only. `0.0.0.0` binds every interface.
+Baseport serves plain HTTP. An instance that is reachable from other machines requires a [reverse proxy](/docs/going-to-production#reverse-proxy) with TLS.
 
-Baseport serves plain HTTP. An instance reachable from other machines belongs behind a TLS-terminating reverse proxy; see [Going to production](/docs/going-to-production).
-
-## The baseport command
-
-The installer adds a `baseport` wrapper to the PATH for status, logs, updates and service control. See [Command line](/docs/command-line).
+The installer adds the [`baseport` command](/docs/command-line) to the PATH.
 
 ## Addresses
 
-| Surface          | Address                       | Access                            |
+| Interface        | Address                       | Access                            |
 | ---------------- | ----------------------------- | --------------------------------- |
-| Admin console    | `/_/admin`                    | Operators, session cookie         |
-| REST API         | `/api/v1/{apiName}/records`   | Anything with a bearer token      |
-| End user sign-in | `/auth` and `/api/auth/v1`    | Application users. Off by default |
+| Admin console    | `/_/admin`                    | Operators with a session cookie   |
+| REST API         | `/api/v1/{apiName}/records`   | Callers with a bearer token       |
+| End user sign-in | `/auth` and `/api/auth/v1`    | Application users, off by default |
 | Forms            | `/f/{formId}` and `/embed.js` | Anyone, per published form        |
 | OpenAPI document | `/api/openapi.json`           | Anonymous                         |
 
 ## Files on disk
 
-Baseport writes everything to its working directory. A backup covers the whole directory, not only the database:
-
-| File           | Contents                                                         |
-| -------------- | ---------------------------------------------------------------- |
-| `baseport.db`  | Schema, records, accounts and settings                           |
-| `baseport.key` | The ES256 key that signs auth tokens, readable only by the owner |
-| `log/`         | Rolling log files                                                |
-| `uploads/`     | Files uploaded through forms or the API                          |
-| `backups/`     | Database snapshots                                               |
+Baseport writes all data to its working directory: the database, `baseport.key`, `keys/`, `uploads/`, `log/` and `backups/`. See [Backups](/docs/going-to-production#backups) for the contents of each file.
 
 ::: danger
 Losing `baseport.key` invalidates every issued token. All users must sign in again.
@@ -80,6 +70,11 @@ Losing `baseport.key` invalidates every issued token. All users must sign in aga
 
 ## Next
 
-- [How to use Baseport](/docs/how-to-use): from an empty console to a working REST call.
-- [Tables and fields](/docs/tables-and-fields): field types and their validation.
-- [Going to production](/docs/going-to-production): proxy, service, backups.
+::: cards 3
+- [How to use Baseport](/docs/how-to-use)
+  Create a table, publish it and call its API.
+- [Tables and fields](/docs/tables-and-fields)
+  Field types and validation.
+- [Going to production](/docs/going-to-production)
+  Proxy, service and backups.
+:::

@@ -14,7 +14,7 @@ public static class BodyLimits
         : path.StartsWithSegments("/api/_admin/apps") ? FormDefinitionBytes
         : path.StartsWithSegments("/api/hooks") ? AutomationEndpoints.HookBytes
         : path.StartsWithSegments("/api/transaction") || path.StartsWithSegments(McpEndpoints.Route) ? TransactionBytes
-        : !files && (path.StartsWithSegments("/api/forms") || path.StartsWithSegments("/api/portal")) ? TransactionBytes
+        : !files && (path.StartsWithSegments("/api/forms") || path.StartsWithSegments("/api/portal") || path.StartsWithSegments("/api/v1")) ? TransactionBytes
         : null;
 
     public static IApplicationBuilder UseBodyLimits(this IApplicationBuilder app) =>

@@ -81,7 +81,7 @@ public static class RecordSearch
         }
 
         await db.Database.ExecuteSqlRawAsync($"""INSERT INTO "{Index}"("{Index}") VALUES('optimize')""", ct);
-        return $"Optimized the search index over {records} record(s).";
+        return $"Optimized the search index over {Words.Count(records, "record")}.";
     }
 
     public static async Task<bool> AvailableAsync(AppDbContext db) => await DdlAsync(db) == Create;

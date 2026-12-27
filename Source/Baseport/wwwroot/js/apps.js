@@ -153,7 +153,7 @@ async function discardApp() {
     const session = appSession;
     const discard = await ui.confirm({
         title: 'Discard changes?',
-        message: 'This returns to the last saved draft.',
+        message: 'This restores the last saved draft.',
         confirmLabel: 'Discard',
         danger: true
     });
@@ -222,7 +222,7 @@ async function deleteApp() {
     const session = appSession;
     const remove = await ui.confirm({
         title: 'Delete app?',
-        message: 'Deletes the app, its history and members. Forms and records stay.',
+        message: `Delete "${session.doc.title}" and its history? Members lose access. Forms and records stay. This cannot be undone.`,
         confirmLabel: 'Delete',
         danger: true
     });

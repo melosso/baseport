@@ -83,7 +83,7 @@ function openAccountForm(pid) {
                 id: 'accPassword',
                 type: 'password',
                 value: '',
-                placeholder: 'Leave blank to keep current password',
+                placeholder: 'Leave blank to keep the current password',
                 help: 'Temporary password. Requires change at next sign-in and ends active sessions.'
             })
         );

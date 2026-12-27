@@ -17,6 +17,18 @@ jobs:
     build-and-test:
         name: Build and test
         runs-on: ubuntu-latest
+        services:
+            sqlserver:
+                image: mcr.microsoft.com/mssql/server:2022-latest
+                env:
+                    ACCEPT_EULA: 'Y'
+                    MSSQL_SA_PASSWORD: Baseport-Test-1
+                ports: ['1433:1433']
+                options: >-
+                    --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Baseport-Test-1 -Q 'SELECT 1'"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 30
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
@@ -33,6 +45,8 @@ jobs:
               run: dotnet build ${{ env.SOLUTION_PATH }} -c Release --no-restore
 
             - name: Test
+              env:
+                  BASEPORT_TEST_SQLSERVER: Server=localhost,1433;User ID=sa;Password=Baseport-Test-1;TrustServerCertificate=true
               run: dotnet test --solution ${{ env.SOLUTION_PATH }} -c Release --no-build --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
 
             - name: Setup Node

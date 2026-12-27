@@ -46,6 +46,7 @@ public static class ActionRunner
                 {
                     var step = steps[run.NextStep];
                     var type = step.GetProperty("type").GetString();
+                    await using var tx = type == "updateRecord" ? await db.Database.BeginTransactionAsync(ct) : null;
                     if (type == "runExpression")
                         await RunExpressionStepAsync(step, record);
                     else if (type == "updateRecord")
@@ -61,6 +62,7 @@ public static class ActionRunner
                     // Commit the record change and its checkpoint together.
                     using (ActionTriggerGuard.Suppress())
                         await db.SaveChangesAsync(ct);
+                    if (tx is not null) await tx.CommitAsync(ct);
                 }
                 run.Status = ActionRunStatus.Done;
             }

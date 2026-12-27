@@ -5,7 +5,7 @@ description: "Field types, constraints and server-computed values"
 
 # Tables and fields
 
-Tables are managed under **Tables** in the console. Records are stored as JSON in one shared table, indexes are maintained automatically, and each record has a random 12-character id instead of an auto-incrementing number.
+Tables are managed under **Tables** in the console. Records are stored as JSON in one shared table. Baseport maintains the indexes. Each record has a random 12-character id.
 
 ## Field types
 
@@ -22,71 +22,77 @@ A field's type determines the accepted values on write and the form control.
 
 `password` fields are hashed on write and excluded from every API response.
 
-A `currency` field carries an ISO 4217 code, defaulting to the instance currency. `date` and `datetime` are stored in UTC and rendered in the instance time zone. Both defaults are set in **Settings > Host** and are included in a published form's schema, so an embed formats values the same way as the console.
+A `currency` field has an ISO 4217 code, which defaults to the instance currency. `date` and `datetime` are stored in UTC and rendered in the instance time zone. The currency and time zone are set in **Settings > Host** and are included in the schema of a published form.
 
 ## Field names
 
-A field name starts with a letter and contains only letters, digits and underscores, up to 64 characters. A leading underscore is reserved for the system columns `_id`, `_created_at` and `_updated_at` in SQL; creating a field with one, or renaming a field to one, is refused. Names such as `id` and `created_at` are free to use.
+A field name starts with a letter and contains only letters, digits and underscores, up to 64 characters. A leading underscore is reserved for the system columns `_id`, `_created_at` and `_updated_at` in SQL. Creating or renaming a field with a leading underscore is refused. Names such as `id` and `created_at` are allowed.
 
-Fields that already start with an underscore keep working. Proxy tables are exempt, because their field names must match the remote API.
+Existing fields with a leading underscore remain valid. Proxy tables are exempt: their field names must match the remote API.
 
 ## Objects and lists
 
-A `json` field holds an object; an `array` field holds a list. Without a schema, both accept any value.
+A `json` field contains an object. An `array` field contains a list. Without a schema, both accept any value.
 
-With a schema, each member is a field with the same `Required`, `Min`, `Max`, `Pattern`, select option and reference validation as a top-level field. Nesting depth is limited to three levels.
+With a schema, each member is a field with the same `Required`, `Min`, `Max`, `Pattern`, select option and reference validation as a top-level field. The schema is included in the OpenAPI document.
 
-The schema is included in the OpenAPI document, so generated clients receive a typed shape. `PATCH` merges an object member by member; `PUT` replaces the whole record.
-
-Unlike top-level fields, a key the schema does not declare is rejected rather than ignored.
-
-Nested members cannot be `calculated`, `derived`, `systemid`, `slug` or `password`, and cannot be unique or an identifier; those are computed or checked per record at the top level only. Sorting and filtering apply to top-level fields only.
+- The maximum nesting depth is three levels.
+- `PATCH` merges an object member by member. `PUT` replaces the whole record.
+- A key that the schema does not declare is rejected. Unknown top-level keys are ignored.
+- Members cannot be `calculated`, `derived`, `systemid`, `slug` or `password`, and cannot be unique or an identifier.
+- Sorting and filtering apply to top-level fields only.
 
 ## Constraints
 
-The field editor shows the name, label, type and **Required** first. **More options** and **Advanced** contain the other settings. A section opens by itself if one of its settings has a value.
-
 Every field has `Label`, `HelpText`, `DefaultValue`, `Min`, `Max` and `Pattern`, and these switches:
 
-- **Required**: rejects a write that leaves the field empty.
+- **Required**: rejects a write with an empty value.
 - **Unique**: rejects a write that repeats a stored value.
-- **Identifier**: the field a lookup form matches on. Implies **Required**.
-- **Hidden**: excluded from forms. Admins see and edit it in **Records**.
+- **Identifier**: the field that a lookup form matches on. Requires **Required**.
+- **Hidden**: excluded from forms. Admins edit it in **Records**.
 - **Read only**: displayed in a form, not editable.
 
-Forms, the REST API and the console share one validation path.
+Forms, the REST API and the console use the same validation.
 
-**Unique** and **Identifier** are checked against stored data when the field is saved. Existing duplicates are listed and the save is refused until they are resolved, which typically applies after an import.
+**Unique** and **Identifier** are checked against stored data when the field is saved. If duplicates exist, the save is refused and the error contains the duplicates. Comparison is case-insensitive: `A-1` equals `a-1`.
 
-**Identifier** requires **Required**: a record without an identifier value cannot be found by a lookup.
+`Pattern` is a regular expression with a 100 millisecond timeout. A pattern that is too slow on ordinary input is rejected when the field is saved.
 
-Comparison is case-insensitive (`A-1` equals `a-1`), matching lookup form search, so a lookup never matches two records.
+## Schema
 
-`Pattern` is a regular expression evaluated with a 100 millisecond timeout, because it runs on unauthenticated requests. A pattern too slow on ordinary input is rejected when the field is saved.
+The **Schema** tab of a table lists its columns, SQL types and constraints, and shows them as a `CREATE TABLE` statement. The names match the ones you query on the **SQL** page.
+
+The statement is for reference. Baseport keeps records as JSON and checks the constraints itself.
+
+## Changing a field
+
+- **Rename**: Baseport updates the stored values, expressions, access rules, imports, and the drafts and unpublished forms that use the field.
+- **Delete**: refused while a rule, expression, import or form still uses the field. The error names each one.
+- A published form keeps its fields. Unpublish it or publish a version without the field first.
 
 ## Allowed changes
 
-A select field can limit how its value changes, for example for an order status. Enter one value per line under **Allowed changes**:
+**Allowed changes** limits how the value of a select field changes, such as an order status. It contains one value per line:
 
 ```
 Pending > Confirmed, Cancelled
 Confirmed > Shipped
 ```
 
-Values that are not listed on the left are final. The limit applies to every update: console, API, forms, actions, imports and clones. It does not limit the value of a new record. Use a write rule or a create rule for that.
+Values without a line of their own are final. The limit applies to every update: console, API, forms, actions, imports and clones. To limit the value of a new record, use a write rule or a create rule.
 
 ## Server-computed fields
 
 Client-supplied values for these types are ignored. Expressions are validated when the field is saved.
 
 - `systemid`: a random short id assigned on create.
-- `calculated`: a JavaScript expression over the record; the result is displayed in forms.
-- `derived`: as `calculated`, never rendered in a form.
+- `calculated`: a JavaScript expression over the record. Forms display the result.
+- `derived`: a `calculated` field that forms do not display.
 
-Adding one of these fields to a table with rows fills in the existing rows.
+Adding one of these fields to a table fills it in for existing records.
 
 ## Publishing
 
-A table requires an **API name** before its API can be enabled: url-safe, unique, not a reserved word. Routes, OpenAPI tags and schema names derive from it, so a console rename does not change the published contract.
+The API of a table requires an **API name**: url-safe, unique and not a reserved word. Routes, OpenAPI tags and schema names derive from the API name. Renaming the table in the console does not change them.
 
-The methods a table answers are configurable. A disabled method is removed from the OpenAPI document and answered with `405`.
+The methods are set per table. A disabled method returns `405` and is not in the OpenAPI document.

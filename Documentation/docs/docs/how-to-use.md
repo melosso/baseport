@@ -1,25 +1,23 @@
 ---
 title: How to use Baseport
-description: "From an empty console to a working REST call in five steps"
+description: "Create a table, publish it and call its REST API"
 ---
 
 # How to use Baseport
 
-Five steps from an empty console to a table that is readable and writable over HTTP.
+Create a table, publish it, and read and write its records over HTTP.
 
 ## 1. Create a table
 
-**Tables**: add a table and its fields. Each field has a type that determines storage and validation, for example dates as dates and amounts as currency. See [Tables and fields](/docs/tables-and-fields).
+Add a table and its fields under **Tables**. The type of a field determines its storage and validation. See [Tables and fields](/docs/tables-and-fields).
 
 ## 2. Publish it
 
-Tables are private by default. On the table's API panel, set an **API name** and turn on **API enabled**. The API name forms the URL and is independent of the console name, so renaming a table does not change its routes.
+Tables are private by default. On the table's API panel, set an **API name** and turn on **API enabled**. The API name is part of the URL and is independent of the console name.
 
 ## 3. Issue a token
 
-**Authentication**: open an account and generate an API token with an expiry date. The token is displayed once; only its hash is stored.
-
-Use a `consumer` account: it holds an API token and has no console access.
+Open an account under **Authentication** and generate an API token with an expiry date. The token is displayed once. Use a `consumer` account: it has no console access.
 
 ## 4. Call it
 
@@ -53,9 +51,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 }
 ```
 
-Writes use the same path. The [Web APIs reference](/docs/api) lists every route.
+Writes use the same path. See the [Web APIs reference](/docs/api) for all routes.
 
-## 5. Watch it change
+## 5. Subscribe to changes
 
 ```bash
 curl -N -H "Authorization: Bearer $TOKEN" \
@@ -67,17 +65,17 @@ event: record
 data: {"action":"create","id":"unique-id","record":{"OrderNo":"SO-100000"}}
 ```
 
-Every write to the table produces one Server-Sent Event. Appending a record id to the path limits the stream to that record.
+Every write to the table sends one Server-Sent Event. A record id at the end of the path limits the stream to that record.
 
 ## API switches
 
-Two switches are checked before access rules:
+| **API enabled** switch | Response when off                          |
+| ---------------------- | ------------------------------------------ |
+| Account                | `401`                                      |
+| Table                  | `404`, identical to a table that is missing |
 
-- the account's **API enabled** switch: `401` when off;
-- the table's **API enabled** switch: `404` when off, so unpublished tables cannot be discovered.
-
-[Access rules](/docs/access-rules) then decide which records the caller can reach.
+[Access rules](/docs/access-rules) limit the records per caller.
 
 ## Demo data
 
-`./POPULATE.sh` (source checkout) creates products, customers, orders and order lines with references between them: about 294,000 rows in roughly twenty seconds. `SCALE=0.05` reduces this to 15,000 rows. It also creates ten public forms and the **Sales desk** app, and turns on public sign-in for that app.
+`./POPULATE.sh` (source checkout) creates products, customers, orders and order lines with references: about 294,000 rows in 20 seconds. `SCALE=0.05` creates 15,000 rows. The script also creates ten public forms and the **Sales desk** app, and turns on public sign-in.

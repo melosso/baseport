@@ -145,12 +145,13 @@ function updateSaveButtons() {
 
 function setView(v) {
     if (!currentTablePublicId) return;
-    navigate(v === 'records' ? `/tables/${currentTablePublicId}/records` : `/tables/${currentTablePublicId}`);
+    navigate(v === 'builder' ? `/tables/${currentTablePublicId}` : `/tables/${currentTablePublicId}/${v}`);
 }
 
 function applyView(v) {
     document.getElementById('builderView').classList.toggle('hidden', v !== 'builder');
     document.getElementById('recordsView').classList.toggle('hidden', v !== 'records');
+    document.getElementById('tableSchema').classList.toggle('hidden', v !== 'schema');
     document.getElementById('tableDetail').classList.toggle('grid-view', v === 'records');
     document
         .querySelectorAll('#tableDetail [data-view-only]')
@@ -161,6 +162,7 @@ function applyView(v) {
         b.setAttribute('aria-pressed', String(active));
     });
     if (v === 'records') loadRecords();
+    if (v === 'schema') loadTableSchema();
 }
 
 const BASE = '/_/admin';
@@ -178,11 +180,11 @@ const ROUTES = [
         })
     ],
     [
-        /^\/tables\/([\w-]+)(?:\/(records|builder))?$/,
+        /^\/tables\/([\w-]+)(?:\/(records|schema|builder))?$/,
         (m) => ({
             section: 'tables',
             id: m[1],
-            view: m[2] === 'records' ? 'records' : 'builder'
+            view: m[2] || 'builder'
         })
     ],
     [
@@ -218,6 +220,13 @@ const ROUTES = [
         (m) => ({
             section: 'settings',
             id: m[1] || 'host'
+        })
+    ],
+    [
+        /^\/api(?:\/([\w:-]+))?$/,
+        (m) => ({
+            section: 'api',
+            id: m[1]
         })
     ],
     [
@@ -334,6 +343,7 @@ const SECTION_ROUTES = {
         await loadSettings();
         applySettingsPage(page);
     },
+    api: (id) => loadApi(id),
     schema: () => loadSchema(),
     auth: () => loadAccounts(),
     logs: () => loadLogs()
@@ -353,7 +363,7 @@ async function render() {
 
     const isTables = route.section === 'tables';
     document.getElementById('tablesArea').classList.toggle('hidden', !isTables);
-    ['forms', 'apps', 'actions', 'sql', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
+    ['forms', 'apps', 'actions', 'sql', 'api', 'schema', 'auth', 'logs', 'settings'].forEach((v) =>
         document.getElementById(v + 'View').classList.toggle('active', v === route.section)
     );
 
@@ -390,9 +400,8 @@ async function loadTables() {
 
 function updateSummary(tables) {
     const records = tables.reduce((n, table) => n + (table.recordCount || 0), 0);
-    const count = (n, label) => `${n.toLocaleString()} ${label}${n === 1 ? '' : 's'}`;
     document.getElementById('tablesSummary').textContent =
-        `${count(tables.length, 'table')}, ${count(records, 'record')}`;
+        `${ui.count(tables.length, 'table')}, ${ui.count(records, 'record')}`;
 }
 
 async function newTable() {

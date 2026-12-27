@@ -69,6 +69,7 @@ public static class McpEndpoints
 
         app.MapMcp(Route)
             .RequireRateLimiting(RateLimit.Mcp)
+            .WithRequestTimeout(Timeouts.Long)
             .AddEndpointFilter(async (call, next) =>
             {
                 var ctx = call.HttpContext;

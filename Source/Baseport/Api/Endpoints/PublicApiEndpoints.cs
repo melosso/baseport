@@ -101,9 +101,9 @@ public static class PublicApiEndpoints
             if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
             if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
-            var (channel, refusal) = OpenSubscription(ctx);
+            var (channel, refusal) = OpenSubscription(ctx, table.Id, null);
             if (channel is null) return refusal!;
-            return TypedResults.ServerSentEvents(Stream(channel, scopes, table.Id, null, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
+            return TypedResults.ServerSentEvents(Stream(channel, ctx.Response, scopes, table.Id, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
         }).DisableRequestTimeout();
 
         app.MapGet("/api/v1/{apiName}/subscribe/{rid}", async (IServiceScopeFactory scopes, HttpContext ctx, string apiName, string rid) =>
@@ -123,9 +123,9 @@ public static class PublicApiEndpoints
             if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Read, AccessCaller.Of(caller), rid))
                 return ApiError(ctx, ApiProblem.Forbidden, "This record is not yours to read.");
 
-            var (channel, refusal) = OpenSubscription(ctx);
+            var (channel, refusal) = OpenSubscription(ctx, table.Id, rid);
             if (channel is null) return refusal!;
-            return TypedResults.ServerSentEvents(Stream(channel, scopes, table.Id, rid, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
+            return TypedResults.ServerSentEvents(Stream(channel, ctx.Response, scopes, table.Id, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
         }).DisableRequestTimeout();
 
         app.MapGet("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
@@ -170,7 +170,9 @@ public static class PublicApiEndpoints
             if (!slot.IsAcquired) return RateLimit.Busy(ctx);
             if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj) is { } createRefusal)
                 return ApiError(ctx, ApiProblem.Forbidden, createRefusal);
-            var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope);
+            // Takes the write lock, so the unique check still holds when the record is saved.
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope, referenceCaller: AccessCaller.Of(caller));
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             if (table.IsProxy)
                 return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables forward to a remote API and cannot be written via the REST API.");
@@ -187,6 +189,7 @@ public static class PublicApiEndpoints
             };
             db.Records.Add(record);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
             ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
             return Results.Created(ApiLinks.Self(apiName, record.Id), dto);
@@ -221,7 +224,8 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.Forbidden, updateRefusal);
 
             if (await WriteConditionAsync(db, ctx, table, record, fields, caller) is { } condition) return condition;
-            var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope);
+            await using var tx = await db.Database.BeginTransactionAsync();
+            var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope, AccessCaller.Of(caller));
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             await MultipartRecord.SaveFilesAsync(ctx, merged);
 
@@ -233,6 +237,7 @@ public static class PublicApiEndpoints
                     return ApiConditional.Failed(ctx);
                 return ApiError(ctx, ApiProblem.Conflict, "Another write reached this record first. Re-read it and apply your change to the current one.");
             }
+            await tx.CommitAsync();
             var dto = await RepresentationAsync(db, ctx, table, record, fields, caller);
             // PUT transforms the input into a record envelope (RFC 9110 §9.3.4).
             if (!replace) ctx.Response.Headers.ETag = Tag(record, fields, dto).ToString();
@@ -267,9 +272,9 @@ public static class PublicApiEndpoints
 
     }
 
-    internal static (Channel<RecordEvent>? Channel, IResult? Refusal) OpenSubscription(HttpContext ctx)
+    internal static (Channel<RecordEvent>? Channel, IResult? Refusal) OpenSubscription(HttpContext ctx, string tableId, string? recordId)
     {
-        if (RecordEvents.TrySubscribe() is not { } channel)
+        if (RecordEvents.TrySubscribe(tableId, recordId) is not { } channel)
         {
             ctx.Response.Headers.RetryAfter = "30";
             return (null, ApiError(ctx, ApiProblem.ServiceUnavailable, "Too many open subscriptions. Try again shortly."));
@@ -286,31 +291,43 @@ public static class PublicApiEndpoints
         ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
 
     internal static async IAsyncEnumerable<RecordChangeDto> Stream(
-        Channel<RecordEvent> channel, IServiceScopeFactory scopes, string tableId, string? recordId, AccessCaller caller,
-        CancellationToken stopping, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        Channel<RecordEvent> channel, HttpResponse response, IServiceScopeFactory scopes, string tableId, AccessCaller caller,
+        CancellationToken stopping, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token, TimeSpan? keepAlive = null)
     {
-        while (await WaitAsync(channel, stopping, token))
+        // Sends the headers now, so the client knows the subscription is active before the first event.
+        await response.Body.FlushAsync(token);
+        while (await WaitAsync(channel, keepAlive ?? KeepAlive, stopping, token) is var ready && ready != Wait.Ended)
         {
+            if (ready == Wait.Quiet)
+            {
+                await response.Body.WriteAsync(": keep-alive\n\n"u8.ToArray(), token);
+                await response.Body.FlushAsync(token);
+                continue;
+            }
             while (channel.Reader.TryRead(out var e))
             {
-                if (e.TableId != tableId) continue;
-                if (recordId is not null && e.RecordId != recordId) continue;
                 if (await VisibleEventAsync(scopes, tableId, caller, e, token) is not { } data) continue;
                 yield return new RecordChangeDto(e.Action, e.RecordId, data.Record);
             }
         }
     }
 
-    private static async Task<bool> WaitAsync(Channel<RecordEvent> channel, CancellationToken stopping, CancellationToken token)
+    // Proxies commonly close a connection after 60 quiet seconds.
+    private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(25);
+
+    private enum Wait { Event, Quiet, Ended }
+
+    private static async Task<Wait> WaitAsync(Channel<RecordEvent> channel, TimeSpan keepAlive, CancellationToken stopping, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, token);
+        linked.CancelAfter(keepAlive);
         try
         {
-            return await channel.Reader.WaitToReadAsync(linked.Token);
+            return await channel.Reader.WaitToReadAsync(linked.Token) ? Wait.Event : Wait.Ended;
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested && !token.IsCancellationRequested)
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return false;
+            return stopping.IsCancellationRequested ? Wait.Ended : Wait.Quiet;
         }
     }
 

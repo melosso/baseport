@@ -105,6 +105,7 @@ public static class AccountsCli
         if (rest is ["demote", var demote]) return await SetRoleAsync(db, demote, AccountRoles.Consumer);
         if (rest is ["password", var target, var password]) return await SetPasswordAsync(db, target, password);
         if (rest is ["rename", var from, var to]) return await RenameAsync(db, from, to);
+        if (rest is ["scope", var scoped, var scope]) return await SetScopeAsync(db, scoped, scope.Trim());
         if (rest is ["link", var linkUser, var slug, var subject]) return await LinkAsync(db, linkUser, slug, subject);
         if (rest is ["unlink", var unlinkUser]) return await UnlinkAsync(db, unlinkUser);
         if (rest is ["totp-reset", var resetUser]) return await TotpResetAsync(db, resetUser);
@@ -202,6 +203,24 @@ public static class AccountsCli
         await db.SaveChangesAsync();
 
         Console.WriteLine($"{was} is now {next}.");
+        return 0;
+    }
+
+    private static async Task<int> SetScopeAsync(AppDbContext db, string username, string scope)
+    {
+        if (await FindAsync(db, username) is not { } account) return 1;
+
+        if (AccountValidation.ScopeProblem(scope) is { } problem)
+        {
+            Console.Error.WriteLine(problem);
+            return 1;
+        }
+
+        account.Scope = scope;
+        account.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        Console.WriteLine(scope.Length == 0 ? $"{account.Username} has no scope." : $"{account.Username} now has the scope \"{scope}\".");
         return 0;
     }
 
@@ -312,6 +331,7 @@ public static class AccountsCli
         "demote <account>",
         "password <account> <pw>",
         "rename <account> <new>",
+        "scope <account> <value>",
         "link <account> <key> <subject>",
         "unlink <account>",
         "totp-reset <account>"

@@ -176,10 +176,10 @@ public sealed class ReservedFieldNameTests : IDisposable
         var result = await QueryAsync("SELECT * FROM Parts WHERE id = 42");
 
         Assert.Null(result.Error);
-        Assert.Equal(new[] { "_id", "_created_at", "_updated_at", "id", "created_at", "name" }, result.Columns);
+        Assert.Equal(new[] { "id", "created_at", "name", "_created_at", "_updated_at", "_id" }, result.Columns);
         var row = Assert.Single(result.Rows);
-        Assert.Equal(record.Id, row[0]);
-        Assert.Equal(new[] { "42", "2020-01-03", "Nut" }, row.Skip(3));
+        Assert.Equal(record.Id, row[^1]);
+        Assert.Equal(new[] { "42", "2020-01-03", "Nut" }, row.Take(3));
     }
 
     [Fact]
@@ -243,6 +243,6 @@ public sealed class ReservedFieldNameTests : IDisposable
             : "SELECT name FROM sys.columns ORDER BY column_id");
 
         Assert.Equal(new[] { record.Id, "42" }, Assert.Single(rows.Rows));
-        Assert.Equal(new[] { "_id", "_created_at", "_updated_at", "_id_2" }, columns.Rows.Select(r => r[0]));
+        Assert.Equal(new[] { "_id_2", "_created_at", "_updated_at", "_id" }, columns.Rows.Select(r => r[0]));
     }
 }

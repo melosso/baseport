@@ -4,6 +4,7 @@ const SECTION_ICONS = {
     apps: ui.icon('layout'),
     actions: ui.icon('lightning'),
     sql: ui.icon('terminal-window'),
+    api: ui.icon('brackets-curly'),
     schema: ui.icon('tree-structure'),
     auth: ui.icon('users'),
     logs: ui.icon('pulse'),
@@ -23,6 +24,7 @@ const SECTION_HINTS = {
     apps: 'Combine forms and lists into an app for signed-in people.',
     actions: 'Run steps after a change, on a schedule or on request.',
     sql: 'Run your read-only queries.',
+    api: 'Browse every endpoint this server publishes.',
     schema: 'Shows your tables, fields and their relations.',
     auth: 'User accounts and authentication settings.',
     logs: 'API activity: writes and console reads.'
@@ -34,7 +36,8 @@ const SECTION_GROUPS = [
         ['forms', 'Forms'],
         ['apps', 'Apps'],
         ['actions', 'Actions'],
-        ['sql', 'SQL']
+        ['sql', 'SQL'],
+        ['api', 'API']
     ],
     [
         ['schema', 'Schema'],
@@ -209,6 +212,23 @@ const SIDEBARS = {
                 })),
                 !currentQueryId,
                 '/sql'
+            )
+    },
+
+    api: {
+        group: 'Endpoints',
+        items: () =>
+            withRoot(
+                'api',
+                (typeof apiGroups === 'undefined' ? [] : apiGroups).map((g) => ({
+                    id: g.name,
+                    label: g.title,
+                    icon: g.name.startsWith('api:') ? SECTION_ICONS.api : OBJECT_ICONS.table,
+                    active: g.name === apiGroupName,
+                    onSelect: () => navigate(`/api/${g.name}`)
+                })),
+                !apiGroupName,
+                '/api'
             )
     },
 
@@ -552,7 +572,7 @@ function sectionLabel(section) {
 }
 
 function dockSectionList(route, wide) {
-    return wide && (route.section === 'sql' || !!route.id);
+    return wide && (['sql', 'api'].includes(route.section) || !!route.id);
 }
 
 function renderBreadcrumb(route) {

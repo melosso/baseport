@@ -137,8 +137,8 @@ function renderSettingsInfo() {
     const rows = [
         ['Version', s.version],
         ['Uptime', formatUptime(s.uptime)],
-        ['OpenAPI spec', s.openapiPath],
-        ['API reference', s.docsPath],
+        ['OpenAPI spec', s.openapiPath, true],
+        ['API reference', s.docsPath, true],
         ['Database path', s.dbPath],
         ['Database size', s.dbSizeBytes != null ? fmtSize(s.dbSizeBytes) : 'n/a'],
         ['Free disk space', s.freeDiskBytes != null ? fmtSize(s.freeDiskBytes) : 'n/a'],
@@ -152,10 +152,13 @@ function renderSettingsInfo() {
     ];
     const el = document.getElementById('settingsInfoRows');
     el.innerHTML = rows
-        .map(
-            ([k, v]) =>
-                `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${escapeHtml(String(v))}</td></tr>`
-        )
+        .map(([k, v, link]) => {
+            const text = escapeHtml(String(v));
+            const value = link
+                ? `<a href="${text}" target="_blank" rel="noopener">${text} ${ui.icon('arrow-square-out')}</a>`
+                : text;
+            return `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${value}</td></tr>`;
+        })
         .join('');
 }
 
@@ -347,7 +350,7 @@ async function toggleTableApi(pid, enabled) {
         })
     });
     if (!res.ok) {
-        ui.toast('The change could not be saved.', 'error');
+        ui.toast('Could not save the change.', 'error');
         await loadApiTables();
         return;
     }
@@ -363,7 +366,7 @@ async function toggleTableApiDocs(pid, enabled) {
         body: {
             apiDocsEnabled: enabled
         },
-        failure: 'The change could not be saved.'
+        failure: 'Could not save the change.'
     });
     if (!saved) {
         await loadApiTables();
@@ -481,7 +484,7 @@ async function saveJob(key, patch, btn) {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}`, {
             method: 'PUT',
             body: patch,
-            failure: "The job couldn't be saved."
+            failure: 'Could not save the job.'
         });
         if (!res) return;
         ui.toast('Job updated.', 'success');
@@ -499,7 +502,7 @@ async function runJobNow(key, name, btn) {
     await ui.busy(btn, async () => {
         const res = await ui.send(`/api/_admin/jobs/${encodeURIComponent(key)}/run`, {
             method: 'POST',
-            failure: "The job couldn't be started."
+            failure: 'Could not start the job.'
         });
         if (!res) return;
         ui.toast('Job finished.', 'success');
@@ -563,10 +566,11 @@ async function triggerBackup() {
     await ui.busy(document.getElementById('triggerBackupBtn'), async () => {
         const res = await ui.send('/api/_admin/backups', {
             method: 'POST',
-            failure: 'The backup could not be created.'
+            failure: 'Could not create the backup.'
         });
         if (!res) return;
-        ui.toast('Backup created.', 'success');
+        if (res.exportProblem) ui.toast(`Backup saved on this server only. ${res.exportProblem}`, 'error', 8000);
+        else ui.toast('Backup created.', 'success');
         loadBackups();
     });
 }
@@ -579,7 +583,7 @@ async function saveBackupSettings(btn) {
             body: {
                 backupRetention: retention
             },
-            failure: 'The retention window could not be saved.'
+            failure: 'Could not save the retention window.'
         });
         if (!res) return;
         ui.toast('Backup retention updated.', 'success');
@@ -602,7 +606,7 @@ async function saveS3Settings(btn) {
         const res = await ui.send('/api/_admin/settings', {
             method: 'PUT',
             body,
-            failure: 'The S3 export settings could not be saved.'
+            failure: 'Could not save the S3 export settings.'
         });
         if (!res) return;
         document.getElementById('settingsS3SecretKey').value = '';
@@ -662,7 +666,7 @@ async function deleteBackup(name) {
     if (!ok) return;
     const res = await ui.send(`/api/_admin/backups/${encodeURIComponent(name)}`, {
         method: 'DELETE',
-        failure: 'The backup could not be deleted.'
+        failure: 'Could not delete the backup.'
     });
     if (!res) return;
     ui.toast('Backup deleted.', 'success');
@@ -683,7 +687,7 @@ function deleteCurrentTable() {
                 method: 'DELETE'
             });
             if (!res.ok) {
-                ui.toast('The table could not be deleted.', 'error');
+                ui.toast('Could not delete the table.', 'error');
                 return;
             }
             currentTablePublicId = null;
@@ -906,7 +910,7 @@ function openOidcSheet(id) {
         id: 'oidcClientSecret',
         type: 'password',
         value: '',
-        placeholder: p && p.hasClientSecret ? 'Set. Type to replace it.' : 'Leave empty for a public client.'
+        placeholder: p && p.hasClientSecret ? 'Set. Type to replace it.' : 'Leave blank for a public client.'
     });
 
     const scopes = ui.field('Scopes', {
@@ -979,7 +983,7 @@ function openOidcSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete provider',
-                        message: `Remove ${p.name}? Accounts linked to it keep their history and fall back to their password.`,
+                        message: `Delete "${p.name}"? Linked accounts can no longer sign in with it. This cannot be undone.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });
@@ -1144,7 +1148,7 @@ function openBucketSheet(id) {
         value: b ? b.contentTypes : '',
         placeholder: 'image/*, application/pdf',
         mono: true,
-        help: 'Comma separated. Empty accepts every allowed file type.'
+        help: 'Comma separated. Leave blank to accept every allowed file type.'
     });
     const enabled = ui.switchRow('Enabled', {
         id: 'bucketApiEnabled',
@@ -1323,7 +1327,7 @@ function openSecretSheet(id) {
                 async () => {
                     const ok = await ui.confirm({
                         title: 'Delete secret',
-                        message: `Remove ${s.name}? Anything using it stops authenticating.`,
+                        message: `Delete "${s.name}"? This cannot be undone.`,
                         confirmLabel: 'Delete',
                         danger: true
                     });

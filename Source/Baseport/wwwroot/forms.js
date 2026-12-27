@@ -57,7 +57,7 @@ function deleteCurrentForm() {
     if (!session?.editor || session.conflict) return;
     openModal({
         title: 'Delete form',
-        message: 'Delete this form and draft? Live links will stop working. Submitted records will remain.',
+        message: `Delete "${session.editor.document.title}" and its draft? Live links stop working. Submitted records stay. This cannot be undone.`,
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {
@@ -281,7 +281,7 @@ function applyProxyNotice(table) {
     const note = document.getElementById('formProxyNote');
     note.classList.toggle('hidden', !formTableIsProxy);
     if (formTableIsProxy) {
-        note.innerText = `${table.name} is a proxy table. Submissions are forwarded to ${table.proxyUrl} and nothing is stored here; lookups and lists read live from the remote API, which decides ordering.`;
+        note.innerText = `Submissions go to ${table.proxyUrl} and are not stored here. Lookups, lists and their order come from the remote API.`;
     }
     document.getElementById('listSortField').disabled = formTableIsProxy;
     document.getElementById('listSortDir').disabled = formTableIsProxy;

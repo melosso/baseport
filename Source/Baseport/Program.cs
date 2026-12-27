@@ -1,3 +1,4 @@
+using System.Globalization;
 using Baseport;
 using Baseport.Providers.Postgres;
 using Baseport.Providers.Tds;
@@ -6,6 +7,9 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Serilog;
+
+// Values are formatted the same on every host, whatever its own language is.
+CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 
 if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
     Directory.SetCurrentDirectory(EnvFile.InstallDirectory());
@@ -52,6 +56,8 @@ if (args.Length > 0 && args[0] is "help" or "-h" or "--help")
 
 if (args.Length > 0 && args[0] == "version")
 {
+    // Loads ICU, so the installer finds a host without it before it replaces a working version.
+    _ = CultureInfo.InvariantCulture.CompareInfo.Compare("a", "b");
     Console.WriteLine(CliHelp.Version);
     return 0;
 }
@@ -61,7 +67,7 @@ if (args.Length > 0 && !args[0].StartsWith('-')) return CliHelp.Invalid();
 var logDirectory = Path.Combine(Directory.GetCurrentDirectory(), "log");
 try
 {
-    if (!Directory.Exists(logDirectory)) Directory.CreateDirectory(logDirectory);
+    if (!Directory.Exists(logDirectory)) PrivateFiles.CreateDirectory(logDirectory);
 }
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
@@ -87,6 +93,8 @@ catch (Exception ex)
 
 try
 {
+    // The log holds one-time passwords and sign-in codes.
+    PrivateFiles.RestrictDirectory(logDirectory);
     Log.Information("");
     Log.Information("Baseport {Version} - No-code data platform built on .NET", CliHelp.Version);
     Log.Information("");

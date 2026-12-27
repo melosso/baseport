@@ -108,6 +108,19 @@ public class AccountsCliTests : IDisposable
     }
 
     [Fact]
+    public async Task ShellSetsAdminScope()
+    {
+        await SeedAsync("jane", AccountRoles.Admin);
+
+        Assert.Equal(0, await RunAsync("scope", "jane", " 10042 "));
+        Assert.Equal("10042", (await ReadAsync("jane")).Scope);
+
+        Assert.Equal(1, await RunAsync("scope", "jane", "a\nb"));
+        Assert.Equal(0, await RunAsync("scope", "jane", ""));
+        Assert.Equal("", (await ReadAsync("jane")).Scope);
+    }
+
+    [Fact]
     public async Task TotpResetRemovesTotp()
     {
         var jane = await SeedAsync("jane", AccountRoles.Admin);

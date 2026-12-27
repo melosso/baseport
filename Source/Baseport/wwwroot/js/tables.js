@@ -12,7 +12,7 @@ function selectTable(table) {
     document.getElementById('tableDescription').value = table.description || '';
     applyProxySettings(table);
     document.getElementById('tableFormsHint').innerText =
-        (table.formCount || 0) === 0 ? '' : `${table.formCount} form(s) associated with this table.`;
+        (table.formCount || 0) === 0 ? '' : `Used by ${ui.count(table.formCount, 'form')}.`;
     document.getElementById('saveTableBtn').disabled = true;
     document.getElementById('fieldName').value = '';
     setTypeComboboxValue('fieldType', 'text');
@@ -49,6 +49,14 @@ async function loadTableSection(section) {
 
 function reloadTableSections() {
     return Promise.all(Object.keys(TABLE_SECTIONS).map((id) => loadTableSection(document.getElementById(id))));
+}
+
+async function loadTableSchema() {
+    const loaded = await ui.fragment('tableSchema', `/api/_admin/fragments/schema/${currentTablePublicId}`, {
+        failure: 'Could not load the schema.'
+    });
+    const sql = document.querySelector('#tableSchema pre');
+    if (loaded && sql) sql.replaceWith(ui.copyable(sql.cloneNode(true), sql.textContent));
 }
 
 function newTableAction() {
@@ -670,8 +678,8 @@ function subSchemaEditor(f, isList) {
     const hint = document.createElement('p');
     hint.className = 'sheet-note';
     hint.innerText = isList
-        ? 'Leave empty for a simple list. Add members to collect rows, like order lines.'
-        : 'Leave empty to accept any object. Add members to check its contents.';
+        ? 'Leave blank for a simple list. Add members to collect rows, like order lines.'
+        : 'Leave blank to accept any object. Add members to check its contents.';
     wrap.appendChild(hint);
 
     const hidden = document.createElement('input');
@@ -784,8 +792,7 @@ function openFieldEditor(fieldId) {
     if (f.dataType === 'systemid' || hasData) {
         typeRow.querySelector('.combobox-box input[type="text"]').disabled = true;
         typeRow.querySelector('.combobox-chip-remove').classList.add('hidden');
-        if (hasData)
-            typeRow.title = `"${f.name}" already has data in ${owningTable.recordCount} record(s); its type can't be changed.`;
+        if (hasData) typeRow.title = 'A field with data cannot change type.';
     }
     typeSel.onchange = () => syncFeConfig();
     wrap.appendChild(typeRow);
@@ -1071,7 +1078,7 @@ function openFieldEditor(fieldId) {
                         type: 'textarea',
                         value: formatTransitions(f.transitions),
                         placeholder: 'Pending > Confirmed, Cancelled',
-                        help: 'One value per line. Unlisted values are final. Leave empty to allow every change.'
+                        help: 'One value per line. Unlisted values are final. Leave blank to allow every change.'
                     })
                 );
         } else if (t === 'reference') {
@@ -1384,10 +1391,7 @@ async function saveFieldChanges() {
     if (draft.id && draft.dataType !== newType) {
         const table = currentTables.find((t) => t.id === currentTablePublicId);
         if ((table?.recordCount || 0) > 0) {
-            ui.toast(
-                `"${draft.name}" already has data in ${table.recordCount} record(s); its type can't be changed.`,
-                'error'
-            );
+            ui.toast(`Could not change the type of "${draft.name}". The table already has records.`, 'error');
             return;
         }
     }
@@ -1546,7 +1550,7 @@ async function commitFields() {
                 const data = await res.json().catch(() => ({}));
                 openModal({
                     title: 'Could not delete field',
-                    message: `"${o.name}": ` + (data.errors || ['Field could not be deleted.']).join('\n'),
+                    message: `"${o.name}": ` + (data.errors || ['Could not delete the field.']).join('\n'),
                     confirmLabel: 'OK'
                 });
                 return;

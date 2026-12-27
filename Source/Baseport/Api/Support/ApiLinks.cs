@@ -67,13 +67,20 @@ public static class ApiLinks
         var data = records.ToDictionary(r => r.Id, Data);
         var embedded = new Dictionary<string, Dictionary<string, JsonObject>>(StringComparer.Ordinal);
 
-        foreach (var relation in expand)
+        var readable = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach (var relation in relations)
         {
+            var expanding = expand.Contains(relation);
+            if (!expanding && RecordAccess.EffectiveRule(relation.Target.ReadRule, relation.Target.ScopeField, Permission.Read).Length == 0) continue;
             var ids = records.Select(r => Reference(data[r.Id], relation.Field.Name)).OfType<string>().Distinct().ToList();
             if (ids.Count == 0) continue;
 
-            var targets = await RecordAccess.RedactAsync(db, relation.Target, relation.TargetFields, AccessCaller.Of(caller),
-                await ReadableAsync(db, relation, ids, caller, token), token);
+            var rows = await ReadableAsync(db, relation, ids, caller, token);
+            readable[relation.Field.Name] = rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            if (!expanding) continue;
+
+            var targets = await RecordAccess.RedactAsync(db, relation.Target, relation.TargetFields, AccessCaller.Of(caller), rows, token);
             var visible = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var target in targets) visible[target.Id] = ApiDtos.RecordDto(target, relation.TargetFields);
             embedded[relation.Field.Name] = visible;
@@ -84,7 +91,8 @@ public static class ApiLinks
         {
             var links = new JsonObject();
             foreach (var relation in relations)
-                if (Reference(data[record.Id], relation.Field.Name) is { } targetId)
+                if (Reference(data[record.Id], relation.Field.Name) is { } targetId
+                    && (!readable.TryGetValue(relation.Field.Name, out var allowed) || allowed.Contains(targetId)))
                     links[relation.Field.Name] = Self(relation.Target.ApiName, targetId);
 
             links["self"] = Self(apiName, record.Id);

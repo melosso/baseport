@@ -473,4 +473,22 @@ public sealed class AutomationTests : IDisposable
 
         Assert.Contains("'Test'", await FormContract.ConflictAsync(db, _tasks, Ct), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task RecordStepsSaveInsideTransaction()
+    {
+        await PublishAsync(Threshold);
+        await AddAsync(_orders, """{"Total":6000}""");
+        var saves = new List<bool>();
+        await using var db = Db();
+        db.SavingChanges += (_, _) =>
+        {
+            if (db.ChangeTracker.Entries<Record>().Any(e => e.State is EntityState.Added or EntityState.Modified))
+                saves.Add(db.Database.CurrentTransaction != null);
+        };
+
+        await ActionRunner.RunAsync(db, await db.PendingActionRuns.SingleAsync(Ct), _service, Serilog.Core.Logger.None, Ct);
+
+        Assert.Equal([true, true], saves);
+    }
 }

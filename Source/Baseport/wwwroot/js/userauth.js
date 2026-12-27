@@ -65,7 +65,7 @@ const bpAuth = (() => {
                 code.ctrl.autocomplete = 'one-time-code';
                 code.ctrl.focus();
             }
-            ui.toast((data.errors || ['Something went wrong.']).join(' '), 'error');
+            ui.toast((data.errors || ['Could not complete the request. Try again.']).join(' '), 'error');
             return null;
         }
         return data;
@@ -201,7 +201,7 @@ async function bpSignOut() {
 async function bpDeleteAccount() {
     const ok = await ui.confirm({
         title: 'Delete your account?',
-        message: 'Your account will be deleted. This is a destructive action and cannot be undone.',
+        message: 'You lose access immediately. This cannot be undone.',
         confirmLabel: 'Delete',
         danger: true
     });

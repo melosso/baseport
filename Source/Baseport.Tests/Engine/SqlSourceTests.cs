@@ -266,6 +266,17 @@ public sealed class SqlSourceTests : IDisposable
     }
 
     [Fact]
+    public void BuildUsesIcu() =>
+        Assert.False(AppContext.TryGetSwitch("System.Globalization.Invariant", out var invariant) && invariant);
+
+    [Theory]
+    [InlineData(SqlSourceKind.SqlServer, true, true)]
+    [InlineData(SqlSourceKind.SqlServer, false, false)]
+    [InlineData(SqlSourceKind.Postgres, true, false)]
+    public void InvariantHostRefusesSqlServer(SqlSourceKind kind, bool invariant, bool refused) =>
+        Assert.Equal(refused, SqlSource.BuildProblem(kind, invariant) is not null);
+
+    [Fact]
     public void ChoicesUseLowercaseNames()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(new SqlSource.ColumnSetting("photo", ColumnChoice.Text), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));

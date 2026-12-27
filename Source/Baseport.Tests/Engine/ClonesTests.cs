@@ -267,4 +267,48 @@ public class ClonesTests : IDisposable
         Assert.Contains(errors, e => e.Contains("cron", StringComparison.Ordinal));
         Assert.Contains(errors, e => e.Contains("proxy", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(CloneModes.Append)]
+    [InlineData(CloneModes.Upsert)]
+    [InlineData(CloneModes.Mirror)]
+    public async Task ImportRejectsRepeatedUniqueValue(string mode)
+    {
+        var clone = await SetupAsync(mode);
+        _table.Fields.Single(f => f.Name == "note").IsUnique = true;
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var run = await RunAsync(clone, Serve([
+            new() { ["sku"] = "A", ["note"] = "same" },
+            new() { ["sku"] = "B", ["note"] = "SAME" }]));
+
+        Assert.Equal((1, 1), (run.Inserted, run.Rejected));
+        Assert.Single(await _db.Records.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RepeatedKeyKeepsItsOwnUniqueValue()
+    {
+        var clone = await SetupAsync(CloneModes.Upsert);
+
+        var run = await RunAsync(clone, Serve([
+            new() { ["sku"] = "A", ["qty"] = 1 },
+            new() { ["sku"] = "A", ["qty"] = 2 }]));
+
+        Assert.Equal(0, run.Rejected);
+        Assert.Single(await _db.Records.ToListAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task UnexpectedErrorFailsRunAndAllowsNext()
+    {
+        var clone = await SetupAsync(CloneModes.Upsert);
+
+        var failed = await RunAsync(clone, _ => throw new InvalidOperationException("private detail"));
+        var next = await RunAsync(clone, Serve(Rows([1])));
+
+        Assert.Equal(ImportRunStatus.Failed, failed.Status);
+        Assert.DoesNotContain("private detail", failed.Message, StringComparison.Ordinal);
+        Assert.Equal(ImportRunStatus.Done, next.Status);
+    }
 }

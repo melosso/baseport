@@ -59,7 +59,37 @@ public static class OidcFlow
         Documents.GetOrAdd($"{provider.Id}|{provider.Authority}", _ => new ConfigurationManager<OpenIdConnectConfiguration>(
             MetadataAddress(provider.Authority),
             new OpenIdConnectConfigurationRetriever(),
-            new HttpDocumentRetriever { RequireHttps = !AllowsPlainHttp(provider.Authority) })).GetConfigurationAsync(token);
+            new DocumentRetriever(provider.Authority))).GetConfigurationAsync(token);
+
+    // The issuer an admin entered may be private. Another address its document names gets the same check as every outbound call.
+    private static readonly HttpClient IssuerClient = Client(allowPrivate: true);
+    private static readonly HttpClient ElsewhereClient = Client(allowPrivate: null);
+
+    private static HttpClient Client(bool? allowPrivate) =>
+        new(ProxyTarget.Handler(allowPrivate)) { MaxResponseContentBufferSize = RemoteFetch.MaxBytesPerPage };
+
+    private static HttpClient ClientFor(string authority, string address) =>
+        IsOnIssuer(authority, address) ? IssuerClient : ElsewhereClient;
+
+    private static bool IsOnIssuer(string authority, string address) =>
+        Uri.TryCreate(authority, UriKind.Absolute, out var issuer) && Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        && Uri.Compare(issuer, uri, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+    private sealed class DocumentRetriever(string authority) : IDocumentRetriever
+    {
+        public Task<string> GetDocumentAsync(string address, CancellationToken cancel) =>
+            new HttpDocumentRetriever(ClientFor(authority, address)) { RequireHttps = !AllowsPlainHttp(authority) }.GetDocumentAsync(address, cancel);
+    }
+
+    // The client secret is sent here.
+    internal static string? TokenEndpointProblem(string authority, string endpoint)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && AllowsPlainHttp(authority)))
+            return "The provider's token address must use https, to keep your client secret safe.";
+        return !IsOnIssuer(authority, endpoint) && ProxyTarget.HostProblem(uri.IdnHost) is not null
+            ? "The provider's token address is private or can't be found. To allow private addresses, turn on Allow private targets in Settings."
+            : null;
+    }
 
     public static void Forget(string providerId)
     {
@@ -106,10 +136,14 @@ public static class OidcFlow
         return flow.ExpiresAt <= DateTime.UtcNow ? null : flow;
     }
 
-    public static async Task<OidcIdentity?> CompleteAsync(OidcProvider provider, PendingFlow flow, string code, HttpClient http, CancellationToken token)
+    public static async Task<OidcIdentity?> CompleteAsync(OidcProvider provider, PendingFlow flow, string code, CancellationToken token)
     {
         var document = await DocumentAsync(provider, token);
-        if (string.IsNullOrEmpty(document.TokenEndpoint)) return null;
+        if (TokenEndpointProblem(provider.Authority, document.TokenEndpoint) is { } problem)
+        {
+            Serilog.Log.Warning("Sign-in through {Provider} was refused: {Problem}", provider.Slug, problem);
+            return null;
+        }
 
         var form = new Dictionary<string, string>
         {
@@ -123,7 +157,7 @@ public static class OidcFlow
         if (Secrets.Unprotect(provider.ClientSecretProtected) is { Length: > 0 } clientSecret) form["client_secret"] = clientSecret;
 
         using var request = new HttpRequestMessage(HttpMethod.Post, document.TokenEndpoint) { Content = new FormUrlEncodedContent(form) };
-        using var response = await http.SendAsync(request, token);
+        using var response = await ClientFor(provider.Authority, document.TokenEndpoint).SendAsync(request, token);
         var payload = await response.Content.ReadAsStringAsync(token);
 
         if (!response.IsSuccessStatusCode)

@@ -5,7 +5,7 @@ description: "Read published tables from Postgres and SQL Server clients over th
 
 # Postgres and TDS clients
 
-Two optional listeners speak the Postgres and SQL Server (TDS) wire protocols, so BI tools, drivers and command-line clients can query published tables. Both are read-only and off by default.
+Two optional listeners implement the Postgres and SQL Server (TDS) wire protocols. BI tools, drivers and command-line clients can query published tables. Both listeners are read-only and off by default.
 
 ## Enabling
 
@@ -22,7 +22,7 @@ baseport providers status
 | Postgres | `127.0.0.1:5432` |
 | TDS      | `127.0.0.1:1433` |
 
-A non-loopback bind address requires `Baseport:AllowRemoteProviders`; see [Going to production](/docs/going-to-production#wire-listeners).
+A non-loopback bind address is refused unless [`Baseport:AllowRemoteProviders`](/docs/configuration#baseport-section) is on. In Docker, the host cannot reach the container loopback address: turn the setting on and publish the port.
 
 ## Connecting
 
@@ -34,13 +34,13 @@ The password is an account's API token. The username and database name are not c
 | Npgsql    | `Host=127.0.0.1;Port=5432;Username=baseport;Password=<token>;SSL Mode=Disable`                     |
 | SqlClient | `Server=127.0.0.1,1433;User Id=baseport;Password=<token>;Encrypt=False`                            |
 
-The token must be enabled and unexpired, as for the REST API. Its validity is re-checked during the session.
+The token must be enabled and unexpired. Its validity is checked again during the session.
 
 ## Encryption
 
 Neither listener supports TLS: Postgres answers an SSL request with `N`, and TDS reports encryption as not supported. API tokens, queries and results are sent in cleartext.
 
-Remote access requires an encrypted tunnel. With SSH, the listener keeps its loopback bind address and `Baseport:AllowRemoteProviders` stays off. Run on the client machine:
+Remote access requires an encrypted tunnel. An SSH tunnel works with the loopback bind address. Run on the client machine:
 
 ```bash
 ssh -N -L 5432:127.0.0.1:5432 user@server
@@ -52,28 +52,28 @@ The client connects to `127.0.0.1:5432` with the connection strings above. For T
 
 | Object             | Contents                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| One view per table | Tables with **API enabled** and `GET` allowed on both the table and the token's methods                                        |
-| View name          | The table name; tables whose name is not a plain identifier, starts with `_` or `sqlite_` are omitted                          |
-| Columns            | `_id`, `_created_at`, `_updated_at`, then each field with a plain-identifier name. `password` and other secret fields are omitted |
+| One view per table | Tables with **API enabled** and `GET` allowed on the table and the token                                                       |
+| View name          | The table name. Quote it if it has a hyphen or space. Names that start with `_` or `sqlite_` are omitted                       |
+| Columns            | Each field with a plain-identifier name, then `_created_at`, `_updated_at`, `_id`. `password` and other secret fields are omitted |
 | Rows               | Filtered by the table's read rule for the calling account                                                                      |
 | Catalog            | Postgres: `pg_catalog` and `information_schema`. TDS: `sys` and `INFORMATION_SCHEMA`                                           |
 
-The leading underscore marks system columns, so a field named `id` keeps its own column next to the record id in `_id`. Reference fields join on `_id`.
+Reference fields join on `_id`.
 
 ::: warning
-These columns were named `id`, `created_at` and `updated_at`. Update saved queries, scheduled queries and BI connections that use the old names. In a table with its own `id` field, `id` now returns that field's value, not the record id. SQLite can read an unknown double-quoted name such as `"id"` as text instead of reporting an error.
+The record id is `_id`. `id` is a field of the table, if it has one. SQLite can read an unknown double-quoted name such as `"id"` as text without an error. Queries written for releases with the system columns `id`, `created_at` and `updated_at` must use `_id`, `_created_at` and `_updated_at`.
 :::
 
-The underlying `_records`, `_users` and other internal tables are not readable.
+Internal tables such as `_records`, `_users` and `_settings` are not readable. A statement that contains the name of an internal table is refused, also if the name is inside a string or a comment.
 
 ## Queries
 
-Statements run on SQLite; the SQL dialect is SQLite's. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`. A Postgres simple query can contain several statements, separated by `;`. Every other query is one statement. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
+Statements use the SQLite dialect. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`. A Postgres simple query can contain several statements, separated by `;`. Every other query is one statement. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
 
 | Limit                    | Value      |
 | ------------------------ | ---------- |
 | Rows per result          | 200        |
 | Statement time           | 10 seconds |
 | Message size             | 1 MB       |
-| Connections per listener | 32         |
+| Connections per listener | 32. The next is closed immediately |
 | Handshake                | 10 seconds |

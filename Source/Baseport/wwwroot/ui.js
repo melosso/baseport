@@ -180,7 +180,7 @@ const ui = (() => {
     }
 
     document.addEventListener('dblclick', (ev) => {
-        const cell = ev.target.closest && ev.target.closest('.table td');
+        const cell = ev.target.closest && ev.target.closest('.table td, .field-hint.invalid');
         if (!cell || cell.querySelector('button, input, select, textarea, a')) return;
         copyValue(cell.innerText);
     });
@@ -196,7 +196,7 @@ const ui = (() => {
         });
     }
 
-    async function handle(res, { success, failure = 'Something went wrong.' } = {}) {
+    async function handle(res, { success, failure = 'Could not complete the request. Try again.' } = {}) {
         let body = null;
         try {
             body = await res.json();
@@ -391,6 +391,10 @@ const ui = (() => {
     }
 
     /* controls */
+
+    function count(n, noun) {
+        return `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+    }
 
     function escape(s) {
         return String(s ?? '')
@@ -1151,6 +1155,7 @@ const ui = (() => {
         ask,
         when,
         timeZone,
+        count,
         currencyOptions,
         timeZoneOptions,
         fillOptions,

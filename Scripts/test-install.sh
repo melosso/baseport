@@ -39,6 +39,7 @@ binary() {
 #!/bin/sh
 # $1
 case "\$1" in
+  version) [ "$1" = "NOICU" ] && { echo "Couldn't find a valid ICU package installed on the system." >&2; exit 134; }; exit 0 ;;
   help) echo "        backup    save" ;;
   backup) [ "$1" = "NOBACKUP" ] && { echo "Backup failed: disk"; exit 1; }
     cp baseport.db saved.db; echo "Backup created: \$PWD/saved.db" ;;
@@ -77,9 +78,12 @@ check "crash leaves the old version running" '[ "$(cat "$T/state")" = running ]'
 update NOBACKUP
 check "failed backup keeps the old version running" '[ $RC = 1 ] && grep -q OLD "$T/dir/Baseport" && [ "$(cat "$T/state")" = running ]'
 
-for CASE in OFFLINE TAMPERED; do
+update NOICU
+check "missing ICU names the package" '[ $RC = 1 ] && grep -q "apt install libicu-dev" "$T/out"'
+
+for CASE in OFFLINE TAMPERED NOICU; do
   update "$CASE"
-  check "$CASE download never stops the service" '[ $RC = 1 ] && grep -q OLD "$T/dir/Baseport" && ! grep -q "^stop" "$T/calls"'
+  check "$CASE never stops the service" '[ $RC = 1 ] && grep -q OLD "$T/dir/Baseport" && ! grep -q "^stop" "$T/calls"'
 done
 
 echo "install.sh: all checks passed"

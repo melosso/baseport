@@ -35,7 +35,7 @@ public abstract class ExternalSourceTests : IDisposable
 
     protected abstract DbConnection Open(string connectionString);
 
-    protected string ConnectionString() =>
+    protected virtual string ConnectionString() =>
         Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } value
             ? value
             : throw Xunit.Sdk.SkipException.ForSkip($"Set {Variable} to a reachable server to run this test.");
@@ -46,9 +46,9 @@ public abstract class ExternalSourceTests : IDisposable
         ProxyTarget.AllowPrivateHere.Value = true;
     }
 
-    protected async Task ExecAsync(string sql)
+    protected async Task ExecAsync(string sql, string? connectionString = null)
     {
-        await using var conn = Open(ConnectionString());
+        await using var conn = Open(connectionString ?? ConnectionString());
         await conn.OpenAsync(Ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = sql;
@@ -114,8 +114,13 @@ public sealed class SqlServerSourceTests : ExternalSourceTests
 
     protected override DbConnection Open(string connectionString) => new Microsoft.Data.SqlClient.SqlConnection(connectionString);
 
+    // SQL Server does not allow the snapshot setting of master to change.
+    protected override string ConnectionString() =>
+        new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(base.ConnectionString()) { InitialCatalog = "baseport_test" }.ConnectionString;
+
     private async Task SeedAsync(bool snapshot)
     {
+        await ExecAsync("IF DB_ID('baseport_test') IS NULL CREATE DATABASE baseport_test", base.ConnectionString());
         await ExecAsync($"""
             ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION {(snapshot ? "ON" : "OFF")};
             DROP TABLE IF EXISTS dbo.bp_orders;

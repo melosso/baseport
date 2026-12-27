@@ -57,6 +57,7 @@
                 <button class="seg-btn" data-view="records" data-click="setView" data-args='["records"]'>
                     Records
                 </button>
+                <button class="seg-btn" data-view="schema" data-click="setView" data-args='["schema"]'>Schema</button>
             </div>
             <div class="search-box" data-view-only="records">
                 <i class="ph ph-magnifying-glass" aria-hidden="true"></i
@@ -193,7 +194,7 @@
                             <div class="setting-label">
                                 <label for="proxyReadUrl">Read endpoint</label>
                                 <p class="muted">
-                                    The GET that lookup and list forms read from. Leave empty to disable both.
+                                    The GET that lookup and list forms read from. Leave blank to disable both.
                                 </p>
                             </div>
                             <input
@@ -214,7 +215,7 @@
                                     type="password"
                                     id="proxyToken"
                                     class="input"
-                                    placeholder="Leave empty to keep the current token"
+                                    placeholder="Leave blank to keep the current token"
                                     data-input="markTableDirty"
                                     autocomplete="off"
                                 />
@@ -287,6 +288,8 @@
                     </details>
                 </div>
             </div>
+
+            <div id="tableSchema" class="card hidden"></div>
 
             <div id="recordsView" class="hidden">
                 <div id="recordsProxyNote" class="muted empty-hint hidden"></div>

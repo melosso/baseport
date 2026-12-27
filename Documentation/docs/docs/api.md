@@ -5,19 +5,14 @@ description: "Published routes, parameters and responses"
 
 # Web APIs reference
 
-Every route under `/api/v1` requires a bearer token: an account's API token or a JWT from a sign-in.
-
-```
-Authorization: Bearer <token>
-```
-
-The OpenAPI document names them `ApiToken` (account token) and `UserJwt` (end-user sign-in, present while public authentication is on).
+Every route under `/api/v1` requires a [bearer token](/docs/authentication): an account API token (`ApiToken` in the OpenAPI document) or an end-user JWT (`UserJwt`).
 
 ## OpenAPI document
 
-Each instance publishes an OpenAPI 3.2 document at `/api/openapi.json`, rendered at `/docs`. Turning it off in **Settings** makes the document return `404`; the `/api/v1` routes are unaffected.
+Each instance has an OpenAPI 3.2 document at `/api/openapi.json`, rendered at `/docs`. The **API** section of the console lists the same endpoints with their fields, status codes and a `curl` example. The document contains the enabled record, authentication, bucket and transaction routes. `info.version` is the Baseport version.
 
-The document covers records, end-user authentication, buckets and transactions, each while its switch is on. Responses carry an `ETag`; `If-None-Match` returns `304`. `info.version` is the Baseport version. Limit: 60 requests per minute per client, shared with `/api/auth/v1/jwks.json`.
+- If the document is off in **Settings**: it returns `404`. The `/api/v1` routes are not affected.
+- Limit: 60 requests per minute per client, shared with `/api/auth/v1/jwks.json`.
 
 ## Records
 
@@ -34,9 +29,19 @@ The document covers records, end-user authentication, buckets and transactions, 
 | `GET`    | `/api/v1/{apiName}/subscribe`      | Server-Sent Events for the table  |
 | `GET`    | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
 
-A table can only return values if both the endpoint and the method for said endpoint is enabled. Send an authenticated `OPTIONS` request to the collection or an individual record to discover them. A `204` response has no body. Its `Allow` header lists the methods available to your key. When you can patch a record, `Accept-Patch` lists the supported request formats as described in [RFC 5789](https://www.rfc-editor.org/rfc/rfc5789.html#section-3.1).
+A quiet stream sends a `: keep-alive` comment every 25 seconds, so proxies leave it open. JSON bodies on record routes are limited to 4 MB.
 
-Create returns `201` with the new record's URI in `Location`. Delete returns `200` with the deleted ID. Repeating the delete returns `404` and leaves the record absent.
+::: warning
+The server closes a stream on a restart and if more than 256 events are waiting for the client. Missed events are not sent again. To recover without a gap:
+
+1. Open a new stream and wait for the response headers. The subscription is then active.
+2. Reload the records.
+3. Apply the events of the new stream by record ID. A change during the reload can be in both.
+:::
+
+The table and the method must both be enabled. An authenticated `OPTIONS` request to the collection or a record returns `204` without a body. `Allow` contains the methods available to the token. `Accept-Patch` contains the supported `PATCH` formats ([RFC 5789](https://www.rfc-editor.org/rfc/rfc5789.html#section-3.1)).
+
+Create returns `201` with the URI of the record in `Location`. Delete returns `200` with the deleted ID. A repeated delete returns `404`.
 
 ### List parameters
 
@@ -51,30 +56,22 @@ Create returns `201` with the new record's URI in `Location`. Delete returns `20
 | `cursor`   | none    | Position from a previous response's `nextCursor`                   |
 | `expand`   | none    | Comma separated reference fields, see [Relations](/docs/relations) |
 
-Every collection endpoint is paged.
-
 ### Cursor paging
 
-`page` suits interactive grids. Full-table walks use `nextCursor`:
+Use `page` for interactive grids and `nextCursor` to read a full table:
 
 ```bash
-curl "http://localhost:5000/api/v1/sales-orders/records?pageSize=200" -H "Authorization: Bearer $TOKEN"
-# -> { "rows": [...], "nextCursor": "eyJDIjoi..." }
-
-curl "http://localhost:5000/api/v1/sales-orders/records?pageSize=200&cursor=eyJDIjoi..." -H "Authorization: Bearer $TOKEN"
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:5000/api/v1/sales-orders/records?pageSize=200&cursor=eyJDIjoi..."
 ```
 
-`links.next` contains the same URL. The walk ends when `nextCursor` is null.
-
-The cursor is a keyset on `(CreatedAt, Id)` of the previous page's last row: every page has the same cost, and concurrent inserts do not shift rows between pages.
-
-Cursors apply to the default `CreatedAt DESC, Id DESC` order only; `sort` with `cursor` returns `400`.
+- `links.next` contains the URL of the next page. On the last page, `nextCursor` is null.
+- The cursor is a keyset on `(CreatedAt, Id)`. Every page has the same cost, and concurrent inserts do not move rows between pages.
+- Cursors require the default order `CreatedAt DESC, Id DESC`. `sort` with `cursor` returns `400`.
 
 ### Optimistic concurrency
 
-Single-record `GET`, `POST` and `PATCH` responses carry an opaque `ETag`. Use the tag from an unexpanded record for conditional writes. A tag from an expanded response also covers its related data. Record timestamps use UTC.
-
-**Updating clients that use PUT** — Baseport transforms the input into a record envelope, so the `PUT` response retains its JSON body and omits the validator per [RFC 9110 §9.3.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4). Fetch the record again before the next conditional edit.
+Single-record `GET`, `POST` and `PATCH` responses have an opaque `ETag`. Use the tag of an unexpanded record for conditional writes: the tag of an expanded response also depends on the related records. A `PUT` response has no `ETag` ([RFC 9110 §9.3.4](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4)): fetch the record before the next conditional edit.
 
 ```bash
 curl -X PATCH http://localhost:5000/api/v1/sales-orders/records/gAOPLyJDI5UU \
@@ -84,17 +81,20 @@ curl -X PATCH http://localhost:5000/api/v1/sales-orders/records/gAOPLyJDI5UU \
   -d '{"Total":91.0}'
 ```
 
-`If-Match` is optional. `Record.UpdatedAt` is a concurrency token in the `UPDATE`'s `WHERE` clause, so a write that loses a race returns `409` without a precondition. `If-Match` reports the conflict before the write is attempted.
+| Header, in order of evaluation | Comparison | Result                                                    |
+| ------------------------------ | ---------- | --------------------------------------------------------- |
+| `If-Match`                     | Strong     | Mismatch: `412`                                           |
+| `If-None-Match`                | Weak       | Match: empty `304` on reads, `412` on writes              |
 
-Baseport checks `If-Match` first using strong comparison. A mismatch returns `412`. Next, `If-None-Match` uses weak comparison. A match returns an empty `304` on reads or `412` on writes. A wildcard matches an existing resource.
+A wildcard matches an existing resource. Both headers are optional. Without `If-Match`, a write that loses a race returns `409`.
 
-Record reads use `Cache-Control: private, no-cache` so clients revalidate before reuse. Authentication responses use `no-store`. The OpenAPI document supports revalidation with its own ETag. See [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111.html#section-5.2.2).
+Record reads have `Cache-Control: private, no-cache`. Authentication responses have `no-store`. The OpenAPI document has its own `ETag`.
 
 ### Bodies
 
 Send a UTF-8 object with `Content-Type: application/json`, keyed by field name. Comments, duplicate keys and trailing commas are rejected. For files use `multipart/form-data`. Record writes also accept `application/x-www-form-urlencoded`.
 
-`PATCH` merges the supplied fields atomically. An invalid patch leaves the record unchanged. JSON Patch operation arrays (`application/json-patch+json`) receive `415`. Filtering uses the field predicates above. JSONPath expressions are unsupported.
+`PATCH` merges the supplied fields atomically. JSON Patch (`application/json-patch+json`) returns `415`. JSONPath is not supported.
 
 ```bash
 curl -X POST http://localhost:5000/api/v1/sales-orders/records \
@@ -122,10 +122,10 @@ Values for server-owned and read-only fields are ignored.
 
 | `transaction`     | Behavior                                                                       |
 | ----------------- | ------------------------------------------------------------------------------ |
-| `false` (default) | Each operation commits on its own; an error leaves earlier operations applied. |
-| `true`            | One database transaction; the first error rolls back the batch.                |
+| `false` (default) | Each operation commits separately. An error does not undo earlier operations.   |
+| `true`            | One database transaction. The first error rolls back the batch.                |
 
-Each operation passes the same validation, method switches and access rules as the single-record routes. Body limit: 4 MB. Unknown members, an unknown `op`, or `update`/`delete` without `recordId` return `400` before any operation runs.
+Validation, method switches and access rules are those of the single-record routes. Body limit: 4 MB. Unknown members, an unknown `op`, or `update`/`delete` without `recordId` return `400` before any operation runs.
 
 A failure adds `index` (failing operation) and `completed` (operations committed before it):
 
@@ -142,37 +142,18 @@ A failure adds `index` (failing operation) and `completed` (operations committed
 
 `completed` is empty when `transaction` is `true`.
 
-## Files
+## Other routes
 
-| Method   | Route                           |
-| -------- | ------------------------------- |
-| `POST`   | `/api/v1/files/{bucket}`        |
-| `GET`    | `/api/v1/files/{bucket}/{name}` |
-| `DELETE` | `/api/v1/files/{bucket}/{name}` |
-
-Buckets are declared in Settings. See [Files and uploads](/docs/files).
-
-## End user authentication
-
-Available when public authentication is on. See [Authentication](/docs/authentication).
-
-| Method   | Route                          |
-| -------- | ------------------------------ |
-| `POST`   | `/api/auth/v1/register`        |
-| `POST`   | `/api/auth/v1/login`           |
-| `POST`   | `/api/auth/v1/anonymous`       |
-| `POST`   | `/api/auth/v1/refresh`         |
-| `POST`   | `/api/auth/v1/logout`          |
-| `GET`    | `/api/auth/v1/status`          |
-| `POST`   | `/api/auth/v1/change_password` |
-| `DELETE` | `/api/auth/v1/delete`          |
-| `GET`    | `/api/auth/v1/jwks.json`       |
-
-Body limit: 16 KB. Unknown members return `400`.
+| Routes                    | Reference                                                    |
+| ------------------------- | ------------------------------------------------------------ |
+| `/api/v1/files/{bucket}`  | [Files and uploads](/docs/files#uploading)                   |
+| `/api/auth/v1`            | [End user accounts](/docs/authentication#end-user-accounts)  |
+| `/api/hooks/{actionId}`   | [Webhooks](/docs/actions#webhooks)                           |
+| `/api/mcp`                | [MCP and agent skill](/docs/mcp)                             |
 
 ## Forms
 
-Anonymous, per form, rate limited. See [Forms and embeds](/docs/forms).
+These routes have an [audience](/docs/forms#who-can-use-a-form) and [rate limits](/docs/forms#rate-limits) per form.
 
 | Method | Route                                       |
 | ------ | ------------------------------------------- |
@@ -200,11 +181,12 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
 }
 ```
 
-`errors` and `invalid` extend the standard members. `invalid` lists the rejected field names. For JSON record validation, `pointers` lists the same field locations as [RFC 6901 JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901.html). All errors under `/api/v1`, `/api/auth/v1` and `/api/transaction` use this format.
+`errors`, `invalid` and `pointers` extend the standard members. `invalid` contains the rejected field names. `pointers` contains the same fields as [JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901.html), for JSON record validation. All errors under `/api/v1`, `/api/auth/v1` and `/api/transaction` use this format.
 
 | Status | Meaning                                                                           |
 | ------ | --------------------------------------------------------------------------------- |
 | `401`  | Missing or invalid credentials. Check the `WWW-Authenticate` challenge.             |
+| `404`  | Missing record, missing table, or a table with its API off.                       |
 | `405`  | Method unavailable. Check `Allow`.                                                |
 | `406`  | The requested representation is unavailable. Check `Accept`.                      |
 | `409`  | Conflict with stored data: a duplicate unique value, or a concurrent write.       |
@@ -216,17 +198,16 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem documents,
 | `503`  | Subscriber limit reached on `/subscribe` (1,000 per instance). `Retry-After: 30`. |
 | `507`  | Upload storage full or disk space low.                                            |
 
-A table with its API off returns `404`, identical to a missing table. A disabled method returns `405` with an `Allow` header.
-
-Record reads and writes have separate queues shared across all tables and clients. Transactions share the write queue. Each queue holds up to 64 waiting requests so bursts of traffic leave room for the console. When a queue fills, Baseport returns `429` with `Retry-After: 1` before starting the operation. Wait at least one second before retrying and reduce concurrency if this happens repeatedly.
-
+Record reads and record writes have separate queues for all tables and clients. Transactions use the write queue. Each queue has a maximum of 64 waiting requests. If a queue is full: `429` with `Retry-After: 1`, and the operation is not started. Reduce concurrency if this response repeats.
 
 ## Endpoint retirement
 
-No public endpoint currently has a scheduled retirement. When a migration is scheduled, the affected route will include the following headers.
+No public endpoint has a scheduled retirement. The responses of a route with a scheduled retirement contain these headers:
 
-- [`Deprecation`](https://www.rfc-editor.org/rfc/rfc9745.html) gives the deprecation date as `@` followed by Unix seconds.
-- [`Sunset`](https://www.rfc-editor.org/rfc/rfc8594.html) gives the planned retirement time as an HTTP date in GMT.
-- `Link` with `rel="deprecation"` points to the migration guide.
+| Header                                                             | Value                                         |
+| ------------------------------------------------------------------ | --------------------------------------------- |
+| [`Deprecation`](https://www.rfc-editor.org/rfc/rfc9745.html)       | Deprecation date: `@` followed by Unix seconds |
+| [`Sunset`](https://www.rfc-editor.org/rfc/rfc8594.html)            | Retirement time, an HTTP date in GMT          |
+| `Link` with `rel="deprecation"`                                    | URL of the migration guide                    |
 
-Clients can continue using the endpoint during the transition. Migrate before the sunset date.
+The route is available until the sunset date.

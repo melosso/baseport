@@ -90,6 +90,7 @@ public sealed class FormApprovalTests : FormTestHost
     public async Task AuthorCannotApproveDraftRequestedByAnotherAdmin()
     {
         var draft = await CreateReviewableDraftAsync();
+        await using (var db = TestDb.Open(Connection)) await AddAdminAsync(db, "third");
         var requested = await SendAsync("POST", ApprovalsRoute, draft.Id, tag: draft.Tag, cookie: _reviewer);
 
         AssertStatus(403, await DecideAsync(ApproveRoute, requested, _author));
@@ -215,6 +216,32 @@ public sealed class FormApprovalTests : FormTestHost
         }
 
         AssertStatus(400, await SendAsync("PUT", "/api/_admin/settings", body: new JsonObject { ["formApprovalRequired"] = true }));
+    }
+
+    [Fact]
+    public async Task RequestRequiresAnotherEnabledAdmin()
+    {
+        var draft = await CreateReviewableDraftAsync();
+        await using var db = TestDb.Open(Connection);
+        (await db.UserAccounts.SingleAsync(u => u.Username == "reviewer", Ct)).IsDisabled = true;
+        await db.SaveChangesAsync(Ct);
+
+        AssertStatus(409, await RequestAsync(draft));
+
+        Assert.False(await db.FormApprovals.AnyAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task PolicyKeepsTwoAdmins(bool required, bool third, bool needed)
+    {
+        await CreateReviewableDraftAsync(required);
+        await using var db = TestDb.Open(Connection);
+        if (third) await AddAdminAsync(db, "third");
+
+        Assert.Equal(needed, await FormApprovals.NeedsAdminAsync(db, await db.UserAccounts.SingleAsync(u => u.Username == "reviewer", Ct)));
     }
 
     [Fact]

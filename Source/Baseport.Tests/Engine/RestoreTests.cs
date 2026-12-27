@@ -93,6 +93,28 @@ public sealed class RestoreTests : IDisposable
         Assert.Empty(Directory.EnumerateDirectories(_root, "restore-staging-*"));
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task RestoreWithoutSigningKeyEndsSessions(bool signingKey, int sessions)
+    {
+        await InstanceWithBackupAsync();
+        string archive;
+        using (var db = Open())
+        {
+            var user = await db.UserAccounts.SingleAsync(u => u.Username == "ann", Ct);
+            db.UserSessions.Add(new UserSession { Id = Ids.NewShortId(12), UserId = user.Id, RefreshTokenHash = "hash", ExpiresAt = DateTime.UtcNow.AddDays(1) });
+            await db.SaveChangesAsync(Ct);
+            if (!signingKey) File.Delete(Data.SigningKey);
+            archive = Path.Combine(Backups, await BackupStore.CreateAsync(Backups, db, retention: 5, Ct));
+        }
+
+        Assert.Equal(0, await RestoreAsync(archive));
+
+        using var restored = Open();
+        Assert.Equal(sessions, await restored.UserSessions.CountAsync(Ct));
+    }
+
     [Fact]
     public async Task RestoreIsRefusedWhileLocked()
     {

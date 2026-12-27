@@ -52,6 +52,8 @@ public static class RecordEngine
         {
             if (FieldTypes.Of(f).Computed || f.IsHidden) continue;
             obj.TryGetPropertyValue(f.Name, out var val);
+            // A link the record already has stays valid for a caller who cannot read its target.
+            var unchanged = stored is not null && JsonNode.DeepEquals(stored[f.Name], val);
             var fieldErrors = FieldValidation.ValidateFieldValue(f, val, (rf, pid) =>
             {
                 var tpid = FieldValidation.RefTableId(rf.OptionsJson);
@@ -59,7 +61,7 @@ public static class RecordEngine
                 var tables = referenceCaller.HasValue ? db.Tables.Include(t => t.Fields).AsQueryable() : db.Tables;
                 var target = tables.FirstOrDefault(t => t.Id == tpid);
                 if (target is null) return false;
-                if (referenceCaller is not { } caller)
+                if (unchanged || referenceCaller is not { } caller)
                     return db.Records.Any(r => r.TableId == target.Id && r.Id == pid);
                 var args = new List<object> { target.Id, pid };
                 var where = RecordAccess.ListClause(target, target.Fields.ToList(), "r", caller, args) ?? "1";
@@ -136,7 +138,7 @@ public static class RecordEngine
 
             obj[f.Name] = FieldValidation.NormalizeType(f.DataType) switch
             {
-                "number" or "currency" when double.TryParse(f.DefaultValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var d) => JsonValue.Create(d),
+                "number" or "currency" when double.TryParse(f.DefaultValue, FieldValidation.Numeric, CultureInfo.InvariantCulture, out var d) => JsonValue.Create(d),
                 "boolean" => JsonValue.Create(f.DefaultValue.Equals("true", StringComparison.OrdinalIgnoreCase)),
                 "multiselect" => ParseDefaultArray(f.DefaultValue),
                 _ => JsonValue.Create(f.DefaultValue)
@@ -199,15 +201,20 @@ public static class RecordEngine
             ? n
             : text;
 
+    internal static string? UniqueText(JsonObject obj, FieldDefinition field)
+    {
+        if (!obj.TryGetPropertyValue(field.Name, out var value) || value is null) return null;
+        var text = value is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : value.ToJsonString().Trim('"');
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
     private static async Task CheckUniqueAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields, JsonObject obj, string? excludeRecordId, List<string> errors, List<string> invalid)
     {
         if (table.IsProxy) return;
 
         foreach (var f in fields.Where(f => f.IsUnique && !f.IsHidden))
         {
-            if (!obj.TryGetPropertyValue(f.Name, out var val) || val is null) continue;
-            var text = val is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : val.ToJsonString().Trim('"');
-            if (string.IsNullOrWhiteSpace(text)) continue;
+            if (UniqueText(obj, f) is not { } text) continue;
 
             var column = RecordIndexes.ColumnFor(f) is { } generated
                 ? $"r.\"{generated}\""
@@ -220,7 +227,7 @@ public static class RecordEngine
                       AND {{column}} = {2} COLLATE NOCASE
                 ) AS "Value"
                 """;
-            var count = await db.Database.SqlQueryRaw<int>(sql, table.Id, excludeRecordId ?? "", UniqueKey(val, text)).SingleAsync();
+            var count = await db.Database.SqlQueryRaw<int>(sql, table.Id, excludeRecordId ?? "", UniqueKey(obj[f.Name]!, text)).SingleAsync();
             if (count > 0)
             {
                 errors.Add($"{FieldValidation.DisplayName(f)} must be unique, '{text}' is already used.");
@@ -268,7 +275,7 @@ public static class RecordEngine
         var missing = await db.Database.SqlQueryRaw<int>(missingSql, table.Id).SingleAsync();
 
         if (missing > 0)
-            errors.Add($"'{label}' cannot be a lookup identifier: {missing} stored record(s) carry no value for it, and nothing can ever look those up. Fill them in first.");
+            errors.Add($"'{label}' cannot be a lookup identifier. Stored records without a value: {missing}. Fill them in first.");
 
         return errors;
     }
@@ -341,41 +348,38 @@ public static class RecordEngine
         return (new CompositeSaveOutcome(headerRecord, lineRecords), new ValidationOutcome([], []));
     }
 
-    public static async Task<int> RenameFieldDataAsync(AppDbContext db, TableDefinition table, string from, string to)
+    public static Task<int> RenameFieldDataAsync(AppDbContext db, TableDefinition table, string from, string to) =>
+        string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || from == to ? Task.FromResult(0)
+            : RewriteAsync(db, table, obj =>
+            {
+                if (!obj.TryGetPropertyValue(from, out var value)) return false;
+                obj.Remove(from);
+                obj[to] = value?.DeepClone();
+                return true;
+            });
+
+    public static Task<int> DropFieldDataAsync(AppDbContext db, TableDefinition table, string name) =>
+        string.IsNullOrEmpty(name) ? Task.FromResult(0) : RewriteAsync(db, table, obj => obj.Remove(name));
+
+    // Tracks one batch at a time. The caller holds the transaction that makes the batches one change.
+    private static async Task<int> RewriteAsync(AppDbContext db, TableDefinition table, Func<JsonObject, bool> change)
     {
-        if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || from == to) return 0;
-
-        var records = await db.Records.Where(r => r.TableId == table.Id).ToListAsync();
-        var moved = 0;
-        foreach (var record in records)
+        var changed = 0;
+        foreach (var ids in (await db.Records.Where(r => r.TableId == table.Id).Select(r => r.Id).ToListAsync()).Chunk(1000))
         {
-            var obj = (JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject) ?? new JsonObject();
-            if (!obj.TryGetPropertyValue(from, out var value)) continue;
-            obj.Remove(from);
-
-            obj[to] = value?.DeepClone();
-            record.JsonData = obj.ToJsonString();
-            moved++;
+            var records = await db.Records.Where(r => ids.Contains(r.Id)).ToListAsync();
+            var before = changed;
+            foreach (var record in records)
+            {
+                var obj = (JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject) ?? new JsonObject();
+                if (!change(obj)) continue;
+                record.JsonData = obj.ToJsonString();
+                changed++;
+            }
+            if (changed > before) await db.SaveChangesAsync();
+            foreach (var record in records) db.Entry(record).State = EntityState.Detached;
         }
-        if (moved > 0) await db.SaveChangesAsync();
-        return moved;
-    }
-
-    public static async Task<int> DropFieldDataAsync(AppDbContext db, TableDefinition table, string name)
-    {
-        if (string.IsNullOrEmpty(name)) return 0;
-
-        var records = await db.Records.Where(r => r.TableId == table.Id).ToListAsync();
-        var cleared = 0;
-        foreach (var record in records)
-        {
-            var obj = (JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject) ?? new JsonObject();
-            if (!obj.Remove(name)) continue;
-            record.JsonData = obj.ToJsonString();
-            cleared++;
-        }
-        if (cleared > 0) await db.SaveChangesAsync();
-        return cleared;
+        return changed;
     }
 
     public static async Task<int> ReconcileComputedAsync(AppDbContext db, TableDefinition table, IReadOnlyCollection<string>? stale = null)
@@ -384,11 +388,8 @@ public static class RecordEngine
         if (computed.Count == 0) return 0;
 
         var staleNames = stale is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(stale, StringComparer.Ordinal);
-        var records = await db.Records.Where(r => r.TableId == table.Id).ToListAsync();
-        var changed = 0;
-        foreach (var record in records)
+        return await RewriteAsync(db, table, obj =>
         {
-            var obj = (JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject) ?? new JsonObject();
             var touched = false;
 
             foreach (var f in computed)
@@ -416,13 +417,8 @@ public static class RecordEngine
                 touched = true;
             }
 
-            if (!touched) continue;
-            record.JsonData = obj.ToJsonString();
-            changed++;
-        }
-
-        if (changed > 0) await db.SaveChangesAsync();
-        return changed;
+            return touched;
+        });
     }
 
     private static bool IsMissing(JsonObject obj, string name) =>
@@ -447,7 +443,7 @@ public static class RecordEngine
             var val = JsExpr.Evaluate(f.Expression, name => obj.TryGetPropertyValue(name, out var v) ? v : null);
             jv = val switch
             {
-                double d when double.IsFinite(d) => JsonValue.Create(Math.Round(d * 100) / 100),
+                double d when double.IsFinite(d) => JsonValue.Create(JsExpr.Round(d * 100) / 100),
                 string s => JsonValue.Create(s),
                 bool b => JsonValue.Create(b),
                 _ => null

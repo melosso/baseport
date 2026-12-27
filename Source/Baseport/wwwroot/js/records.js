@@ -282,7 +282,7 @@ function recordSheet(record) {
             row = ui.field(label, {
                 id,
                 type: 'password',
-                help: record ? 'Leave empty to keep the current password.' : f.helpText
+                help: record ? 'Leave blank to keep the current password.' : f.helpText
             });
         else if (type === 'slug') {
             row = ui.field(label, {
@@ -471,6 +471,7 @@ async function refreshAll() {
     const table = currentTables.find((x) => x.id === currentTablePublicId);
     if (table) renderFields(table.fields);
     reloadTableSections();
+    if (parseRoute().view === 'schema') loadTableSchema();
     loadRecords();
 }
 

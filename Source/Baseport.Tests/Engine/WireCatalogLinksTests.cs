@@ -43,6 +43,31 @@ public class WireCatalogLinksTests : IDisposable
     private Task<SqlEngine.Result> Query(string sql, WireDialect dialect) =>
         SqlEngine.ReadAsync(_db, sql, conn => WireCatalog.Apply(conn, dialect, null));
 
+    [Theory]
+    [InlineData(WireDialect.Postgres)]
+    [InlineData(WireDialect.Tds)]
+    public async Task TableNameWithHyphenIsQueryable(WireDialect dialect)
+    {
+        _db.Tables.Add(new TableDefinition { Id = Ids.NewShortId(12), Name = "sample-unicode \"é\"", ApiEnabled = true, ApiName = "sample" });
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        const string sql = "SELECT * FROM \"sample-unicode \"\"é\"\"\"";
+
+        var wire = await Query(sql, dialect);
+        var console = await SqlEngine.ReadAsync(_db, sql, WireCatalog.Views, ct: TestContext.Current.CancellationToken);
+
+        Assert.Null(wire.Error);
+        Assert.Null(console.Error);
+        Assert.Equal(["_created_at", "_updated_at", "_id"], console.Columns);
+    }
+
+    [Fact]
+    public async Task TdsPrimaryKeyPointsAtRecordId()
+    {
+        var result = await Query("SELECT DISTINCT c.name FROM sys.index_columns i JOIN sys.columns c ON c.object_id = i.object_id AND c.column_id = i.column_id", WireDialect.Tds);
+
+        Assert.Equal(["_id"], Assert.Single(result.Rows));
+    }
+
     [Fact]
     public async Task PostgresReportsForeignKey()
     {

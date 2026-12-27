@@ -9,6 +9,7 @@ public sealed class JobScheduler : BackgroundService
     private readonly Func<CancellationToken, CancellationToken, Task> _tick;
     private readonly TimeSpan _interval;
     private readonly CancellationTokenSource _hardStop = new();
+    private Task _actions = Task.CompletedTask;
 
     public JobScheduler(IServiceScopeFactory scopes)
     {
@@ -55,9 +56,10 @@ public sealed class JobScheduler : BackgroundService
         {
 
         }
+        await _actions;
     }
 
-    private async Task TickAsync(CancellationToken stopping, CancellationToken ct)
+    internal async Task TickAsync(CancellationToken stopping, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -96,21 +98,38 @@ public sealed class JobScheduler : BackgroundService
         await ActionEngine.QueueSchedulesAsync(db, now, ct);
         await Reviews.SweepAsync(_scopes, ct);
         // The steps above queue runs that are due right away.
-        await RunDueActionRunsAsync(db, DateTime.UtcNow, ct);
+        // A slow remote server must not delay the jobs of the next tick, so the batch is not awaited here.
+        if (_actions.IsCompleted) _actions = RunDueActionRunsAsync(stopping, ct);
     }
 
     private const int ActionRunBatchSize = 50;
+    private const int ParallelActions = 4;
 
-    private async Task RunDueActionRunsAsync(AppDbContext db, DateTime now, CancellationToken ct)
+    private async Task RunDueActionRunsAsync(CancellationToken stopping, CancellationToken ct)
     {
-        var due = await db.PendingActionRuns
-            .Where(r => r.Status == ActionRunStatus.Pending && r.NextAttemptAt <= now)
-            .OrderBy(r => r.NextAttemptAt)
-            .Take(ActionRunBatchSize)
-            .Select(r => r.Id)
-            .ToListAsync(ct);
+        try
+        {
+            ILookup<string, string> due;
+            using (var scope = _scopes.CreateScope())
+                due = (await scope.ServiceProvider.GetRequiredService<AppDbContext>().PendingActionRuns
+                    .Where(r => r.Status == ActionRunStatus.Pending && r.NextAttemptAt <= DateTime.UtcNow)
+                    .OrderBy(r => r.NextAttemptAt)
+                    .Take(ActionRunBatchSize)
+                    .Select(r => new { r.ActionDefId, r.Id })
+                    .ToListAsync(ct)).ToLookup(r => r.ActionDefId, r => r.Id);
 
-        foreach (var id in due) await RunActionAsync(_scopes, id, _log, ct);
+            // One automation keeps its order. A slow one does not hold up the others.
+            await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = ParallelActions, CancellationToken = ct }, async (runs, token) =>
+            {
+                foreach (var id in runs)
+                {
+                    if (stopping.IsCancellationRequested) return;
+                    await RunActionAsync(_scopes, id, _log, token);
+                }
+            });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { } // The host's shutdown deadline passed.
+        catch (Exception ex) { _log.Error(ex, "Action runs failed"); }
     }
 
     // A failed checkpoint must discard the scope, including any uncommitted record changes.

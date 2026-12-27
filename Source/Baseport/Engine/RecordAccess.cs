@@ -65,6 +65,25 @@ public static partial class RecordAccess
     public static async Task<string?> RuleProblemAsync(AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> fields, string rule) =>
         Problem(rule, fields) ?? await SqlProblemAsync(db, table, fields, rule);
 
+    // Checks the stored rules too: a rule that no longer names a real field reads as NULL and can widen access.
+    public static async Task<string?> TableRulesProblemAsync(AppDbContext db, TableDefinition table)
+    {
+        foreach (var (_, permission) in RuleKeys)
+            if (await RuleProblemAsync(db, table, table.Fields, RuleFor(table, permission)) is { } problem)
+                return $"{permission} rule: {problem}";
+        return null;
+    }
+
+    public static bool Names(string rule, string field) =>
+        AliasReference().Matches(rule).Any(m => IsField(m, field));
+
+    public static string RenameField(string rule, string from, string to) =>
+        AliasReference().Replace(rule, m => IsField(m, from) ? $"{m.Groups["alias"].Value}.\"{to}\"" : m.Value);
+
+    private static bool IsField(Match match, string field) =>
+        match.Groups["alias"].Value != "_USER_"
+        && (match.Groups["quoted"].Success ? match.Groups["quoted"].Value : match.Groups["bare"].Value) == field;
+
     public static async Task<string?> SqlProblemAsync(AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> fields, string rule)
     {
         if (string.IsNullOrWhiteSpace(rule)) return null;

@@ -172,7 +172,7 @@ public class RecordEventsTests : IDisposable
         try
         {
             var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext();
-            var (channel, refusal) = PublicApiEndpoints.OpenSubscription(ctx);
+            var (channel, refusal) = PublicApiEndpoints.OpenSubscription(ctx, "table-1", null);
 
             Assert.Null(channel);
             Assert.Equal(503, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(refusal).StatusCode);
@@ -213,5 +213,46 @@ public class RecordEventsTests : IDisposable
     {
         _db.Dispose();
         _connection.Dispose();
+    }
+
+    [Fact]
+    public void SubscriberReceivesOnlyItsTableAndRecord()
+    {
+        var table = RecordEvents.TrySubscribe("mine")!;
+        var record = RecordEvents.TrySubscribe("mine", "r2")!;
+        try
+        {
+            RecordEvents.Publish(new("create", "mine", "r1", "{}"));
+            for (var i = 0; i < 300; i++) RecordEvents.Publish(new("create", "other", "x", "{}"));
+
+            Assert.True(table.Reader.TryRead(out var e));
+            Assert.Equal("r1", e.RecordId);
+            Assert.False(table.Reader.TryRead(out _));
+            Assert.False(record.Reader.TryRead(out _));
+        }
+        finally
+        {
+            RecordEvents.Unsubscribe(table);
+            RecordEvents.Unsubscribe(record);
+        }
+    }
+
+    [Fact]
+    public async Task SlowSubscriberIsClosedAfterQueuedEvents()
+    {
+        var channel = RecordEvents.TrySubscribe("mine")!;
+        try
+        {
+            for (var i = 0; i < 300; i++) RecordEvents.Publish(new("create", "mine", $"r{i}", "{}"));
+
+            var seen = new List<string>();
+            await foreach (var e in channel.Reader.ReadAllAsync(TestContext.Current.CancellationToken)) seen.Add(e.RecordId);
+
+            Assert.Equal(Enumerable.Range(0, 256).Select(i => $"r{i}"), seen);
+        }
+        finally
+        {
+            RecordEvents.Unsubscribe(channel);
+        }
     }
 }

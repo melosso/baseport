@@ -101,7 +101,18 @@ mkdir -p "$DIR"
 cp "$TMP/payload/Baseport" "$DIR/Baseport.new"
 chmod 755 "$DIR/Baseport.new"
 rm -f "$TMP/payload/Baseport"
-( cd "$DIR" && ./Baseport.new version >/dev/null ) || fail "Baseport $TAG does not run on this machine. Nothing was changed."
+RC=0
+OUT=$( cd "$DIR" && ./Baseport.new version 2>&1 ) || RC=$?
+if [ "$RC" != "0" ]; then
+  case "$OUT" in
+    *ICU*) fail "Baseport $TAG needs the ICU library, which is not on this machine. Nothing was changed.
+  Debian or Ubuntu:  apt install libicu-dev
+  Fedora or RHEL:    dnf install libicu
+  Then run this again." ;;
+  esac
+  echo "$OUT" >&2
+  fail "Baseport $TAG does not run on this machine. Nothing was changed."
+fi
 
 if [ "$SERVICE" = "yes" ]; then
   STOPPED=service

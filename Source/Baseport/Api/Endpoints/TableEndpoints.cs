@@ -19,8 +19,9 @@ public static class TableEndpoints
                 recordCounts.FirstOrDefault(r => r.TableId == t.Id)?.Count ?? 0)));
         });
 
-        app.MapPost("/api/_admin/tables", async (AppDbContext db, TableDefinition table) =>
+        app.MapPost("/api/_admin/tables", async (AppDbContext db, TableDefinition table, CancellationToken token) =>
         {
+            await using var tx = await db.Database.BeginTransactionAsync(token);
             var errs = await CreateProblemsAsync(db, table);
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             table.Id = Ids.NewShortId(12);
@@ -35,8 +36,9 @@ public static class TableEndpoints
             }
 
             db.Tables.Add(table);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(token);
             await RecordIndexes.SyncAsync(db, table);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.TableDto(table));
         });
 
@@ -45,6 +47,7 @@ public static class TableEndpoints
             await using var tx = await db.Database.BeginTransactionAsync(token);
             var table = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId);
             if (table == null) return Results.NotFound();
+            var (wasApiName, wasEnabled) = (table.ApiName, table.ApiEnabled);
 
             if (patch["name"] is JsonValue nv && nv.TryGetValue<string>(out var name)) table.Name = name;
             if (patch["description"] is JsonValue dv && dv.TryGetValue<string>(out var desc)) table.Description = desc;
@@ -71,11 +74,10 @@ public static class TableEndpoints
             foreach (var (key, permission) in RecordAccess.RuleKeys)
             {
                 if (patch[key] is not JsonValue rv || !rv.TryGetValue<string>(out var rule)) continue;
-                rule = rule.Trim();
-                if (await RecordAccess.RuleProblemAsync(db, table, table.Fields.ToList(), rule) is { } ruleProblem)
-                    return Results.BadRequest(new { errors = new[] { ruleProblem } });
-                RecordAccess.Assign(table, permission, rule);
+                RecordAccess.Assign(table, permission, rule.Trim());
             }
+            if (await RecordAccess.TableRulesProblemAsync(db, table) is { } ruleProblem)
+                return Results.BadRequest(new { errors = new[] { ruleProblem } });
 
             if (table.IsProxy)
             {
@@ -102,9 +104,9 @@ public static class TableEndpoints
                         errs.Add($"Published form '{form.Title}' depends on this endpoint. {problem} Change or unpublish the form first.");
             }
 
-            if (!string.IsNullOrWhiteSpace(table.ApiName) &&
-                await db.Tables.AnyAsync(t => t.Id != publicId && t.ApiName == table.ApiName))
-                errs.Add($"Another table is already published as '{table.ApiName}'.");
+            // Tables that already share a name can still be edited and unpublished.
+            if ((table.ApiName != wasApiName || table.ApiEnabled && !wasEnabled) && await ApiNameTakenAsync(db, table) is { } taken)
+                errs.Add(taken);
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
 
             table.UpdatedAt = DateTime.UtcNow;
@@ -140,10 +142,10 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
             await RecordIndexes.SyncAsync(db, table);
             await RecordEngine.ReconcileComputedAsync(db, table, new[] { field.Name });
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.FieldDto(field));
         });
 
@@ -203,6 +205,8 @@ public static class TableEndpoints
             if (patch.ContainsKey("max")) field.Max = (patch["max"] as JsonValue)?.TryGetValue<double>(out var hi) == true ? hi : null;
             if (patch.ContainsKey("scale")) field.Scale = (patch["scale"] as JsonValue)?.TryGetValue<int>(out var sc) == true ? sc : null;
 
+            if (field.Name != wasName) await RenameReferencesAsync(db, table, wasName, field.Name, token);
+
             var others = table.Fields.Where(f => f.Id != fpid).Select(f => f.Name).ToList();
             var all = table.Fields.Select(f => f.Name).ToList();
             if (field.Name != wasName && FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
@@ -224,8 +228,8 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
+            // Before the commit: the stored values move with the name, or neither changes.
             await RecordEngine.RenameFieldDataAsync(db, table, wasName, field.Name);
 
             var stale = FieldValidation.NormalizeType(field.DataType) != wasType
@@ -233,6 +237,7 @@ public static class TableEndpoints
                 : Array.Empty<string>();
             await RecordIndexes.SyncAsync(db, table);
             await RecordEngine.ReconcileComputedAsync(db, table, stale);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(ApiDtos.FieldDto(field));
         });
 
@@ -246,11 +251,22 @@ public static class TableEndpoints
 
             var all = table.Fields.Select(f => f.Name).ToList();
             var blocked = new List<string>();
-            foreach (var other in table.Fields.Where(f => f.Id != fpid && FieldValidation.NormalizeType(f.DataType) is "calculated" or "derived"))
+            foreach (var other in table.Fields.Where(f => f.Id != fpid))
             {
-                var r = JsExpr.Validate(other.Expression, all);
-                if (r.ReferencedFields.Contains(field.Name)) blocked.Add($"{other.Name} references '{field.Name}'.");
+                if (JsExpr.Validate(other.Expression, all).ReferencedFields.Contains(field.Name)
+                    || JsExpr.Validate(other.ValidationExpr, all).ReferencedFields.Contains(field.Name)
+                    || FieldValidation.NormalizeType(other.DataType) == "slug" && FieldValidation.SlugSourceField(other.OptionsJson) == field.Name)
+                    blocked.Add($"{other.Name} references '{field.Name}'.");
+                if (RecordAccess.Names(other.ReadRule, field.Name) || RecordAccess.Names(other.WriteRule, field.Name))
+                    blocked.Add($"An access rule of {other.Name} references '{field.Name}'.");
             }
+            foreach (var (_, permission) in RecordAccess.RuleKeys)
+                if (RecordAccess.Names(RecordAccess.RuleFor(table, permission), field.Name))
+                    blocked.Add($"The {permission.ToString().ToLowerInvariant()} rule of this table references '{field.Name}'.");
+            foreach (var clone in await db.Clones.Where(c => c.TableId == table.Id && c.KeyField == field.Name).Select(c => c.Name).ToListAsync(token))
+                blocked.Add($"The import '{clone}' uses '{field.Name}' as its key.");
+            foreach (var form in await FormFields.UsedByAsync(db, table, field, token))
+                blocked.Add($"The form '{form}' uses '{field.Name}'. Remove it from the form first.");
             if (field.Name == table.ScopeField)
                 blocked.Add($"'{field.Name}' scopes this endpoint per customer. Clear the scope first.");
             if (blocked.Count > 0) return Results.Conflict(new { errors = blocked });
@@ -260,10 +276,10 @@ public static class TableEndpoints
             await db.SaveChangesAsync(token);
             if (await FormContract.ConflictAsync(db, table.Id, token) is { } dependency)
                 return Results.Conflict(new { errors = new[] { dependency } });
-            await tx.CommitAsync(token);
 
             await RecordIndexes.DropForAsync(db, new[] { field });
             await RecordEngine.DropFieldDataAsync(db, table, field.Name);
+            await tx.CommitAsync(CancellationToken.None);
             return Results.Ok(new { deleted = field.Id });
         });
 
@@ -592,6 +608,7 @@ public static class TableEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (body, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
+            await using var tx = await db.Database.BeginTransactionAsync();
             var outcome = await RecordEngine.PrepareAsync(db, table, fields, body);
             if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors, invalid = outcome.InvalidFields });
             await MultipartRecord.SaveFilesAsync(ctx, body);
@@ -605,6 +622,7 @@ public static class TableEndpoints
             };
             db.Records.Add(record);
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Created($"/api/_admin/tables/{publicId}/records/{record.Id}", ApiDtos.RecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
@@ -627,12 +645,14 @@ public static class TableEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
             var (patch, formErrors) = await MultipartRecord.FromRequestAsync(ctx, fields);
             if (formErrors.Count > 0) return Results.BadRequest(new { errors = formErrors });
+            await using var tx = await db.Database.BeginTransactionAsync();
             var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, patch, replace: false);
             if (outcome.HasErrors) return Results.BadRequest(new { errors = outcome.Errors });
             await MultipartRecord.SaveFilesAsync(ctx, merged);
 
             record.JsonData = merged.ToJsonString();
             await db.SaveChangesAsync();
+            await tx.CommitAsync();
             return Results.Ok(ApiDtos.RecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
@@ -652,6 +672,7 @@ public static class TableEndpoints
     {
         var names = await db.Tables.Select(t => t.Name).ToListAsync();
         List<string> errs = [.. FieldValidation.ValidateTable(table, names)];
+        if (await ApiNameTakenAsync(db, table) is { } taken) errs.Add(taken);
         errs.AddRange(FieldErrors(db, table));
         table.ScopeField = table.ScopeField.Trim();
         if (table.IsProxy && table.ScopeField.Length > 0)
@@ -668,12 +689,31 @@ public static class TableEndpoints
         if (errs.Count > 0) return errs;
 
         foreach (var (_, permission) in RecordAccess.RuleKeys)
-        {
-            var rule = RecordAccess.RuleFor(table, permission)?.Trim() ?? "";
-            if (await RecordAccess.RuleProblemAsync(db, table, table.Fields.ToList(), rule) is { } problem) errs.Add(problem);
-            RecordAccess.Assign(table, permission, rule);
-        }
+            RecordAccess.Assign(table, permission, RecordAccess.RuleFor(table, permission)?.Trim() ?? "");
+        if (await RecordAccess.TableRulesProblemAsync(db, table) is { } problem) errs.Add(problem);
         return errs;
+    }
+
+    private static async Task<string?> ApiNameTakenAsync(AppDbContext db, TableDefinition table) =>
+        table.ApiName.Length > 0 && await db.Tables.Where(t => t.Id != table.Id && t.ApiName == table.ApiName).Select(t => t.Name).FirstOrDefaultAsync() is { } other
+            ? $"The API name '{table.ApiName}' is already used by the table '{other}'. Choose another name."
+            : null;
+
+    private static async Task RenameReferencesAsync(AppDbContext db, TableDefinition table, string from, string to, CancellationToken token)
+    {
+        foreach (var field in table.Fields)
+        {
+            field.Expression = JsExpr.RenameField(field.Expression, from, to);
+            field.ValidationExpr = JsExpr.RenameField(field.ValidationExpr, from, to);
+            field.ReadRule = RecordAccess.RenameField(field.ReadRule, from, to);
+            field.WriteRule = RecordAccess.RenameField(field.WriteRule, from, to);
+            if (FieldValidation.NormalizeType(field.DataType) == "slug" && FieldValidation.SlugSourceField(field.OptionsJson) == from)
+                field.OptionsJson = new JsonObject { ["sourceField"] = to }.ToJsonString();
+        }
+        foreach (var (_, permission) in RecordAccess.RuleKeys)
+            RecordAccess.Assign(table, permission, RecordAccess.RenameField(RecordAccess.RuleFor(table, permission), from, to));
+        foreach (var clone in await db.Clones.Where(c => c.TableId == table.Id && c.KeyField == from).ToListAsync(token)) clone.KeyField = to;
+        await FormFields.RenameAsync(db, table, from, to, token);
     }
 
     internal static List<string> FieldErrors(AppDbContext db, TableDefinition table)
@@ -700,7 +740,7 @@ public static class TableEndpoints
 
     private static List<string> RowErrorText(IReadOnlyList<DefinitionImport.RowError> rowErrors)
     {
-        var lines = new List<string> { $"{rowErrors.Count} row(s) could not be imported, nothing was written." };
+        var lines = new List<string> { "Could not import the rows. Nothing was saved." };
         lines.AddRange(rowErrors.Select(e => $"Row {e.Row}: {string.Join(" ", e.Errors)}"));
         return lines;
     }

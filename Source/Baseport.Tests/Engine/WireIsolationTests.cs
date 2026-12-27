@@ -41,4 +41,35 @@ public class WireIsolationTests : IDisposable
         Assert.NotNull(wire.Error);
         Assert.Empty(wire.Rows);
     }
+
+    [Theory]
+    [InlineData("WITH v AS (SELECT * FROM _settings) SELECT * FROM v")]
+    [InlineData("WITH v AS (SELECT * FROM main.\"_users\") SELECT * FROM v")]
+    [InlineData("WITH Notes AS (SELECT * FROM [_RECORDS]) SELECT * FROM Notes")]
+    [InlineData("SELECT * FROM (WITH v AS (SELECT sql FROM sqlite_master) SELECT * FROM v)")]
+    [InlineData("WITH v AS (SELECT sql FROM main.sqlite_schema) SELECT * FROM v")]
+    public async Task NamedSubqueryCannotReadStoredTables(string sql)
+    {
+        foreach (var dialect in new[] { WireDialect.Postgres, WireDialect.Tds })
+        {
+            var result = await SqlEngine.ReadAsync(_db, sql, conn => WireCatalog.Apply(conn, dialect, null), ct: TestContext.Current.CancellationToken);
+
+            Assert.NotNull(result.Error);
+            Assert.Empty(result.Rows);
+        }
+    }
+
+    [Fact]
+    public async Task NamedSubqueryReadsPublishedTable()
+    {
+        var notes = _db.Tables.Single(t => t.Name == "Notes");
+        _db.Records.Add(new Record { Id = Ids.NewShortId(12), TableId = notes.Id, JsonData = "{}", CreatedAt = DateTime.UtcNow });
+        _db.SaveChanges();
+
+        var result = await SqlEngine.ReadAsync(_db, "WITH v AS (SELECT _id FROM Notes) SELECT * FROM v",
+            conn => WireCatalog.Apply(conn, WireDialect.Postgres, null), ct: TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Error);
+        Assert.Single(result.Rows);
+    }
 }

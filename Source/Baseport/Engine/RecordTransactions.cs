@@ -29,12 +29,15 @@ public static class RecordTransactions
             var ids = new List<string>();
             for (var i = 0; i < ops.Count; i++)
             {
+                // Read, check and write under one lock, or two requests can store the same unique value.
+                await using var single = tx is null ? await db.Database.BeginTransactionAsync(ct) : null;
                 var result = await ApplyAsync(db, ops[i], caller, ct);
                 if (result.Problem is not null)
                 {
                     if (tx is not null) await tx.RollbackAsync(ct);
                     return result with { Ids = tx is null ? ids : [], FailedIndex = i };
                 }
+                if (single is not null) await single.CommitAsync(ct);
                 ids.Add(result.Ids[0]);
             }
 
@@ -86,7 +89,7 @@ public static class RecordTransactions
                     var obj = op.Value ?? new JsonObject();
                     if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj) is { } createRefusal)
                         return Fail(ApiProblem.Forbidden, $"{createRefusal} ('{op.ApiName}')");
-                    var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope);
+                    var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope, referenceCaller: AccessCaller.Of(caller));
                     if (outcome.HasErrors)
                         return FailFrom(outcome, op.ApiName);
 
@@ -113,7 +116,7 @@ public static class RecordTransactions
                     if (await RecordAccess.WriteRefusalAsync(db, table, fields, AccessCaller.Of(caller), obj, op.RecordId) is { } updateRefusal)
                         return Fail(ApiProblem.Forbidden, $"{updateRefusal} ('{op.ApiName}')");
 
-                    var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace: false, AccessCaller.Of(caller).Scope);
+                    var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace: false, AccessCaller.Of(caller).Scope, AccessCaller.Of(caller));
                     if (outcome.HasErrors)
                         return FailFrom(outcome, op.ApiName);
 

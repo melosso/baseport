@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Baseport;
 
@@ -109,6 +110,7 @@ public static class RecordIndexes
         try
         {
             await using var cmd = conn.CreateCommand();
+            cmd.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             cmd.CommandText = $"SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{Table}'";
             var ddl = (await cmd.ExecuteScalarAsync()) as string ?? "";
 

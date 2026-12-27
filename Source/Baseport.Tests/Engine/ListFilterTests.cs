@@ -141,4 +141,43 @@ public class ListFilterTests : IDisposable
         var parsed = Filters("""[{"field":"Status","op":"; DROP TABLE","value":"open"}]""");
         Assert.Equal("eq", parsed[0].Operator);
     }
+
+    [Theory]
+    [InlineData("date", "gt", "2026-03-01", 1)]
+    [InlineData("date", "lt", "2026-03-01", 2)]
+    [InlineData("datetime", "gt", "2026-01-10T00:30:00+01:00", 2)]
+    public async Task RangeFilterComparesDates(string type, string op, string value, int expected)
+    {
+        var due = new FieldDefinition { Id = Ids.NewShortId(12), TableId = _table.Id, Name = "Due", DataType = type };
+        _db.Fields.Add(due);
+        var rows = new[] { "2026-01-10", "2026-06-10", "2025-12-31", "" }.Select(d => $$"""{"Due":"{{d}}"}""").ToList();
+        foreach (var json in rows)
+            _db.Records.Add(new Record { Id = Ids.NewShortId(12), TableId = _table.Id, JsonData = json, CreatedAt = DateTime.UtcNow });
+        _db.SaveChanges();
+        await RecordIndexes.SyncAsync(_db, _table);
+        var filter = new QueryEngine.Filter(due, op, value);
+
+        Assert.Equal(expected, (await List(null, [filter])).Total);
+        Assert.Equal(expected, rows.Count(r => ProxyQuery.MatchesFilter(JsonNode.Parse(r)!["Due"], filter)));
+    }
+
+    [Theory]
+    [InlineData("50%", 1)]
+    [InlineData("A_", 1)]
+    [InlineData("a\\b", 1)]
+    [InlineData("50", 2)]
+    public async Task ContainsReadsWildcardsAsText(string value, int expected)
+    {
+        foreach (var note in new[] { "50% off", "500", "A_1", "a\\b" })
+            _db.Records.Add(new Record
+            {
+                Id = Ids.NewShortId(12),
+                TableId = _table.Id,
+                JsonData = new JsonObject { ["Status"] = note }.ToJsonString(),
+                CreatedAt = DateTime.UtcNow
+            });
+        _db.SaveChanges();
+
+        Assert.Equal(expected, (await List(null, [new(_fields[1], "contains", value)])).Total);
+    }
 }

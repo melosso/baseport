@@ -5,7 +5,7 @@ description: "Typed .NET client for records, storage, auth and live updates"
 
 # .NET SDK
 
-`Baseport.Client` targets `net8.0` (MAUI, WPF, Avalonia and ASP.NET Core hosts) and wraps the `/api/v1` routes.
+`Baseport.Client` is a typed client for the `/api/v1` routes. It targets `net8.0` and supports MAUI, WPF, Avalonia and ASP.NET Core hosts.
 
 ```bash
 dotnet add package Baseport.Client
@@ -21,7 +21,7 @@ services.AddBaseport(o =>
 });
 ```
 
-Registers `IBaseportClient` as a singleton over `IHttpClientFactory`. For end-user sessions, `ApiToken` stays unset and `LoginAsync` signs in; the client refreshes the token one minute before expiry.
+`AddBaseport` registers `IBaseportClient` as a singleton over `IHttpClientFactory`. For end-user sessions, omit `ApiToken` and call `LoginAsync`. The client refreshes the token one minute before expiry.
 
 ## Records
 
@@ -51,11 +51,11 @@ await foreach (var row in orders.WalkAsync(pageSize: 200, cancellationToken: ct)
     Process(row.As<SalesOrder>());
 ```
 
-`WalkAsync` uses keyset paging: constant cost per page, unaffected by concurrent inserts. Numbered pages use `OFFSET`, whose cost grows with the page number.
+`WalkAsync` uses [cursor paging](/docs/api#cursor-paging). The cost of numbered pages increases with the page number.
 
 ## Optimistic concurrency
 
-Records carry an `ETag`. A write with the `ETag` is refused when the record changed since it was read:
+Each record has an `ETag`. A write with an outdated `ETag` is refused:
 
 ```csharp
 var order = await orders.ReadAsync(id);
@@ -70,24 +70,22 @@ catch (BaseportException e) when (e.IsPreconditionFailure)
 }
 ```
 
-The `ETag` is optional. A write that loses a race fails with `e.IsConflict` regardless, through the server's concurrency token; the `ETag` reports the conflict before the write.
+The `ETag` is optional. Without it, a write that loses a race fails with `e.IsConflict`. See [Optimistic concurrency](/docs/api#optimistic-concurrency).
 
 ## Errors
 
-Failures throw `BaseportException`, exposing the problem document through `Detail`, `InvalidFields` and predicates:
+Failures throw `BaseportException`. `Detail`, `InvalidFields` and the predicates are read from the problem document:
 
 ```csharp
 catch (BaseportException e) when (e.IsValidationFailure)
 {
-    // e.InvalidFields lists rejected fields
+    // e.InvalidFields contains the rejected fields
 }
 catch (BaseportException e) when (e.IsConflict)
 {
     // duplicate unique value, or a lost race
 }
 ```
-
-A conflict can succeed on retry with a different value; a validation failure cannot.
 
 ## Live updates
 
@@ -96,7 +94,11 @@ await foreach (var change in orders.SubscribeAsync(ct))
     Console.WriteLine($"{change.Action} {change.Id}");
 ```
 
-A record id limits the stream to one record. Read rules filter events as they filter reads.
+A record id limits the stream to one record. Read rules apply to events.
+
+::: warning
+The loop ends without an error if the server closes the stream, for example on a restart or if more than 256 events are waiting. The client does not reconnect. Missed events are not sent again. Subscribe again and reload the records after the new subscription starts. The client does not expose the start of a subscription: also reload at intervals if every change matters.
+:::
 
 ## Files
 
@@ -110,4 +112,4 @@ var stored = await client.Storage
 
 ## Token verification only
 
-A service that only verifies Baseport JWTs does not need this package: `AddJwtBearer` with `/api/auth/v1/jwks.json` and the issuer and audience from **Settings > Authentication**.
+A service that only verifies Baseport JWTs does not need this package. Configure `AddJwtBearer` with `/api/auth/v1/jwks.json` and the issuer and audience from **Settings > Authentication**.

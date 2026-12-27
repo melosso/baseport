@@ -113,6 +113,23 @@ public static class FragmentEndpoints
             return Results.Text(html.ToString(), Fragment);
         });
 
+        app.MapGet("/api/_admin/fragments/schema/{tableId}", async (AppDbContext db, string tableId, CancellationToken ct) =>
+        {
+            var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == tableId, ct);
+            if (table == null) return Results.NotFound();
+
+            var columns = TableSql.Columns(table, await db.Tables.ToDictionaryAsync(t => t.Id, t => t.Name, ct));
+            var rows = string.Concat(columns.Select(c => Html.Row(
+                Html.Cell(c.Name),
+                Html.RawCell($"<code>{c.Type}</code>"),
+                Html.RawCell($"<span class=\"chips\">{string.Concat(c.Rules.Select(r => Html.Badge(r)))}</span>"))));
+            return Results.Text($"""
+                <div class="table-wrap"><table class="table"><thead><tr><th>Column</th><th>Type</th><th>Constraints</th></tr></thead><tbody>{rows}</tbody></table></div>
+                <div class="toolbar"><h2>Create table</h2><p class="muted">For reference. Baseport keeps records as JSON and checks these rules itself.</p></div>
+                <pre class="code-block">{Html.Text(TableSql.Create(table.Name, columns))}</pre>
+                """, Fragment);
+        });
+
         app.MapGet("/api/_admin/fragments/actions", async (AppDbContext db, HttpContext ctx, string? tableId, string? sort,
             string? order, int? page, int? pageSize, CancellationToken ct) =>
         {

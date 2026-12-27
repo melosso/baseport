@@ -1,5 +1,5 @@
 const SSO_PROBLEMS = {
-    failed: 'Sign-in failed. Please try again or check the server logs for details.',
+    failed: 'Could not sign in. Try again, or check the server logs.',
     denied: 'Sign-in was cancelled by the provider.',
     no_account: 'No account found matching this login provider.',
     disabled: 'This account has been disabled.',

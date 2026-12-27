@@ -9,7 +9,13 @@ public class SqlitePragmasTests
     [Fact]
     public void RegexpTimeoutAborts() =>
         Assert.Throws<System.Text.RegularExpressions.RegexMatchTimeoutException>(
-            () => SqlitePragmas.Regexp("^(a+)+$", new string('a', 32) + "!"));
+            () => SqlitePragmas.Regexp("^(?=a)(a+)+$", new string('a', 32) + "!"));
+
+    [Fact]
+    public void RegexpRunsInLinearTime() => Assert.False(SqlitePragmas.Regexp("^(a+)+$", new string('a', 5000) + "!"));
+
+    [Fact]
+    public void RegexpSupportsLookahead() => Assert.True(SqlitePragmas.Regexp("^(?!b)a", "abc"));
 
     [Fact]
     public void InvalidRegexpIsNoMatch() => Assert.False(SqlitePragmas.Regexp("(", "a"));

@@ -50,13 +50,13 @@
     "sidebar": {
         "/docs/": [
             {
-                "title": "Introduction",
-                "path": "docs/"
-            },
-            {
                 "title": "Getting started",
                 "collapsed": false,
                 "items": [
+                    {
+                        "title": "Introduction",
+                        "path": "docs/"
+                    },
                     {
                         "title": "How to use Baseport",
                         "path": "docs/how-to-use"
@@ -64,7 +64,7 @@
                 ]
             },
             {
-                "title": "Data model",
+                "title": "Data",
                 "collapsed": false,
                 "items": [
                     {
@@ -82,21 +82,25 @@
                     {
                         "title": "Import",
                         "path": "docs/import"
+                    },
+                    {
+                        "title": "Proxy tables",
+                        "path": "docs/proxy-tables"
+                    },
+                    {
+                        "title": "Files and uploads",
+                        "path": "docs/files"
+                    },
+                    {
+                        "title": "SQL and scheduled queries",
+                        "path": "docs/sql-and-queries"
                     }
                 ]
             },
             {
-                "title": "Interfaces",
+                "title": "Forms and automation",
                 "collapsed": false,
                 "items": [
-                    {
-                        "title": "Web APIs reference",
-                        "path": "docs/api"
-                    },
-                    {
-                        "title": ".NET SDK",
-                        "path": "docs/dotnet-sdk"
-                    },
                     {
                         "title": "Forms and embeds",
                         "path": "docs/forms"
@@ -106,12 +110,26 @@
                         "path": "docs/apps"
                     },
                     {
-                        "title": "Files and uploads",
-                        "path": "docs/files"
+                        "title": "Actions",
+                        "path": "docs/actions"
+                    }
+                ]
+            },
+            {
+                "title": "APIs and clients",
+                "collapsed": false,
+                "items": [
+                    {
+                        "title": "Authentication",
+                        "path": "docs/authentication"
                     },
                     {
-                        "title": "SQL and scheduled queries",
-                        "path": "docs/sql-and-queries"
+                        "title": "Web APIs reference",
+                        "path": "docs/api"
+                    },
+                    {
+                        "title": ".NET SDK",
+                        "path": "docs/dotnet-sdk"
                     },
                     {
                         "title": "Postgres and TDS clients",
@@ -124,30 +142,6 @@
                 ]
             },
             {
-                "title": "Automation",
-                "collapsed": false,
-                "items": [
-                    {
-                        "title": "Actions",
-                        "path": "docs/actions"
-                    },
-                    {
-                        "title": "Proxy tables",
-                        "path": "docs/proxy-tables"
-                    }
-                ]
-            },
-            {
-                "title": "Accounts",
-                "collapsed": false,
-                "items": [
-                    {
-                        "title": "Authentication",
-                        "path": "docs/authentication"
-                    }
-                ]
-            },
-            {
                 "title": "Operations",
                 "collapsed": false,
                 "items": [
@@ -156,16 +150,16 @@
                         "path": "docs/going-to-production"
                     },
                     {
-                        "title": "Compatibility",
-                        "path": "docs/compatibility"
-                    },
-                    {
                         "title": "Configuration reference",
                         "path": "docs/configuration"
                     },
                     {
                         "title": "Command line",
                         "path": "docs/command-line"
+                    },
+                    {
+                        "title": "Compatibility",
+                        "path": "docs/compatibility"
                     }
                 ]
             }

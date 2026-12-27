@@ -20,6 +20,12 @@ public sealed class SqlitePragmas : DbConnectionInterceptor
         if (pattern is null || input is null) return false;
         try
         {
+            // Linear time, so this limit only has to survive a slow first run on a busy server.
+            return Regex.IsMatch(input, pattern, RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
+        }
+        // Lookaround and backreferences need the slower engine. Its timeout aborts the statement, so NOT REGEXP in a rule cannot pass.
+        catch (NotSupportedException)
+        {
             return Regex.IsMatch(input, pattern, RegexOptions.None, TimeSpan.FromMilliseconds(50));
         }
         catch (ArgumentException)

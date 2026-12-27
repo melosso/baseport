@@ -314,7 +314,7 @@ async function signIn(ev) {
             .catch(() => null);
         if (
             !(await ui.handle(res, {
-                failure: 'Sign-in failed.'
+                failure: 'Could not sign in.'
             }))
         ) {
             const totpShown = !document.getElementById('totpContainer').hidden;
@@ -460,6 +460,7 @@ async function signOut() {
         danger: true,
         onConfirm: async (btn) => {
             if (!(await ui.send('/api/auth/logout', { method: 'POST', failure: 'Could not sign out.' }))) return false;
+            writeNavStore(SQL_DRAFT, {});
             await ui.tick(btn);
             location.reload();
             return true;

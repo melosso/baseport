@@ -11,7 +11,7 @@ public static class AuditLogMiddleware
     {
         ctx.Items[NoteKey] = ClientErrorEndpoints.Clean(message, 200);
         if (status is not null) ctx.Items[StatusKey] = status;
-        if (!string.IsNullOrEmpty(table)) ctx.Items[TableKey] = table;
+        if (!string.IsNullOrEmpty(table)) ctx.Items[TableKey] = ClientErrorEndpoints.Clean(table, 200);
     }
 
     // routing ignores case
