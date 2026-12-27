@@ -3302,6 +3302,7 @@ code {
     margin-block: 1rem;
 }
 #formPanel .btn,
+.draft-issues .btn,
 [data-field-actions] .btn {
     max-width: 100%;
     white-space: normal;

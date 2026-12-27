@@ -4161,6 +4161,11 @@ test('ApiSidebarListsTablesBeforeBuiltInGroups', () => {
     );
 });
 
+test('DraftIssueWrapsOnPhone', () => {
+    assert.ok(read('js/form-releases.js').includes("ui.el('div', 'draft-issues')"), 'the issue list lost its class');
+    assert.match(read('app.css'), /\.draft-issues \.btn,[^}]*white-space: normal;/, 'a long issue is cut off');
+});
+
 test('SensitiveSwitchIsSaved', () => {
     const tables = read('js/tables.js');
     const payload = tables.slice(

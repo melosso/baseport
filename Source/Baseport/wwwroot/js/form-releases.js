@@ -237,7 +237,7 @@ async function reviewForm() {
     if (!(await saveForm()) || session !== formSession || hasUnsavedFormChanges()) return;
     const { editor } = session;
     const { comparison, diagnostics, document: doc } = editor;
-    const body = ui.el('div');
+    const body = ui.el('div', 'draft-issues');
     const actions = ui.el('div', 'row');
     if (diagnostics.length) {
         for (const issue of diagnostics) {
