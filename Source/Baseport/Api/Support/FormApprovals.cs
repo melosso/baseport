@@ -19,6 +19,10 @@ internal static class FormApprovals
 
     internal static async Task<bool> RequiredAsync(AppDbContext db) => (await db.SettingsAsync())?.FormApprovalRequired == true;
 
+    internal static async Task<bool> NeedsAdminAsync(AppDbContext db, UserAccount account) =>
+        account.Role == AccountRoles.Admin && !account.IsDisabled && await RequiredAsync(db) &&
+        await db.UserAccounts.CountAsync(u => u.Role == AccountRoles.Admin && !u.IsDisabled && u.Id != account.Id) < 2;
+
     private static Task<FormApproval?> LatestAsync(AppDbContext db, FormConfig form, CancellationToken ct) =>
         db.FormApprovals.Where(a => a.FormId == form.Id && a.EditRevision == form.EditRevision)
             .OrderByDescending(a => a.RequestedAt).FirstOrDefaultAsync(ct);
@@ -47,6 +51,9 @@ internal static class FormApprovals
     internal static async Task<IResult?> RequestAsync(AppDbContext db, HttpContext ctx, FormConfig form, FormReview review, CancellationToken ct)
     {
         if (!await RequiredAsync(db)) return ApiProblems.Write(ctx, ApiProblem.Conflict, "Release approval is off. Publish the form directly.");
+        var requester = AdminAuth.UserIdFor(ctx) ?? "";
+        if (!await db.UserAccounts.AnyAsync(u => u.Role == AccountRoles.Admin && !u.IsDisabled && u.Id != requester && u.Id != form.DraftAuthorId, ct))
+            return ApiProblems.Write(ctx, ApiProblem.Conflict, "No other enabled admin can review this draft. Add an admin or turn off release approval.");
         var digest = Digest(review.Document.Candidate(form));
         if (await LatestAsync(db, form, ct) is { Status: FormApprovalStatus.Requested or FormApprovalStatus.Approved } open)
         {
@@ -59,7 +66,7 @@ internal static class FormApprovals
             EditRevision = form.EditRevision,
             Digest = digest,
             AuthorId = form.DraftAuthorId,
-            RequestedBy = AdminAuth.UserIdFor(ctx) ?? "",
+            RequestedBy = requester,
             RequestedAt = DateTime.UtcNow
         });
         AuditLogMiddleware.Note(ctx, $"Requested release approval for form {form.Id}");

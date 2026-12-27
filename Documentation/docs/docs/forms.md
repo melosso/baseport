@@ -125,7 +125,7 @@ On create the server discards answers to inactive questions. On edit it preserve
 
 ### Release approval
 
-Turn on **Release approval** under **Settings > Host** to have a second admin approve every form version. At least two admins must be enabled.
+Turn on **Release approval** under **Settings > Host** to have a second admin approve every form version. At least two admins must be enabled. The API refuses the setting without them, refuses a review request that no other admin can decide, and refuses an admin who deletes their own account when fewer than two would remain. `baseport accounts demote` does not check this.
 
 1. Save the draft, select **Review** and then **Request approval**.
 2. Another admin opens the form, selects **Review** and approves or rejects the draft. The requester and the last editor of the draft cannot approve it.

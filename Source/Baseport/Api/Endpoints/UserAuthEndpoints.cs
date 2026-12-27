@@ -169,6 +169,8 @@ public static class UserAuthEndpoints
                 return Error(ctx, ApiProblem.Conflict, "This is the last enabled account and cannot be deleted.");
             if (await AdminEndpoints.IsLastEnabledAdmin(db, user))
                 return Error(ctx, ApiProblem.Conflict, "This is the last enabled admin and cannot be deleted.");
+            if (await FormApprovals.NeedsAdminAsync(db, user))
+                return Error(ctx, ApiProblem.Conflict, "Release approval needs at least two enabled admins. Add an admin or turn it off first.");
 
             await UserTokens.RevokeAllAsync(db, user.Id);
             db.UserAccounts.Remove(user);
