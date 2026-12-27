@@ -1681,6 +1681,46 @@ test('OverviewSortControlsMatchTables', () => {
     }
 });
 
+test('TableSectionShowsOnlyTheOpenTable', async () => {
+    const source = read('js/tables.js');
+    const { byId } = install(['tableIndexesRows', 'tableIndexesEmpty']);
+    const replies = [];
+    global.currentTablePublicId = 'first';
+    global.ui = {
+        fragment: (target, url) =>
+            new Promise((done) =>
+                replies.push(() => {
+                    byId[target].innerHTML = url;
+                    done({ total: 0 });
+                })
+            )
+    };
+    const slice = source.slice(source.indexOf('const TABLE_SECTIONS'), source.indexOf('function newTableAction'));
+    const load = new Function(slice + '; return loadTableSection;')();
+
+    await load({ id: 'tableIndexes', open: false });
+    assert.strictEqual(replies.length, 0, 'a closed section was loaded');
+
+    const section = { id: 'tableIndexes', open: true };
+    const loading = load(section);
+    global.currentTablePublicId = 'second';
+    replies[0]();
+    await new Promise(setImmediate);
+    replies[1]();
+    await loading;
+    assert.ok(byId.tableIndexesRows.innerHTML.endsWith('/second'), 'the rows of the previous table stayed');
+});
+
+test('TableSectionsAreHiddenForProxyTables', () => {
+    assert.ok(
+        /getElementById\('tableSections'\)\.classList\.toggle\('hidden', !!table\.isProxy\)/.test(read('js/tables.js'))
+    );
+    const view = read('admin/views/tables.html');
+    for (const id of ['tableIndexes', 'tableActions'])
+        assert.ok(view.includes(`id='${id}' data-toggle='loadTableSection'`), `${id} does not load when opened`);
+    assert.ok(/'toggle'\]/.test(read('ui.js')), 'ui.js does not listen for toggle');
+});
+
 test('FormsRowHasOpenAction', () => {
     const fragments = readSource('Api', 'Endpoints', 'FragmentEndpoints.cs');
     const formsRow = fragments.slice(fragments.indexOf('fragments/forms'), fragments.indexOf('fragments/accounts'));

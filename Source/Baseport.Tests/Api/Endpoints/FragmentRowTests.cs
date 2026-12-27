@@ -7,6 +7,8 @@ namespace Baseport.Tests;
 public sealed class FragmentRowTests : FormTestHost
 {
     private const string RecordsFragment = "/api/_admin/fragments/records/{tableId}";
+    private const string IndexesFragment = "/api/_admin/fragments/indexes/{tableId}";
+    private const string ActionsFragment = "/api/_admin/fragments/actions";
     private const string LogsFragment = "/api/_admin/fragments/logs";
     private const string SqlFragment = "/api/_admin/fragments/sql";
 
@@ -31,6 +33,50 @@ public sealed class FragmentRowTests : FormTestHost
         var rows = await RecordRowsAsync("""{"Status":"shipped"}""", Field("Status", "select", """["open","shipped"]"""));
 
         Assert.Contains("badge-orange\">shipped<", rows);
+    }
+
+    [Fact]
+    public async Task IndexRowsEscapeFieldNames()
+    {
+        var field = Field("<img src=x>", "text");
+        await using var db = TestDb.Open(Connection);
+        var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Orders", Fields = [field] };
+        db.Tables.Add(table);
+        await db.SaveChangesAsync(Ct);
+        await RecordIndexes.SyncAsync(db, table);
+
+        var response = await SendAsync("GET", IndexesFragment, table.Id);
+
+        AssertStatus(200, response);
+        var rows = response.Body!.GetValue<string>();
+        Assert.Contains($"ix_g_{field.Id}", rows);
+        Assert.DoesNotContain("<img", rows);
+    }
+
+    [Fact]
+    public async Task IndexesOfUnknownTableAreNotFound() =>
+        AssertStatus(404, await SendAsync("GET", IndexesFragment, "missing"));
+
+    [Fact]
+    public async Task ActionRowsAreFilteredByTable()
+    {
+        await using var db = TestDb.Open(Connection);
+        var orders = new TableDefinition { Id = Ids.NewShortId(12), Name = "Orders" };
+        var customers = new TableDefinition { Id = Ids.NewShortId(12), Name = "Customers" };
+        db.Tables.AddRange(orders, customers);
+        db.Actions.AddRange(
+            new ActionDef { Id = Ids.NewShortId(12), TableId = orders.Id, Name = "Send <b>invoice" },
+            new ActionDef { Id = Ids.NewShortId(12), TableId = customers.Id, Name = "Welcome" });
+        await db.SaveChangesAsync(Ct);
+
+        var filtered = (await SendAsync("GET", ActionsFragment, query: $"?tableId={orders.Id}")).Body!.GetValue<string>();
+        var all = (await SendAsync("GET", ActionsFragment)).Body!.GetValue<string>();
+
+        Assert.Contains("Send &lt;b&gt;invoice", filtered);
+        Assert.DoesNotContain("Welcome", filtered);
+        Assert.DoesNotContain(">Orders<", filtered);
+        Assert.Contains("Welcome", all);
+        Assert.Contains(">Orders<", all);
     }
 
     [Fact]

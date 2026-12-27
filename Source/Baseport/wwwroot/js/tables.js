@@ -17,6 +17,42 @@ function selectTable(table) {
     document.getElementById('fieldName').value = '';
     setTypeComboboxValue('fieldType', 'text');
     renderFields(fieldDraft);
+    document.getElementById('tableSections').classList.toggle('hidden', !!table.isProxy);
+    for (const id of Object.keys(TABLE_SECTIONS)) document.getElementById(id + 'Rows').replaceChildren();
+    reloadTableSections();
+}
+
+const TABLE_SECTIONS = {
+    tableIndexes: (table) => ui.fragment('tableIndexesRows', `/api/_admin/fragments/indexes/${table}`),
+    tableActions: async (table, page = 1, pageSize = 25) => {
+        const query = new URLSearchParams({ tableId: table, page, pageSize });
+        const meta = await ui.fragment('tableActionsRows', `/api/_admin/fragments/actions?${query}`);
+        if (!meta) return null;
+        ui.pager(document.getElementById('tableActionsPager'), {
+            ...meta,
+            onPage: (p) => TABLE_SECTIONS.tableActions(table, p, pageSize),
+            onPageSize: (n) => TABLE_SECTIONS.tableActions(table, 1, n)
+        });
+        return meta;
+    }
+};
+
+async function loadTableSection(section) {
+    if (!section.open || !currentTablePublicId) return;
+    const table = currentTablePublicId;
+    const loaded = await TABLE_SECTIONS[section.id](table);
+    // The reply can belong to a table that is no longer open.
+    if (table !== currentTablePublicId) return loadTableSection(section);
+    const rows = document.getElementById(section.id + 'Rows');
+    document.getElementById(section.id + 'Empty').classList.toggle('hidden', !loaded || !!rows.innerHTML);
+}
+
+function reloadTableSections() {
+    return Promise.all(Object.keys(TABLE_SECTIONS).map((id) => loadTableSection(document.getElementById(id))));
+}
+
+function newTableAction() {
+    return newAction(currentTablePublicId);
 }
 
 function applyProxySettings(table) {
@@ -1526,6 +1562,7 @@ async function commitFields() {
         fieldsDirty = false;
         renderFields(fieldDraft);
         await loadTables();
+        await reloadTableSections();
     });
     updateSaveButtons();
 }

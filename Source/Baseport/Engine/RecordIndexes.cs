@@ -84,6 +84,20 @@ public static class RecordIndexes
                 await DropAsync(db, $"g_{field.Id}");
     }
 
+    public sealed record FieldIndex(FieldDefinition Field, string Name, bool IgnoresCase);
+
+    public static async Task<IReadOnlyList<FieldIndex>> ListAsync(AppDbContext db, TableDefinition table, CancellationToken ct = default)
+    {
+        var stored = (await db.Database
+            .SqlQueryRaw<string>($"SELECT name AS \"Value\" FROM sqlite_master WHERE type = 'index' AND tbl_name = '{Table}'")
+            .ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+
+        return table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id, StringComparer.Ordinal)
+            .SelectMany(f => new[] { new FieldIndex(f, $"ix_g_{f.Id}", false), new FieldIndex(f, $"ix_g_{f.Id}_ci", true) })
+            .Where(i => stored.Contains(i.Name))
+            .ToList();
+    }
+
     private static string Expression(string fieldName) =>
         $"""json_extract("JsonData", '$."{fieldName.Replace("'", "''").Replace("\"", "\"\"")}"')""";
 

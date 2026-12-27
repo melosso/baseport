@@ -42,6 +42,7 @@ public class AuthTests
     [InlineData("/api/_admin/backups/some-backup.db", false)]
     [InlineData("/api/_admin/proxy/create", false)]
     [InlineData("/api/_admin/fragments/tables", false)]
+    [InlineData("/api/_admin/fragments/indexes/abc", false)]
 
     [InlineData("/api/healthz", true)]
     [InlineData("/api/readyz", true)]

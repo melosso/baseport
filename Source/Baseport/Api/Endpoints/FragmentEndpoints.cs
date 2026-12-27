@@ -99,11 +99,26 @@ public static class FragmentEndpoints
             return Results.Text(html.ToString(), Fragment);
         });
 
-        app.MapGet("/api/_admin/fragments/actions", async (AppDbContext db, HttpContext ctx, string? sort,
+        app.MapGet("/api/_admin/fragments/indexes/{tableId}", async (AppDbContext db, string tableId, CancellationToken ct) =>
+        {
+            var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == tableId, ct);
+            if (table == null) return Results.NotFound();
+
+            var html = new StringBuilder();
+            foreach (var index in await RecordIndexes.ListAsync(db, table, ct))
+                html.Append(Html.Row(
+                    Html.Cell(index.Field.Name),
+                    Html.RawCell($"<code>{Html.Text(index.Name)}</code>"),
+                    Html.Cell(index.IgnoresCase ? "Duplicate check" : "Sort and filter")));
+            return Results.Text(html.ToString(), Fragment);
+        });
+
+        app.MapGet("/api/_admin/fragments/actions", async (AppDbContext db, HttpContext ctx, string? tableId, string? sort,
             string? order, int? page, int? pageSize, CancellationToken ct) =>
         {
             var query = from action in db.Actions
                         join table in db.Tables on action.TableId equals table.Id
+                        where tableId == null || table.Id == tableId
                         select new
                         {
                             action.Id,
@@ -145,7 +160,7 @@ public static class FragmentEndpoints
                 };
                 html.Append($"<tr class=\"row-link\"{Html.Click("navigate", path)}>")
                     .Append(Html.RawCell(Html.Object("lightning", "orange", action.Name.Length == 0 ? "Untitled action" : action.Name)))
-                    .Append(Html.Cell(action.TableName))
+                    .Append(tableId == null ? Html.Cell(action.TableName) : "")
                     .Append(Html.Cell(trigger))
                     .Append(Html.RawCell(Status(action.IsEnabled ? "Enabled" : "Disabled", action.IsEnabled)))
                     .Append(action.Problems > 0 ? Html.Cell(action.Problems, "r status-bad") : Html.Cell("-", "r muted"))
