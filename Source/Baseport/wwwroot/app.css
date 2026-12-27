@@ -122,7 +122,7 @@
 body {
     margin: 0;
     font-family: var(--font-sans);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.25rem;
     letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
@@ -176,7 +176,7 @@ body {
 }
 
 .brand-name {
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 600;
     letter-spacing: -0.02em;
     color: hsl(var(--strong));
@@ -257,7 +257,7 @@ body {
 
 .nav-count {
     flex-shrink: 0;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
     color: hsl(var(--sidebar-muted));
 }
@@ -430,7 +430,7 @@ body {
 
 .subbar-empty {
     margin: 0.25rem 0.375rem;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--sidebar-muted));
 }
 
@@ -515,7 +515,7 @@ button.crumb:hover {
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 500;
     letter-spacing: -0.02em;
 }
@@ -574,7 +574,7 @@ body:has(#navDrawer[open]) {
 
 #navDrawer > .sidebar-brand {
     padding: 0 0.625rem 0 1rem;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     border-bottom: 1px solid hsl(var(--sidebar-border));
 }
 
@@ -660,7 +660,7 @@ body:has(#navDrawer[open]) {
     color: hsl(var(--chip-foreground));
     display: grid;
     place-items: center;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 600;
 }
 
@@ -687,7 +687,7 @@ body:has(#navDrawer[open]) {
 }
 
 .account-version {
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -744,7 +744,7 @@ body:has(#navDrawer[open]) {
 
 .account-menu-head span {
     display: block;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: hsl(var(--muted-foreground));
     overflow: hidden;
     text-overflow: ellipsis;
@@ -863,7 +863,7 @@ body:has(#navDrawer[open]) {
 
 .sql-editor {
     font-family: var(--font-family-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     min-height: 14rem;
     line-height: 1.375rem;
     border: none;
@@ -874,7 +874,7 @@ body:has(#navDrawer[open]) {
     height: auto;
     min-height: 11rem;
     font-family: var(--font-family-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.375rem;
     letter-spacing: 0;
     background: hsl(var(--background));
@@ -933,7 +933,7 @@ body:has(#navDrawer[open]) {
     border-radius: var(--radius);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     font-family: var(--font-family-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .CodeMirror-hint {
@@ -1000,7 +1000,7 @@ li.CodeMirror-hint-active {
     gap: 0.375rem;
     padding: 0.5rem 0.75rem;
     border-bottom: 1px solid hsl(var(--border));
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
 }
 
@@ -1020,13 +1020,13 @@ li.CodeMirror-hint-active {
     display: flex;
     align-items: center;
     gap: 0.375rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     padding: 0.1875rem 0.75rem;
 }
 
 .schema-field code {
     font-family: var(--font-family-mono);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -1049,7 +1049,7 @@ li.CodeMirror-hint-active {
 }
 
 .schema-zoom-pct {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
     min-width: 2.5rem;
     text-align: center;
@@ -1057,7 +1057,7 @@ li.CodeMirror-hint-active {
 
 .type-badge {
     color: hsl(var(--muted-foreground));
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     white-space: nowrap;
 }
 
@@ -1082,7 +1082,7 @@ li.CodeMirror-hint-active {
 
 .mono-id {
     font-family: var(--font-family-mono);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     letter-spacing: 0;
     color: hsl(var(--muted-foreground));
 }
@@ -1153,7 +1153,7 @@ li.CodeMirror-hint-active {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -1214,7 +1214,7 @@ li.CodeMirror-hint-active {
 
 .toolbar h2,
 .card h3 {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: hsl(var(--strong));
 }
@@ -1288,7 +1288,7 @@ li.CodeMirror-hint-active {
     color: hsl(var(--primary-foreground));
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     font-weight: 500;
     line-height: 1.25rem;
     letter-spacing: -0.02em;
@@ -1315,7 +1315,7 @@ li.CodeMirror-hint-active {
     border-radius: var(--radius);
     background: transparent;
     color: hsl(var(--secondary));
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .btn-ghost .ph {
@@ -1330,7 +1330,7 @@ li.CodeMirror-hint-active {
 .btn-sm {
     height: 1.75rem;
     padding: 0 0.75rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .btn-ghost.btn-sm {
@@ -1518,7 +1518,7 @@ li.CodeMirror-hint-active {
 .input-sm {
     height: 1.75rem;
     padding: 0.25rem 0.5rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .input-invalid,
@@ -1581,7 +1581,7 @@ textarea.input {
 
 .embed-input {
     font-family: var(--font-family-mono);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
 }
 
 .grid-form {
@@ -1641,7 +1641,7 @@ textarea.input {
 
 .field-hint {
     margin: 0.25rem 0 0;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     min-height: 1.1rem;
 }
 
@@ -1798,7 +1798,7 @@ textarea.input {
 
 code {
     font-family: var(--font-family-mono);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     letter-spacing: 0;
 }
 
@@ -1850,7 +1850,7 @@ code {
     border-radius: var(--radius);
     background: hsl(var(--chip));
     color: hsl(var(--chip-foreground));
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 500;
     vertical-align: middle;
     white-space: nowrap;
@@ -1937,7 +1937,7 @@ code {
     padding: 1rem;
     overflow: auto;
     font-family: var(--font-family-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.5;
     min-height: 8rem;
     margin: 0;
@@ -1971,7 +1971,7 @@ code {
 
 .builder-palette h4 {
     margin: 0 0 0.5rem;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: hsl(var(--muted-foreground));
 }
@@ -1995,7 +1995,7 @@ code {
     padding: 0.375rem 0.5rem;
     border: 1px solid hsl(var(--border));
     border-radius: 0.375rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     background: hsl(var(--card));
     transition:
         box-shadow 0.1s ease,
@@ -2060,7 +2060,7 @@ code {
 
 .canvas-empty {
     color: hsl(var(--muted-foreground));
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     text-align: center;
     padding: 3rem 1rem;
     border: 1px dashed hsl(var(--border));
@@ -2126,7 +2126,7 @@ code {
 }
 
 .brow-type {
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
     color: hsl(var(--muted-foreground));
 }
@@ -2135,7 +2135,7 @@ code {
    the primary content of a list-column or lookup-result row, not a category label, it gets normal
    case and body weight instead of being shrunk and shouted in caps. */
 .brow-field-name {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 500;
     color: hsl(var(--foreground));
 }
@@ -2187,7 +2187,7 @@ code {
     padding: 0.25rem 0.5rem;
     border: 1px solid hsl(var(--border));
     border-radius: 0.375rem;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     background: hsl(var(--card));
     cursor: grab;
 }
@@ -2232,7 +2232,7 @@ code {
 
 .drop-hint {
     color: hsl(var(--muted-foreground));
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     padding: 0.5rem;
     align-self: center;
 }
@@ -2246,7 +2246,7 @@ code {
 }
 
 .brow-field-label {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
     display: flex;
     flex-direction: column;
@@ -2258,7 +2258,7 @@ code {
 }
 
 .sheet-note {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -2268,7 +2268,7 @@ code {
 
 .expr-status {
     font-family: var(--font-family-mono);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     min-height: 1.2rem;
     margin: 0.25rem 0 0;
 }
@@ -2286,7 +2286,7 @@ code {
     margin-top: 0.75rem;
     padding: 0.625rem 0.75rem;
     border-radius: var(--radius);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.5;
 }
 
@@ -2350,7 +2350,7 @@ code {
 }
 
 .check-inline .muted {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
 }
 
 .setting-row {
@@ -2448,7 +2448,7 @@ code {
 
 .signin-header code {
     font-family: var(--font-family-mono);
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .signin-modes {
@@ -2485,7 +2485,7 @@ code {
     display: block;
     margin: 1rem 0 0;
     text-align: center;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: hsl(var(--muted-foreground));
     text-decoration: none;
 }
@@ -2513,7 +2513,7 @@ code {
 .signin-or {
     margin: 2.25rem 0 1rem;
     text-align: center;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -2542,7 +2542,7 @@ code {
 
 .signin-footer {
     margin-top: 3.5rem;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: hsl(var(--muted-foreground));
 }
 
@@ -2886,7 +2886,7 @@ code {
     min-width: 0;
     height: 2rem;
     padding: 0.25rem 0.5rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 
 .form-actions-pick {
@@ -2919,7 +2919,7 @@ code {
 
 .token-panel h4 {
     margin: 0 0 0.375rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     color: hsl(var(--muted-foreground));
 }
@@ -2962,7 +2962,7 @@ code {
 }
 #formIdentity .muted,
 #formSaveState {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 #formIdentity .muted {
     padding-left: 0.5rem;
@@ -3051,7 +3051,7 @@ code {
     outline: 2px dashed #075741;
 }
 #formCanvas [data-condition] {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     color: #075741;
     flex-basis: 100%;
     margin-bottom: 0.75rem;
@@ -3080,7 +3080,7 @@ code {
 }
 .kind-settings h3 {
     margin: 0 0 0.5rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
 }
 .kind-settings h3 label {
@@ -3373,7 +3373,7 @@ td.cell-actions > * {
 #appPanel h2,
 #actionPanel h2 {
     margin: 0 0 0.75rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
 }
 #appPanel .field,
@@ -3424,7 +3424,7 @@ td.cell-actions > * {
 #appCanvas .app-issue {
     margin: 0;
     color: #a8071a;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
 }
 #appCanvas .app-hint {
     margin: 0;
@@ -3525,7 +3525,7 @@ td.cell-actions > * {
 .flow-path-label {
     margin: 0;
     color: hsl(var(--muted-foreground));
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     overflow-wrap: anywhere;
 }
 .flow-pair {
@@ -3577,7 +3577,7 @@ td.cell-actions > * {
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
 }
 #actionPanel .field > .btn-ghost {
     align-self: flex-start;
