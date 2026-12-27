@@ -61,6 +61,13 @@ if [ -z "$TAG" ]; then
 fi
 [ -n "$TAG" ] || fail "Could not resolve a release tag from $REPO."
 
+# Naming a version in BASEPORT_VERSION installs it again, to repair an install.
+if [ -z "${BASEPORT_VERSION:-}" ] && [ -x "$DIR/Baseport" ] && [ "$( cd "$DIR" && ./Baseport version 2>/dev/null || true )" = "${TAG#v}" ]; then
+  echo "Baseport $TAG is already installed in $DIR. Nothing was changed."
+  echo "To install it again, set BASEPORT_VERSION=$TAG."
+  exit 0
+fi
+
 ASSET="Baseport-$TAG-linux-$ARCH.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$TAG"
 
