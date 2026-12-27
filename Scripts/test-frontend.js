@@ -3851,6 +3851,12 @@ test('BackClosesInnermostDialog', () => {
     assert.equal(entries, 0);
 });
 
+test('SidebarNameKeepsTheSpaceAtItsSplit', () => {
+    const css = read('app.css');
+    for (const part of ['head', 'tail'])
+        assert.match(css, new RegExp(`\\.nav-label-${part} \\{[^}]*white-space: pre;`), `the ${part} drops an outer space`);
+});
+
 let stray = 0;
 process.on('unhandledRejection', (reason) => {
     console.log(`  FAIL unhandled rejection outside a test\n       ${(reason && reason.message) || reason}`);
