@@ -137,8 +137,8 @@ function renderSettingsInfo() {
     const rows = [
         ['Version', s.version],
         ['Uptime', formatUptime(s.uptime)],
-        ['OpenAPI spec', s.openapiPath],
-        ['API reference', s.docsPath],
+        ['OpenAPI spec', s.openapiPath, true],
+        ['API reference', s.docsPath, true],
         ['Database path', s.dbPath],
         ['Database size', s.dbSizeBytes != null ? fmtSize(s.dbSizeBytes) : 'n/a'],
         ['Free disk space', s.freeDiskBytes != null ? fmtSize(s.freeDiskBytes) : 'n/a'],
@@ -152,10 +152,13 @@ function renderSettingsInfo() {
     ];
     const el = document.getElementById('settingsInfoRows');
     el.innerHTML = rows
-        .map(
-            ([k, v]) =>
-                `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${escapeHtml(String(v))}</td></tr>`
-        )
+        .map(([k, v, link]) => {
+            const text = escapeHtml(String(v));
+            const value = link
+                ? `<a href="${text}" target="_blank" rel="noopener">${text} ${ui.icon('arrow-square-out')}</a>`
+                : text;
+            return `<tr><td><strong>${escapeHtml(k)}</strong></td><td class="wrap">${value}</td></tr>`;
+        })
         .join('');
 }
 
