@@ -65,9 +65,11 @@ print on correspondence.
 
 ## Address and contact
 
-`Address` and `Contact` are objects with a published schema, a generated
-client sees the real shape instead of a string, and every member is validated
-on write: `Address.Street` is required, `Address.Geo.Lat` has to be a number
+`Address` and `Contact` are sensitive. The API returns them to an account with
+**Read sensitive fields** switched on.
+
+Both are objects with a published schema. The API validates every member on
+write: `Address.Street` is required, `Address.Geo.Lat` has to be a number
 between -90 and 90, `Contact.Email` has to be an address.
 
 `City` and `Country` stay top-level. They are what the reports group by, and
@@ -104,7 +106,10 @@ themselves live in `order-lines` and reference this order.
 
 ## Ship-to
 
-`ShipTo` is a copy of the account's address as it stood when the order was
+`ShipTo` is sensitive. The API returns it to an account with **Read sensitive
+fields** switched on.
+
+It is a copy of the account's address as it stood when the order was
 taken, not a lookup. An account that moves next year must not rewrite where
 last year's goods went. `PATCH` merges it member by member, sending only
 `{"ShipTo": {"City": "Breda"}}` leaves the street alone.
@@ -576,13 +581,13 @@ def customer_fields():
                 {"name": "Lat", "dataType": "number", "min": -90, "max": 90},
                 {"name": "Lon", "dataType": "number", "min": -180, "max": 180},
             ]})},
-        ]}), "helpText": "Where the goods go."},
+        ]}), "isSensitive": True, "helpText": "Where the goods go."},
         {"name": "Contact", "label": "Primary contact", "dataType": "json", "optionsJson": json.dumps({"fields": [
             {"name": "Name", "dataType": "text", "isRequired": True},
             {"name": "Email", "dataType": "email"},
             {"name": "Phone", "dataType": "text", "pattern": r"^\+?[0-9 ()-]{6,20}$"},
             {"name": "Role", "dataType": "select", "optionsJson": json.dumps(CONTACT_ROLES)},
-        ]}), "helpText": "Who to call about an order."},
+        ]}), "isSensitive": True, "helpText": "Who to call about an order."},
         {"name": "SignedUp", "label": "Signed up", "dataType": "date"},
         {"name": "Gln", "label": "GLN", "dataType": "text", "isUnique": True,
          "pattern": r"^\d{13}$", "helpText": "13-digit GS1 Global Location Number identifying this account's ship-to party in EDI traffic."},
@@ -608,7 +613,7 @@ def order_fields(customers):
             {"name": "PostalCode", "label": "Postal code", "dataType": "text", "max": 12},
             {"name": "City", "dataType": "text"},
             {"name": "Country", "dataType": "select", "optionsJson": json.dumps(COUNTRIES)},
-        ]})},
+        ]}), "isSensitive": True},
         {"name": "Amounts", "dataType": "json", "optionsJson": json.dumps({"fields": [
             {"name": "Net", "dataType": "currency", "min": 0},
             {"name": "Vat", "label": "VAT", "dataType": "currency", "min": 0},

@@ -24,7 +24,10 @@ FIELDS = [
     {"Name": "status", "DataType": "text", "Position": 3},
     {"Name": "amount", "DataType": "number", "Position": 4},
     {"Name": "note", "DataType": "longtext", "Position": 5},
+    {"Name": "address", "DataType": "text", "IsSensitive": True, "Position": 6},
 ]
+# every seeded address starts with this word, so one search finds a leak in any response
+SECRET = "Lindenlaan"
 
 
 class Client:
@@ -161,6 +164,7 @@ def fill(db_path, table_id, rows):
             "status": random.choice(STATUSES),
             "amount": round(random.uniform(10, 5000), 2),
             "note": "lorem ipsum " * random.randint(1, 8),
+            "address": f"{SECRET} {i}",
         }), now, now))
         if len(batch) >= 5000:
             conn.executemany('INSERT INTO "_records" VALUES (?,?,?,?,?)', batch)
@@ -174,18 +178,19 @@ def fill(db_path, table_id, rows):
 
 def measure(base, token, cookie, scenario, requests, concurrency, anonymous=False):
     """each worker owns a connection and walks its share of the request list"""
-    latencies, failures, rejected = [], 0, 0
+    latencies, failures, rejected, leaked = [], 0, 0, 0
 
     def worker(chunk):
         client = Client(base)
         if not anonymous:
             client.token, client.cookie = token, cookie
-        local, bad, limited = [], 0, 0
+        local, bad, limited, leaks = [], 0, 0, 0
         for method, path, body in chunk:
             start = time.perf_counter()
             try:
-                status, _ = client.request(method, path, body)
+                status, data = client.request(method, path, body)
                 elapsed = (time.perf_counter() - start) * 1000
+                leaks += SECRET.encode() in data
                 if status == 429:
                     limited += 1
                 elif status >= 400:
@@ -195,23 +200,25 @@ def measure(base, token, cookie, scenario, requests, concurrency, anonymous=Fals
             except Exception:
                 bad += 1
         client.conn.close()
-        return local, bad, limited
+        return local, bad, limited, leaks
 
     chunks = [requests[i::concurrency] for i in range(concurrency)]
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        for local, bad, limited in pool.map(worker, chunks):
+        for local, bad, limited, leaks in pool.map(worker, chunks):
+            leaked += leaks
             latencies.extend(local)
             failures += bad
             rejected += limited
 
     if not latencies:
-        return {"scenario": scenario, "n": 0, "failed": failures, "rejected": rejected}
+        return {"scenario": scenario, "n": 0, "failed": failures, "rejected": rejected, "leaked": leaked}
     latencies.sort()
     return {
         "scenario": scenario,
         "n": len(latencies),
         "failed": failures,
         "rejected": rejected,
+        "leaked": leaked,
         "p50": statistics.median(latencies),
         "p95": latencies[int(len(latencies) * 0.95) - 1],
         "p99": latencies[int(len(latencies) * 0.99) - 1],
@@ -251,7 +258,7 @@ def main():
 
     def new_record():
         return {"reference": f"NEW-{short_id(10)}", "customer": "Load", "city": "Utrecht",
-                "status": "new", "amount": 42.5, "note": "x"}
+                "status": "new", "amount": 42.5, "note": "x", "address": f"{SECRET} 1"}
 
     # (requests, concurrency, anonymous), last two scenarios fix their own concurrency instead of args.concurrency
     scenarios = {
@@ -303,10 +310,13 @@ def main():
         if result["n"]:
             print(f"{name:<24} n={result['n']:<5} p50={result['p50']:7.2f}ms  "
                   f"p95={result['p95']:7.2f}ms  p99={result['p99']:7.2f}ms  "
-                  f"max={result['max']:8.2f}ms  failed={result['failed']}  rate-limited={result['rejected']}")
+                  f"max={result['max']:8.2f}ms  failed={result['failed']}  rate-limited={result['rejected']}  leaked={result['leaked']}")
         else:
             print(f"{name:<24} all requests refused: {result['failed']} failed, {result['rejected']} rate-limited")
 
+    if any(result["leaked"] for result in results):
+        sys.exit("FAIL: a response contains a sensitive value for an account without permission")
+    sensitive_field_check(args.base, client, args.api_name, sample)
     transaction_contention_check(args.base, token, client.cookie, args.api_name)
     api_token_methods_check(args.base, client, args.api_name)
     user_role_rule_check(args.base, client, args.api_name)
@@ -445,6 +455,47 @@ def user_role_rule_check(base, admin_client, api_name, concurrency=20):
     print(f"  consumer statuses={sorted(set(consumer_statuses))} (want 2xx)  user statuses={sorted(set(user_statuses))} (want [403])")
     print("  PASS: role-based rule holds under concurrent mixed-role load, no 500s"
           if ok else "  FAIL: see statuses above")
+    if not ok:
+        sys.exit(1)
+
+
+def sensitive_field_check(base, admin_client, api_name, ids, concurrency=20):
+    """Two keys read the same rows at the same time. One account may read sensitive
+    fields and one may not, so a value cached or shared between requests shows up here."""
+    _, plain = make_account(admin_client, "consumer")
+    trusted_id, trusted = make_account(admin_client, "consumer")
+    admin_client.json("PATCH", f"{ADMIN}/accounts/{trusted_id}", {"canReadSensitive": True})
+    api = f"/api/v1/{api_name}/records"
+    paths = [f"{api}?pageSize=25", *(f"{api}/{rid}" for rid in ids[:9])]
+
+    def read(token):
+        client = Client(base)
+        client.token = token
+        replies = [client.request("GET", path) for path in paths]
+        client.conn.close()
+        return [(status, SECRET.encode() in data) for status, data in replies]
+
+    with ThreadPoolExecutor(max_workers=concurrency * 2) as pool:
+        replies = list(pool.map(read, [plain, trusted] * concurrency))
+    hidden = [r for reply in replies[::2] for r in reply]
+    shown = [r for reply in replies[1::2] for r in reply]
+
+    client = Client(base)
+    client.token = plain
+    probe, _ = client.request("GET", f"{api}?sort=address")
+    _, data = client.request("GET", f"{api}?q={SECRET}")
+    client.conn.close()
+    matches = json.loads(data).get("total")
+
+    admin_client.json("PATCH", f"{ADMIN}/accounts/{trusted_id}", {"canReadSensitive": False})
+    revoked = read(trusted)
+
+    ok = (all(r == (200, False) for r in hidden + revoked) and all(r == (200, True) for r in shown)
+          and probe == 400 and matches == 0)
+    print(f"\nsensitive field ({concurrency} + {concurrency} concurrent readers, one account with permission):")
+    print(f"  without permission={sorted(set(hidden))} (want [(200, False)])  with permission={sorted(set(shown))} (want [(200, True)])")
+    print(f"  after removal={sorted(set(revoked))} (want [(200, False)])  sort={probe} (want 400)  search matches={matches} (want 0)")
+    print("  PASS: only the account with permission reads the value" if ok else "  FAIL: see results above")
     if not ok:
         sys.exit(1)
 
