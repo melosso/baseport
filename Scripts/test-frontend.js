@@ -1246,9 +1246,12 @@ test('SignOutTicksOnlyAfterSessionEnds', async () => {
 });
 
 test('SignInBackdropIsStatic', () => {
-    const page = read('admin/_auth.html');
     const css = read('app.css');
-    assert.ok(/class='signin-rows' aria-hidden='true'/.test(page), 'the backdrop is exposed to assistive tech');
+    for (const page of ['admin/_auth.html', 'auth/login.html', 'auth/register.html'])
+        assert.ok(
+            /class='signin-rows' aria-hidden='true'/.test(read(page)),
+            `${page} has no backdrop hidden from assistive tech`
+        );
     assert.ok(
         /prefers-reduced-motion: no-preference\) \{\s*\.signin-rows i/.test(css),
         'the rows animate under reduced motion'
