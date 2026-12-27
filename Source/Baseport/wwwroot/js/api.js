@@ -1,7 +1,16 @@
 /* API explorer: the published OpenAPI document, in the console */
 
 const API_METHODS = ['get', 'post', 'patch', 'put', 'delete'];
+const API_METHOD_COLORS = { POST: 'badge-blue', PUT: 'badge-orange', PATCH: 'badge-orange', DELETE: 'badge-red' };
 const API_SCHEMES = { ApiToken: 'an API token', UserJwt: 'a signed-in user' };
+const API_FORMAT_SAMPLES = {
+    'date-time': '2026-01-31T09:00:00Z',
+    date: '2026-01-31',
+    time: '09:00',
+    email: 'name@example.com',
+    uri: 'https://example.com',
+    'uri-reference': '/api/v1/...'
+};
 const API_MAX_DEPTH = 5;
 
 let apiSpec = null;
@@ -16,7 +25,43 @@ async function loadApi(name) {
     if (name && !apiGroups.some((g) => g.name === name)) return navigate('/api', { replace: true });
     apiGroupName = name || '';
     document.getElementById('apiVersion').textContent = `Version ${spec.info.version}`;
+    const impersonate = document.getElementById('apiImpersonate');
+    impersonate.disabled = !spec.components?.securitySchemes?.UserJwt;
+    impersonate.title = impersonate.disabled
+        ? 'Turn on public sign-in under Settings > Authentication first.'
+        : 'Get a token to call the API as another user.';
     renderApi();
+}
+
+async function openImpersonate() {
+    const accounts = await ui.send('/api/_admin/accounts', { failure: 'Could not load the accounts.' });
+    if (!accounts) return;
+    const choices = accounts.filter((a) => a.role !== 'admin' && !a.isDisabled);
+
+    const account = ui.combobox('Account', {
+        placeholder: 'Search by name or email',
+        help: 'The token has the same access as this account. Admins cannot be impersonated.',
+        browseAll: true,
+        fetchOptions: (q) =>
+            choices
+                .filter((a) => `${a.username} ${a.email || ''}`.toLowerCase().includes(q.toLowerCase()))
+                .slice(0, 50)
+                .map((a) => ({ id: a.id, label: a.username }))
+    });
+
+    const actions = ui.el('div', 'form-actions');
+    const get = ui.button('Get token', () =>
+        ui.busy(get, async () => {
+            if (!account.ctrl.value) return ui.toast('Choose an account.', 'error');
+            const issued = await ui.send(`/api/_admin/accounts/${account.ctrl.value}/impersonate`, {
+                method: 'POST',
+                failure: 'Could not get a token.'
+            });
+            if (issued) showGeneratedToken(issued.authToken, issued.expiresAt);
+        })
+    );
+    actions.append(ui.button('Cancel', ui.closeSheet, { variant: 'btn-outline' }), get);
+    ui.sheet('Impersonate', account, actions);
 }
 
 function groupApi(spec) {
@@ -54,9 +99,11 @@ function renderApi() {
 function apiOperation(op) {
     const row = ui.el('details', 'api-op');
     const head = ui.el('summary');
+    const method = ui.el('span', 'api-method');
+    method.append(ui.el('span', `badge ${API_METHOD_COLORS[op.method] || ''}`, { textContent: op.method }));
     head.append(
         ui.el('span', 'api-caret', { innerHTML: ui.icon('caret-right') }),
-        ui.el('code', 'api-method', { textContent: op.method }),
+        method,
         ui.el('code', 'api-path', { textContent: op.path }),
         ui.el('span', 'muted', { textContent: op.summary || '' })
     );
@@ -98,9 +145,17 @@ function apiDetails(op) {
 
     const command = apiCurl(op, input);
     body.append(
-        ui.el('h3', '', { textContent: 'Example' }),
+        ui.el('h3', '', { textContent: 'Example request' }),
         ui.copyable(ui.el('pre', 'code-block', { textContent: command }), command)
     );
+    const output = apiContent(success?.[1]);
+    if (['object', 'array'].includes(apiResolve(output?.schema).type)) {
+        const json = JSON.stringify(apiSample(output.schema, true), null, 2);
+        body.append(
+            ui.el('h3', '', { textContent: 'Example response' }),
+            ui.copyable(ui.el('pre', 'code-block', { textContent: json }), json)
+        );
+    }
     return body;
 }
 
@@ -163,20 +218,25 @@ function apiFields(schema, prefix = '', depth = 0) {
     });
 }
 
-function apiSample(schema, depth = 0) {
+function apiSample(schema, response = false, depth = 0) {
     const s = apiResolve(schema);
     if (s.example !== undefined) return s.example;
     if (s.default !== undefined) return s.default;
     if (s.enum) return s.enum[0];
     const type = [s.type].flat()[0];
-    if (type === 'array') return depth < API_MAX_DEPTH ? [apiSample(s.items, depth + 1)] : [];
+    if (type === 'array') return depth < API_MAX_DEPTH ? [apiSample(s.items, response, depth + 1)] : [];
     if (type === 'object')
         return Object.fromEntries(
             Object.entries(depth < API_MAX_DEPTH ? s.properties || {} : {})
-                .filter(([, value]) => !apiResolve(value).readOnly)
-                .map(([key, value]) => [key, apiSample(value, depth + 1)])
+                .filter(([key, value]) => {
+                    const field = apiResolve(value);
+                    if (!response) return !field.readOnly;
+                    const onRequest = field.additionalProperties?.type && !field.properties && !s.required?.includes(key);
+                    return !field.writeOnly && !onRequest;
+                })
+                .map(([key, value]) => [key, apiSample(value, response, depth + 1)])
         );
-    return { boolean: true, integer: 1, number: 1 }[type] ?? s.format ?? 'text';
+    return { boolean: true, integer: 1, number: 1 }[type] ?? API_FORMAT_SAMPLES[s.format] ?? s.format ?? 'text';
 }
 
 function apiCurl(op, input) {

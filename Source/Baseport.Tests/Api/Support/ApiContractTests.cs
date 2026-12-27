@@ -97,11 +97,10 @@ public partial class ApiContractTests
     private static DocumentInputs Open() => new(
         [Table("orders")],
         new AppSettings { PublicAuthEnabled = true, PublicRegistrationEnabled = true, AnonymousAuthEnabled = true },
-        "1.0.0",
         [new OidcButton("acme", "Acme")],
         [new Bucket { Id = "b1", Name = "avatars", ApiEnabled = true, AllowJwt = true, ContentTypes = "image/*" }]);
 
-    private static DocumentInputs Closed() => new([], new AppSettings(), "1.0.0", [], []);
+    private static DocumentInputs Closed() => new([], new AppSettings(), [], []);
 
     private static List<(string Pattern, string Method)> Documented(JsonObject doc)
     {

@@ -265,6 +265,8 @@ public static class AdminEndpoints
             return Results.Ok(new { revoked = true });
         });
 
+        app.MapPost("/api/_admin/accounts/{pid}/impersonate", ImpersonateAsync);
+
         app.MapPut("/api/_admin/tables/{pid}/api", async (AppDbContext db, string pid, JsonObject body) =>
         {
             var enabled = body["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e;
@@ -826,6 +828,22 @@ public static class AdminEndpoints
         }
 
         return null;
+    }
+
+    internal static async Task<IResult> ImpersonateAsync(AppDbContext db, HttpContext ctx, string pid, CancellationToken ct)
+    {
+        static IResult Refuse(string error) => Results.Conflict(new { errors = new[] { error } });
+
+        var account = await db.UserAccounts.FirstOrDefaultAsync(a => a.Id == pid, ct);
+        if (account is null) return Results.NotFound();
+        if (account.Role == AccountRoles.Admin) return Refuse("Admins cannot be impersonated.");
+        if (account.IsDisabled) return Refuse("This account is disabled. Enable it first.");
+        if (await db.SettingsAsync() is not { } settings || !UserAuthEndpoints.Enabled(settings))
+            return Refuse("Turn on public sign-in under Settings > Authentication first.");
+
+        var (token, expiresAt) = await UserTokens.IssueImpersonationAsync(db, account, DateTime.UtcNow, ct);
+        AuditLogMiddleware.Note(ctx, $"Impersonation token issued for {account.Username}");
+        return Results.Ok(new { authToken = token, expiresAt });
     }
 
     private static List<string> InvalidAccountFields(IReadOnlyList<string> errors)

@@ -240,7 +240,11 @@ function showGeneratedToken(token, expiresAt) {
         value: token,
         readOnly: true
     });
-    box.onclick = () => box.select();
+    box.title = 'Click to copy';
+    box.onclick = () => {
+        box.select();
+        ui.copyValue(token);
+    };
     body.append(box);
 
     ui.sheet('API token', body, ui.button('Done', ui.closeSheet));

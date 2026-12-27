@@ -1,7 +1,9 @@
 using Xunit;
 using Baseport;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace Baseport.Tests;
 
@@ -110,6 +112,47 @@ public class UserAuthTests : IDisposable
         Assert.NotNull(again);
         Assert.Equal(issued.RefreshToken, again!.Value.Tokens.RefreshToken);
         Assert.NotNull(await UserTokens.ReauthAsync(_db, issued.RefreshToken, DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task ImpersonationTokenAuthenticatesUntilItExpires()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedForImpersonationAsync(Jane());
+
+        var result = await AdminEndpoints.ImpersonateAsync(_db, new DefaultHttpContext(), Jane().Id, ct);
+
+        var body = JsonSerializer.SerializeToNode(Assert.IsAssignableFrom<IValueHttpResult>(result).Value)!;
+        var token = body["authToken"]!.GetValue<string>();
+        Assert.Equal(Jane().Id, (await ApiAuth.ResolveJwtAsync(_db, token))?.Id);
+        var session = await _db.UserSessions.SingleAsync(ct);
+        Assert.Equal(UserTokens.AuthTokenLifetime, session.ExpiresAt - session.CreatedAt);
+    }
+
+    [Theory]
+    [InlineData(AccountRoles.Admin, false, true)]
+    [InlineData(AccountRoles.User, true, true)]
+    [InlineData(AccountRoles.User, false, false)]
+    public async Task ImpersonationIsRefused(string role, bool disabled, bool publicAuth)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var user = Jane();
+        user.Role = role;
+        user.IsDisabled = disabled;
+        await SeedForImpersonationAsync(user, publicAuth);
+
+        var result = await AdminEndpoints.ImpersonateAsync(_db, new DefaultHttpContext(), user.Id, ct);
+
+        Assert.Equal(StatusCodes.Status409Conflict, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.False(await _db.UserSessions.AnyAsync(ct));
+    }
+
+    private async Task SeedForImpersonationAsync(UserAccount user, bool publicAuth = true)
+    {
+        await SchemaBootstrap.ApplyAsync(_db);
+        (await _db.SettingsAsync())!.PublicAuthEnabled = publicAuth;
+        _db.UserAccounts.Add(user);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]

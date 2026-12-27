@@ -1687,7 +1687,8 @@ textarea.input {
     z-index: 2;
 }
 
-.table tbody tr:hover > td {
+.table tbody tr:hover > td,
+.api-op > summary:hover {
     background: hsl(var(--muted));
 }
 
@@ -1979,7 +1980,8 @@ code {
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.25rem 0.75rem;
-    padding: 0.5rem 0;
+    margin: 0 -0.75rem;
+    padding: 0.5rem 0.75rem;
     cursor: pointer;
 }
 
@@ -1993,8 +1995,7 @@ code {
 }
 
 .api-method {
-    width: 3.75rem;
-    font-weight: 600;
+    width: 4.25rem;
 }
 
 .api-path {

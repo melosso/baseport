@@ -1693,7 +1693,7 @@ test('ApiExplorerReadsPublishedDocument', () => {
     global.location = { ...global.location, origin: 'https://base.example' };
     eval(
         read('js/api.js') +
-            '\n;module.groupApi = groupApi; module.apiFields = apiFields; module.apiCurl = apiCurl; module.use = (s) => (apiSpec = s);'
+            '\n;module.groupApi = groupApi; module.apiFields = apiFields; module.apiCurl = apiCurl; module.apiSample = apiSample; module.use = (s) => (apiSpec = s);'
     );
     const create = {
         tags: ['orders'],
@@ -1739,6 +1739,20 @@ test('ApiExplorerReadsPublishedDocument', () => {
     assert.ok(curl.startsWith("curl -X POST 'https://base.example/api/v1/orders/records'"));
     assert.ok(curl.includes("it'\\''s open"), 'a quote in a sample breaks the shell command');
     assert.ok(!curl.includes('Code'), 'the sample sends a field the server computes');
+
+    const record = {
+        type: 'object',
+        required: ['createdAt', 'data'],
+        properties: {
+            createdAt: { type: 'string', format: 'date-time' },
+            data: schema,
+            expanded: { type: 'object', additionalProperties: { type: 'object' } }
+        }
+    };
+    assert.deepStrictEqual(module.apiSample(record, true), {
+        createdAt: '2026-01-31T09:00:00Z',
+        data: { Status: "it's open", Lines: [{ Qty: 1 }], Code: 'text' }
+    });
 });
 
 test('SqlDraftSurvivesOpeningSavedQuery', () => {
@@ -2068,6 +2082,14 @@ test('ReferenceIsServedLocally', () => {
     assert.ok(/mcp:\s*\{\s*disabled:\s*true\s*\}/.test(docs), 'Scalar would offer Generate MCP through scalar.com');
     assert.ok(/telemetry:\s*false/.test(docs), 'Scalar telemetry is on by default');
     assert.ok(/showDeveloperTools:\s*'never'/.test(docs), 'Scalar would show its hosted-service toolbar');
+    assert.ok(/hideClientButton:\s*true/.test(docs), 'Scalar would link the document to client.scalar.com');
+});
+
+test('ApiMethodColorsMatchLogs', () => {
+    const logs = fs.readFileSync(path.join(wwwroot, '../Api/Endpoints/FragmentEndpoints.cs'), 'utf8');
+    const colors = read('js/api.js').match(/API_METHOD_COLORS = \{(.*)\}/)[1];
+    for (const [, method, color] of colors.matchAll(/(\w+): .(badge-\w+)/g))
+        assert.ok(new RegExp(`"${method}".*=> "${color}"`).test(logs), `${method} has another color in the logs`);
 });
 
 test('ReferenceDocumentsPublishedSpec', () => {

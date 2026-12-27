@@ -294,6 +294,7 @@ public static partial class OpenApiSpec
             {
                 ["type"] = "object",
                 ["description"] = "self, first, and prev/next/last where they exist.",
+                ["properties"] = new JsonObject { ["self"] = new JsonObject { ["type"] = "string", ["format"] = "uri-reference" }, ["first"] = new JsonObject { ["type"] = "string", ["format"] = "uri-reference" } },
                 ["additionalProperties"] = new JsonObject { ["type"] = "string" }
             }
         }
@@ -438,6 +439,7 @@ public static partial class OpenApiSpec
             {
                 ["type"] = "object",
                 ["description"] = "self, collection, and one link per reference field.",
+                ["properties"] = new JsonObject { ["self"] = new JsonObject { ["type"] = "string", ["format"] = "uri-reference" }, ["collection"] = new JsonObject { ["type"] = "string", ["format"] = "uri-reference" } },
                 ["additionalProperties"] = new JsonObject { ["type"] = "string" }
             },
             ["expanded"] = new JsonObject

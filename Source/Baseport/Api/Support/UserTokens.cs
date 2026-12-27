@@ -176,6 +176,22 @@ public static class UserTokens
         return new UserTokenPair(Mint(user, sessionId, now), refresh, now.Add(AuthTokenLifetime));
     }
 
+    // No refresh token is returned, so the session cannot outlive this one token.
+    public static async Task<(string AuthToken, DateTime ExpiresAt)> IssueImpersonationAsync(AppDbContext db, UserAccount user, DateTime now, CancellationToken ct)
+    {
+        var session = new UserSession
+        {
+            Id = Ids.NewShortId(12),
+            UserId = user.Id,
+            RefreshTokenHash = HashRefreshToken(Ids.NewShortId(48)),
+            CreatedAt = now,
+            ExpiresAt = now.Add(AuthTokenLifetime)
+        };
+        db.UserSessions.Add(session);
+        await db.SaveChangesAsync(ct);
+        return (Mint(user, session.Id, now), session.ExpiresAt);
+    }
+
     public static async Task<(UserAccount User, UserTokenPair Tokens)?> ReauthAsync(AppDbContext db, string? refreshToken, DateTime now)
     {
         if (string.IsNullOrEmpty(refreshToken)) return null;

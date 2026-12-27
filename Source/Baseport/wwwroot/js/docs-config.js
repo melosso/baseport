@@ -8,5 +8,6 @@ document.getElementById('api-reference').dataset.configuration = JSON.stringify(
     agent: { disabled: true },
     mcp: { disabled: true },
     telemetry: false,
+    hideClientButton: true,
     showDeveloperTools: 'never'
 });
