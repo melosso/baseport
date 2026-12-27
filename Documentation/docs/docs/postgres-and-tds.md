@@ -64,7 +64,7 @@ The leading underscore marks system columns, so a field named `id` keeps its own
 These columns were named `id`, `created_at` and `updated_at`. Update saved queries, scheduled queries and BI connections that use the old names. In a table with its own `id` field, `id` now returns that field's value, not the record id. SQLite can read an unknown double-quoted name such as `"id"` as text instead of reporting an error.
 :::
 
-The underlying `_records`, `_users` and other internal tables are not readable.
+The underlying `_records`, `_users` and other internal tables are not readable. A statement that contains the name of an internal table is refused, also when the name is inside a string or a comment.
 
 ## Queries
 

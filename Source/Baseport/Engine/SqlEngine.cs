@@ -85,7 +85,11 @@ public static class SqlEngine
                 if (!inMemory) Pragma(conn, "query_only = 1");
             }
 
-            if (restrict && configure is not null && conn is SqliteConnection guarded) WireCatalog.Restrict(guarded);
+            if (restrict && configure is not null && conn is SqliteConnection guarded)
+            {
+                if (WireCatalog.Problem(guarded, sql) is { } problem) return new Result([], [], false, problem);
+                WireCatalog.Restrict(guarded);
+            }
             else SQLitePCL.raw.sqlite3_set_authorizer(((SqliteConnection)conn).Handle, ReadOnlyPragmas, null);
 
             var clock = System.Diagnostics.Stopwatch.StartNew();

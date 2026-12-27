@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
 
@@ -39,6 +40,18 @@ public static class WireCatalog
         || action == raw.SQLITE_READ && dbName.utf8_to_string() == "main" && string.IsNullOrEmpty(viaObject.utf8_to_string())
             ? raw.SQLITE_DENY
             : raw.SQLITE_OK;
+
+    // The authorizer sees a named subquery as a view, so a query may not name a stored table at all.
+    internal static string? Problem(SqliteConnection conn, string sql)
+    {
+        var names = new List<string> { "sqlite_master", "sqlite_schema" };
+        using (var reader = Query(conn, "SELECT name FROM main.sqlite_master WHERE type IN ('table', 'view')"))
+            while (reader.Read()) names.Add(reader.GetString(0));
+
+        return names.Find(name => Regex.IsMatch(sql, $@"(?<!\w){Regex.Escape(name)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) is { } hidden
+            ? $"'{hidden}' is not available here. Query the published tables by name."
+            : null;
+    }
 
     public static void Restrict(SqliteConnection conn) => raw.sqlite3_set_authorizer(conn.Handle, WireAuthorizer, null);
 
