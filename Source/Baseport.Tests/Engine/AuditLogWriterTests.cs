@@ -1,5 +1,6 @@
 using Xunit;
 using Baseport;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -176,6 +177,35 @@ public class AuditPathTests
     [InlineData(false)]
     public void McpCallIsAuditedWithNote(bool hasNote) =>
         Assert.Equal(hasNote, AuditLogMiddleware.ShouldLog("/api/MCP", "POST", hasNote));
+
+    [Fact]
+    public void McpRowRecordsNotedStatusAndTable()
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Path = "/api/mcp";
+        ctx.Request.Method = "POST";
+        ctx.Response.StatusCode = 200;
+
+        AuditLogMiddleware.Note(ctx, "DELETE /api/v1/notes/records/x (404)", 404, "notes");
+        var entry = AuditLogMiddleware.Build(ctx);
+
+        Assert.Equal(404, entry!.Status);
+        Assert.Equal("notes", entry.TableName);
+    }
+
+    [Fact]
+    public void AdminRowKeepsResponseStatusWithoutNote()
+    {
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Path = "/api/_admin/tables";
+        ctx.Request.Method = "POST";
+        ctx.Response.StatusCode = 400;
+
+        var entry = AuditLogMiddleware.Build(ctx);
+
+        Assert.Equal(400, entry!.Status);
+        Assert.Equal("", entry.TableName);
+    }
 
     [Fact]
     public void UpperCaseReadIsAudited() =>

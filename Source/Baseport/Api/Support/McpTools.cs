@@ -242,7 +242,7 @@ public static class McpTools
         }
         finally
         {
-            if (method != "GET") AuditLogMiddleware.Note(outer, $"{method} {path} ({ctx.Response.StatusCode})");
+            if (method != "GET") AuditLogMiddleware.Note(outer, $"{method} {path} ({ctx.Response.StatusCode})", ctx.Response.StatusCode, owner);
         }
 
         if (ctx.Response.StatusCode >= 400) return Error(Encoding.UTF8.GetString(output.ToArray()));
