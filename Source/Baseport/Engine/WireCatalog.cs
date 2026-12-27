@@ -90,7 +90,7 @@ public static class WireCatalog
                 var id = reader.GetString(0);
                 var name = reader.GetString(1);
 
-                if (!IsPlainIdentifier(name) || name[0] == '_' || name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase)) continue;
+                if (name.Length == 0 || name.Any(char.IsControl) || name[0] == '_' || name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase)) continue;
                 if (publishedOnly && !ApiMethods.Parse(reader.GetString(3)).Contains("GET")) continue;
                 var readRule = reader.IsDBNull(2) ? "" : reader.GetString(2);
                 var scopeField = reader.IsDBNull(4) ? "" : reader.GetString(4);
@@ -134,17 +134,16 @@ public static class WireCatalog
 
         foreach (var table in tables)
         {
-            var projection = new StringBuilder(
-                $"SELECT r.Id AS {Quote("_id")}, r.CreatedAt AS {Quote("_created_at")}, r.UpdatedAt AS {Quote("_updated_at")}");
+            var projection = new StringBuilder("SELECT ");
             var fields = table.Columns.Select(c => new FieldDefinition { Name = c.Key }).ToList();
             foreach (var column in table.Columns)
             {
                 var value = $"json_extract(r.JsonData, '$.{column.Key}')";
                 if (readRules && RecordAccess.ReadClauseLiteral(column.ReadRule, "", fields, "r", caller) is { } shown)
                     value = $"CASE WHEN COALESCE(({shown}), 0) THEN {value} END";
-                projection.Append($", {value} AS {Quote(column.Name)}");
+                projection.Append($"{value} AS {Quote(column.Name)}, ");
             }
-            projection.Append($" FROM main._records r WHERE r.TableId = {Literal(table.Id)}");
+            projection.Append($"r.CreatedAt AS {Quote("_created_at")}, r.UpdatedAt AS {Quote("_updated_at")}, r.Id AS {Quote("_id")} FROM main._records r WHERE r.TableId = {Literal(table.Id)}");
 
             if (readRules && RecordAccess.ReadClauseLiteral(table.ReadRule, table.ScopeField, fields, "r", caller) is { } clause)
                 projection.Append($" AND COALESCE(({clause}), 0)");
@@ -305,7 +304,7 @@ public static class WireCatalog
 
         Fill(conn, "sys", "index_columns",
             "object_id, index_id, index_column_id, column_id, key_ordinal, partition_ordinal, is_descending_key, is_included_column",
-            tables.Select(t => $"{t.Oid}, 1, 1, 1, 1, 0, 0, 0"));
+            tables.Select(t => $"{t.Oid}, 1, 1, {ColumnId(t, "_id")}, 1, 0, 0, 0"));
 
         Fill(conn, "sys", "foreign_keys",
             "name, object_id, principal_id, schema_id, parent_object_id, type, type_desc, referenced_object_id, key_index_id, is_disabled, is_not_trusted, delete_referential_action, update_referential_action",
@@ -313,7 +312,7 @@ public static class WireCatalog
 
         Fill(conn, "sys", "foreign_key_columns",
             "constraint_object_id, constraint_column_id, parent_object_id, parent_column_id, referenced_object_id, referenced_column_id",
-            linkRows.Select(r => $"{r.Oid}, 1, {r.Link.Table.Oid}, {ColumnId(r.Link.Table, r.Link.Column.Name)}, {r.Link.Target.Oid}, 1"));
+            linkRows.Select(r => $"{r.Oid}, 1, {r.Link.Table.Oid}, {ColumnId(r.Link.Table, r.Link.Column.Name)}, {r.Link.Target.Oid}, {ColumnId(r.Link.Target, "_id")}"));
 
         Fill(conn, "sys", "key_constraints",
             "name, object_id, principal_id, schema_id, parent_object_id, type, type_desc, unique_index_id, is_system_named",
@@ -363,11 +362,11 @@ public static class WireCatalog
     }
 
     private static IEnumerable<CatalogColumn> Attributes(CatalogTable table) =>
-        SystemColumns.Concat(table.Columns);
+        table.Columns.Concat(SystemColumns);
 
     private static readonly CatalogColumn[] SystemColumns =
     [
-        new("_id", "text", true), new("_created_at", "datetime", true), new("_updated_at", "datetime", true)
+        new("_created_at", "datetime", true), new("_updated_at", "datetime", true), new("_id", "text", true)
     ];
 
     private static readonly (string Name, int Oid, string Category)[] PostgresTypes =

@@ -53,8 +53,8 @@ The client connects to `127.0.0.1:5432` with the connection strings above. For T
 | Object             | Contents                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | One view per table | Tables with **API enabled** and `GET` allowed on the table and the token                                                       |
-| View name          | The table name. Tables are omitted if the name is not a plain identifier or starts with `_` or `sqlite_`                       |
-| Columns            | `_id`, `_created_at`, `_updated_at`, then each field with a plain-identifier name. `password` and other secret fields are omitted |
+| View name          | The table name. Quote it if it has a hyphen or space. Names that start with `_` or `sqlite_` are omitted                       |
+| Columns            | Each field with a plain-identifier name, then `_created_at`, `_updated_at`, `_id`. `password` and other secret fields are omitted |
 | Rows               | Filtered by the table's read rule for the calling account                                                                      |
 | Catalog            | Postgres: `pg_catalog` and `information_schema`. TDS: `sys` and `INFORMATION_SCHEMA`                                           |
 

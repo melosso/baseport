@@ -184,7 +184,7 @@ public class PostgresProviderTests : IAsyncLifetime
         var stream = await ConnectAsync();
         var (_, rows) = await RunQueryAsync(stream,
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'Orders' ORDER BY ordinal_position");
-        Assert.Equal(new[] { "_id", "_created_at", "_updated_at" }, rows.Select(r => r[0]));
+        Assert.Equal(new[] { "_created_at", "_updated_at", "_id" }, rows.Select(r => r[0]));
     }
 
     [Theory]
