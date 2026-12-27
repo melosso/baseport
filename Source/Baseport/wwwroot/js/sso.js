@@ -31,7 +31,7 @@ function ssoRender(surface) {
     const destination = surface === 'public' ? formSignInQuery() : '';
     for (const provider of providers) {
         const link = document.createElement('a');
-        link.className = 'sso-btn';
+        link.className = 'btn btn-outline btn-block';
         link.href = `/api/auth/oidc/${encodeURIComponent(provider.slug)}/start?surface=${surface}`;
         if (destination) link.href += '&' + destination;
         link.rel = 'nofollow';

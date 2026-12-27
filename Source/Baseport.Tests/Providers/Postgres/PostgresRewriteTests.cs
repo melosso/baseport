@@ -46,4 +46,13 @@ public class PostgresRewriteTests
     [Fact]
     public void UnboundPlaceholderIsKept()
         => Assert.Equal("SELECT $2", PostgresConnection.Inline("SELECT $2", ["only-one"]));
+
+    [Theory]
+    [InlineData("SELECT 1;", new[] { "SELECT 1" })]
+    [InlineData("SELECT 1; -- it's one\nSELECT 2", new[] { "SELECT 1", "SELECT 2" })]
+    [InlineData("SELECT ';'", new[] { "SELECT ';'" })]
+    [InlineData("SELECT 1; -- done", new[] { "SELECT 1" })]
+    [InlineData("", new[] { "" })]
+    public void BatchSplitsOutsideQuotesAndComments(string sql, string[] expected) =>
+        Assert.Equal(expected, PostgresConnection.SplitStatements(sql));
 }

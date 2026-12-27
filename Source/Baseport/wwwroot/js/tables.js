@@ -867,7 +867,7 @@ function openFieldEditor(fieldId) {
         ui.button('Validate', validateFieldEditor, { variant: 'btn-outline' }),
         ui.el('span', 'form-actions-spacer'),
         ui.button('Cancel', closeSheet, { variant: 'btn-outline' }),
-        ui.button('Apply', saveFieldChanges, { title: 'Save fields on the table to commit this change.' })
+        ui.button('Apply', saveFieldChanges)
     );
 
     openSheet('Edit field · ' + f.name, wrap, actions);
@@ -975,12 +975,12 @@ function openFieldEditor(fieldId) {
         hint.classList.toggle('hidden', !bounds);
         hint.innerText =
             t === 'number' || t === 'currency'
-                ? 'Smallest and largest accepted value. Leave blank for no bound.'
+                ? 'Smallest and largest accepted value. Leave blank for no limit.'
                 : t === 'text' || t === 'longtext' || t === 'richtext'
-                  ? 'Shortest and longest accepted length in characters. Leave blank for no bound.'
+                  ? 'Shortest and longest accepted length in characters. Leave blank for no limit.'
                   : t === 'slug' || t === 'password' || t === 'json'
-                    ? 'Longest accepted length in characters (Minimum is ignored). Leave blank for no bound.'
-                    : 'Most items accepted (Minimum is ignored). Leave blank for no bound.';
+                    ? 'Longest accepted length in characters (Minimum is ignored). Leave blank for no limit.'
+                    : 'Most items accepted (Minimum is ignored). Leave blank for no limit.';
     }
 
     function syncFeConfig() {
@@ -1478,7 +1478,7 @@ async function commitFields() {
                 const data = await res.json().catch(() => ({}));
                 openModal({
                     title: 'Could not save fields',
-                    message: `"${f.name}": ` + (data.errors || ['Failed to add a field.']).join('\n'),
+                    message: `"${f.name}": ` + (data.errors || ['Could not add the field.']).join('\n'),
                     confirmLabel: 'OK'
                 });
                 return;
@@ -1496,7 +1496,7 @@ async function commitFields() {
                 const data = await res.json().catch(() => ({}));
                 openModal({
                     title: 'Could not save fields',
-                    message: `"${f.name}": ` + (data.errors || ['Failed to update a field.']).join('\n'),
+                    message: `"${f.name}": ` + (data.errors || ['Could not update the field.']).join('\n'),
                     confirmLabel: 'OK'
                 });
                 return;
@@ -1536,7 +1536,7 @@ function deleteField(fieldId) {
     openModal({
         title: 'Delete field',
         message: f.id
-            ? `Are you sure you want to delete the field "${f.name}"? This will irreversibly delete all the data contained in this field. There is no way back.`
+            ? `Delete "${f.name}" and its value in every record? This cannot be undone.`
             : `Remove "${f.name}"? You have not saved it yet.`,
         confirmLabel: 'Delete',
         danger: true,

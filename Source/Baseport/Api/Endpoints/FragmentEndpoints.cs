@@ -376,10 +376,7 @@ public static class FragmentEndpoints
 
             SavedQuery? saved = null;
             if (!string.IsNullOrWhiteSpace(queryId))
-            {
                 saved = await db.SavedQueries.FirstOrDefaultAsync(q => q.Id == queryId);
-                if (saved is not null) sql = saved.Sql;
-            }
 
             var invalid = SqlEngine.Validate(sql);
             if (invalid is not null) return Results.BadRequest(new { errors = new[] { invalid } });

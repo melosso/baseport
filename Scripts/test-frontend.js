@@ -1163,14 +1163,16 @@ function loadAuthModule() {
     ]);
     global.ui = {
         toast() {},
-        handle: async () => null
+        handle: async () => null,
+        busy: (btn, fn) => fn(),
+        signInExit: async () => {}
     };
     global.ssoInit = () => {};
     global.ssoProviders = () => [];
     const module = {};
     eval(
         read('js/auth.js').replace(/\bboot\(\);\s*$/, '') +
-            '\n;module.changeProblem = changeProblem; module.refreshChangeState = refreshChangeState; module.signIn = signIn;'
+            '\n;module.changeProblem = changeProblem; module.refreshChangeState = refreshChangeState; module.signIn = signIn; module.signOut = signOut;'
     );
     return {
         dom,
@@ -1205,6 +1207,42 @@ test('RefusedPasswordMarksField', async () => {
     };
     await module.signIn({ preventDefault() {} });
     assert.ok(dom.byId.loginPass.classList.contains('input-invalid'), 'a wrong password leaves the field unmarked');
+});
+
+test('SignInPlaysExitBeforeRedirect', async () => {
+    const { module } = loadAuthModule();
+    const steps = [];
+    const previous = global.location;
+    global.location = { ...previous, replace: (url) => steps.push(url) };
+    global.ui.signInExit = async () => steps.push('exit');
+    global.fetch = async () => ({ ok: true, status: 200, clone: () => ({ json: async () => ({}) }) });
+
+    global.ui.handle = async () => null;
+    await module.signIn({ preventDefault() {} });
+    assert.deepStrictEqual(steps, [], 'a refused sign-in played the exit');
+
+    global.ui.handle = async () => ({});
+    await module.signIn({ preventDefault() {} });
+    global.location = previous;
+    assert.deepStrictEqual(steps, ['exit', '/_/admin']);
+});
+
+test('SignOutTicksOnlyAfterSessionEnds', async () => {
+    const { module } = loadAuthModule();
+    const steps = [];
+    const previous = global.location;
+    global.location = { ...previous, reload: () => steps.push('reload') };
+    global.ui.confirm = ({ onConfirm }) => onConfirm({});
+    global.ui.tick = async () => steps.push('tick');
+
+    global.ui.send = async () => null;
+    await module.signOut();
+    assert.deepStrictEqual(steps, [], 'a failed sign-out looked finished');
+
+    global.ui.send = async () => ({ signedOut: true });
+    await module.signOut();
+    global.location = previous;
+    assert.deepStrictEqual(steps, ['tick', 'reload']);
 });
 
 test('SignInBackdropIsStatic', () => {
@@ -3849,6 +3887,12 @@ test('BackClosesInnermostDialog', () => {
 
     outer.close();
     assert.equal(entries, 0);
+});
+
+test('SidebarNameKeepsTheSpaceAtItsSplit', () => {
+    const css = read('app.css');
+    for (const part of ['head', 'tail'])
+        assert.match(css, new RegExp(`\\.nav-label-${part} \\{[^}]*white-space: pre;`), `the ${part} drops an outer space`);
 });
 
 let stray = 0;

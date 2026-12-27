@@ -34,9 +34,19 @@ The password is an account's API token. The username and database name are not c
 | Npgsql    | `Host=127.0.0.1;Port=5432;Username=baseport;Password=<token>;SSL Mode=Disable`                     |
 | SqlClient | `Server=127.0.0.1,1433;User Id=baseport;Password=<token>;Encrypt=False`                            |
 
-Neither listener supports TLS: Postgres answers an SSL request with `N`, and TDS reports encryption as not supported. The token travels in cleartext; a remote listener belongs behind a TLS tunnel.
-
 The token must be enabled and unexpired, as for the REST API. Its validity is re-checked during the session.
+
+## Encryption
+
+Neither listener supports TLS: Postgres answers an SSL request with `N`, and TDS reports encryption as not supported. API tokens, queries and results are sent in cleartext.
+
+Remote access requires an encrypted tunnel. With SSH, the listener keeps its loopback bind address and `Baseport:AllowRemoteProviders` stays off. Run on the client machine:
+
+```bash
+ssh -N -L 5432:127.0.0.1:5432 user@server
+```
+
+The client connects to `127.0.0.1:5432` with the connection strings above. For TDS, replace both ports with `1433`.
 
 ## Visible data
 
@@ -58,7 +68,7 @@ The underlying `_records`, `_users` and other internal tables are not readable.
 
 ## Queries
 
-Statements run on SQLite; the SQL dialect is SQLite's. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`; one statement per query. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
+Statements run on SQLite; the SQL dialect is SQLite's. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`. A Postgres simple query can contain several statements, separated by `;`. Every other query is one statement. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
 
 | Limit                    | Value      |
 | ------------------------ | ---------- |

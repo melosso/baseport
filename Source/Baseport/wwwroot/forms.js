@@ -98,7 +98,7 @@ async function editForm(id) {
     closeFormEditor();
     const session = (formSession = {});
     const response = await fetch(`/api/_admin/forms/${id}/draft`);
-    const editor = await ui.handle(response, { failure: 'Failed to load the draft.' });
+    const editor = await ui.handle(response, { failure: 'Could not load the draft.' });
     if (session !== formSession) return;
     if (!editor?.id) return navigate('/forms', { replace: true });
     const hasFiles = currentTables.find((t) => t.id === editor.tableId)?.fields?.some((f) => f.dataType === 'file');

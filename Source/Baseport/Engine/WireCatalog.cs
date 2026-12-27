@@ -164,8 +164,8 @@ public static class WireCatalog
                 $"{t.Oid}, {Literal(c.Name)}, {PostgresTypeOid(c.DataType)}, {i + 1}, {(c.Required ? 1 : 0)}, -1, 0, -1, 0, 0, '', '', 0, 'i', 'x', NULL, NULL, NULL, 0, 0, -1")));
 
         Fill(conn, "pg_catalog", "pg_type",
-            "oid, typname, typnamespace, typowner, typlen, typbyval, typtype, typcategory, typispreferred, typisdefined, typdelim, typrelid, typelem, typarray, typnotnull, typbasetype, typtypmod, typndims, typdefault",
-            PostgresTypes.Select(t => $"{t.Oid}, {Literal(t.Name)}, 11, 10, -1, 0, 'b', {Literal(t.Category)}, 0, 1, ',', 0, 0, 0, 0, 0, -1, 0, NULL"));
+            "oid, typname, typnamespace, typowner, typlen, typbyval, typtype, typcategory, typispreferred, typisdefined, typdelim, typrelid, typelem, typarray, typnotnull, typbasetype, typtypmod, typndims, typdefault, typreceive",
+            PostgresTypes.Select(t => $"{t.Oid}, {Literal(t.Name)}, 11, 10, -1, 0, 'b', {Literal(t.Category)}, 0, 1, ',', 0, 0, 0, 0, 0, -1, 0, NULL, 0"));
 
         Fill(conn, "pg_catalog", "pg_tables", "schemaname, tablename, tableowner, tablespace, hasindexes, hasrules, hastriggers, rowsecurity",
             tables.Select(t => $"'public', {Literal(t.Name)}, 'baseport', NULL, 0, 0, 0, 0"));
@@ -194,6 +194,7 @@ public static class WireCatalog
         Empty(conn, "pg_catalog", "pg_trigger", "oid, tgrelid, tgname, tgfoid, tgtype, tgenabled, tgisinternal");
         Empty(conn, "pg_catalog", "pg_sequence", "seqrelid, seqtypid, seqstart, seqincrement, seqmax, seqmin, seqcache, seqcycle");
         Empty(conn, "pg_catalog", "pg_inherits", "inhrelid, inhparent, inhseqno");
+        Empty(conn, "pg_catalog", "pg_range", "rngtypid, rngsubtype, rngmultitypid, rngcollation, rngsubopc, rngcanonical, rngsubdiff");
         Empty(conn, "pg_catalog", "pg_enum", "oid, enumtypid, enumsortorder, enumlabel");
         Empty(conn, "pg_catalog", "pg_extension", "oid, extname, extowner, extnamespace, extrelocatable, extversion");
         Empty(conn, "pg_catalog", "pg_am", "oid, amname, amhandler, amtype");
@@ -360,6 +361,7 @@ public static class WireCatalog
     [
         ("bool", 16, "B"), ("int8", 20, "N"), ("numeric", 1700, "N"), ("text", 25, "S"),
         ("varchar", 1043, "S"), ("date", 1082, "D"), ("time", 1083, "D"), ("timestamp", 1114, "D"), ("json", 114, "U"),
+        ("int2", 21, "N"), ("int4", 23, "N"), ("float4", 700, "N"), ("float8", 701, "N"),
     ];
 
     private static FieldType Type(string dataType) => FieldTypes.Find(dataType) ?? FieldTypes.Text;

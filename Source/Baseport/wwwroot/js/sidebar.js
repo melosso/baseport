@@ -25,7 +25,7 @@ const SECTION_HINTS = {
     sql: 'Run your read-only queries.',
     schema: 'Shows your tables, fields and their relations.',
     auth: 'User accounts and authentication settings.',
-    logs: 'Recent API requests: every mutation, plus console reads.'
+    logs: 'API activity: writes and console reads.'
 };
 
 const SECTION_GROUPS = [

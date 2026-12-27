@@ -247,7 +247,7 @@ body {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
 }
 
 .nav-label-tail {
@@ -1379,6 +1379,49 @@ li.CodeMirror-hint-active {
     cursor: default;
 }
 
+/* Done: the tick takes the label's place (ui.tick). */
+.btn:has(> .btn-tick) {
+    position: relative;
+}
+
+.btn:has(> .btn-tick) > .btn-label {
+    opacity: 0;
+}
+
+.btn > .btn-tick {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .btn > .btn-tick {
+        animation: tick-draw 0.32s 0.1s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    }
+
+    .btn:has(> .btn-tick) > .btn-label {
+        animation: tick-label 0.12s ease-out;
+    }
+}
+
+@keyframes tick-draw {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+}
+
+@keyframes tick-label {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+        transform: scale(0.9);
+    }
+}
+
 /* Generic dropdown menu, opens downward from its trigger. */
 .dropdown {
     position: relative;
@@ -2474,43 +2517,14 @@ code {
     color: hsl(var(--muted-foreground));
 }
 
+.signin-providers .btn {
+    text-decoration: none;
+}
+
 .signin-providers {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-}
-
-/* A handoff, not a submit: bordered instead of filled, the password button stays the one primary action on the screen. */
-.sso-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    height: 2.25rem;
-    padding: 0 1rem;
-    border: 1px solid hsl(var(--border));
-    border-radius: var(--radius);
-    background: hsl(var(--card));
-    color: hsl(var(--foreground));
-    font-weight: 500;
-    text-decoration: none;
-    /* Black at low alpha, not the foreground token: in dark mode a foreground shadow is a white halo. */
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-    transition:
-        border-color 0.15s ease,
-        box-shadow 0.15s ease,
-        background 0.15s ease;
-}
-
-.sso-btn:hover {
-    border-color: hsl(var(--muted-foreground) / 0.6);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.09);
-}
-
-.sso-btn:focus-visible {
-    outline: none;
-    border-color: hsl(var(--ring));
-    box-shadow: 0 0 0 2px hsl(var(--ring) / 0.2);
 }
 
 .sso-btn-arrow {
@@ -2521,7 +2535,7 @@ code {
         color 0.15s ease;
 }
 
-.sso-btn:hover .sso-btn-arrow {
+.signin-providers .btn:hover .sso-btn-arrow {
     color: hsl(var(--foreground));
     transform: translate(1px, -1px);
 }
@@ -2552,6 +2566,56 @@ code {
 
     .signin-footer {
         animation-delay: 0.12s;
+    }
+}
+
+/* Signed in: the form clears, the mark takes the middle, and a record runs under it until the console paints. */
+.signin-exit {
+    position: relative;
+}
+
+.signin-exit > :not(.signin-mark) {
+    opacity: 0.4;
+    transition: opacity 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .signin-exit > :not(.signin-mark) {
+        opacity: 0;
+        transform: translateY(-0.5rem);
+        filter: blur(4px);
+        transition:
+            opacity 0.15s ease-out,
+            transform 0.15s ease-out,
+            filter 0.15s ease-out;
+    }
+
+    .signin-exit > .signin-mark {
+        transform: translateY(var(--exit-shift));
+        transition: transform 0.4s 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .signin-exit::after {
+        content: '';
+        position: absolute;
+        top: var(--exit-line);
+        left: calc(50% - 3.75rem);
+        width: 7.5rem;
+        height: 1px;
+        background: linear-gradient(to right, transparent, hsl(var(--brand))) no-repeat 0 0 / 3rem 100%
+            hsl(var(--border));
+        animation:
+            signin-rise 0.3s 0.15s ease-out backwards,
+            signin-line 1s 0.15s cubic-bezier(0.4, 0, 0.2, 1) infinite backwards;
+    }
+}
+
+@keyframes signin-line {
+    from {
+        background-position: -3rem 0;
+    }
+    to {
+        background-position: 7.5rem 0;
     }
 }
 

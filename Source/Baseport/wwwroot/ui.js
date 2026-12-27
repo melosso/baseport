@@ -814,6 +814,33 @@ const ui = (() => {
         }
     }
 
+    /* Swaps a button's label for a tick that draws itself; the width never changes. */
+    async function tick(btn) {
+        const label = el('span', 'btn-label');
+        label.append(...btn.childNodes);
+        btn.append(label, el('i', 'ph ph-check btn-tick'));
+        btn.lastChild.setAttribute('aria-hidden', 'true');
+        btn.inert = true;
+        await new Promise((done) => setTimeout(done, 600));
+    }
+
+    /* Plays the sign-in screen out; its line keeps moving until the browser paints the next page. */
+    async function signInExit() {
+        const screen = document.querySelector('.signin');
+        if (!screen) return;
+        const middle = window.innerHeight / 2;
+        const mark = screen.querySelector('.signin-mark').getBoundingClientRect();
+        screen.style.setProperty('--exit-shift', `${middle - mark.top - mark.height / 2}px`);
+        screen.style.setProperty('--exit-line', `${middle - screen.getBoundingClientRect().top + 32}px`);
+        screen.inert = true;
+        screen.classList.add('signin-exit');
+        // Back can restore this page as it was left: played out and inert.
+        window.addEventListener('pageshow', () => location.reload(), { once: true });
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        for (const row of document.getAnimations()) if (row.animationName === 'signin-row') row.updatePlaybackRate(8);
+        await new Promise((done) => setTimeout(done, 400));
+    }
+
     /* overlays */
 
     let sheetDirty = false;
@@ -1050,7 +1077,8 @@ const ui = (() => {
         select.value = value || (list[0] ? list[0][0] : '');
     }
 
-    function confirm({ title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false }) {
+    // onConfirm runs with the modal still open and returns true when it leaves the page.
+    function confirm({ title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm }) {
         return new Promise((resolve) => {
             const body = el('p', 'muted', {
                 textContent: message
@@ -1070,7 +1098,16 @@ const ui = (() => {
                 ),
                 button(
                     confirmLabel,
-                    () => {
+                    async (ev) => {
+                        if (onConfirm) {
+                            const panel = ev.currentTarget.closest('.modal');
+                            panel.inert = true;
+                            try {
+                                if (await onConfirm(ev.currentTarget)) return;
+                            } finally {
+                                panel.inert = false;
+                            }
+                        }
                         close();
                         resolve(true);
                     },
@@ -1104,6 +1141,8 @@ const ui = (() => {
         icon,
         pager,
         busy,
+        tick,
+        signInExit,
         sheet,
         closeSheet,
         modal: renderModal,

@@ -86,7 +86,7 @@ async function fetchProxyOperations() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        ui.toast((data.errors || ['Failed to fetch spec.']).join(' '), 'error');
+        ui.toast((data.errors || ['Could not fetch the spec.']).join(' '), 'error');
         return;
     }
     proxyOps = data.operations || [];
@@ -174,7 +174,7 @@ async function createProxy() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        ui.toast((data.errors || ['Failed to create proxy table.']).join(' '), 'error');
+        ui.toast((data.errors || ['Could not create the proxy table.']).join(' '), 'error');
         return;
     }
     closeSheet();

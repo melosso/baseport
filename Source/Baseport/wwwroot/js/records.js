@@ -74,9 +74,7 @@ async function loadRecords(page) {
 function deleteRecord(rid, label) {
     openModal({
         title: 'Delete record',
-        message: label
-            ? `Are you sure you want to delete "${label}"? This cannot be undone.`
-            : 'Are you sure you want to delete this record? This cannot be undone.',
+        message: label ? `Delete "${label}"? This cannot be undone.` : 'Delete this record? This cannot be undone.',
         confirmLabel: 'Delete',
         danger: true,
         onConfirm: async () => {

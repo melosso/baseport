@@ -414,7 +414,7 @@ async function newTable() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        ui.toast(data.errors || ['Failed to create table.'], 'error');
+        ui.toast(data.errors || ['Could not create the table.'], 'error');
         return;
     }
     await loadTables();

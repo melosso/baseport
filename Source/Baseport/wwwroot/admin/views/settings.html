@@ -28,7 +28,7 @@
                 <div class="setting-row">
                     <div class="setting-label">
                         <label for="settingsLogRetention">Log retention (seconds)</label>
-                        <p class="muted">Audit entries older than this are pruned. 0 disables pruning.</p>
+                        <p class="muted">Number of seconds to keep audit entries. 0 keeps them indefinitely.</p>
                     </div>
                     <input type="number" class="input" id="settingsLogRetention" min="0" />
                 </div>
@@ -103,16 +103,13 @@
             <div class="toolbar">
                 <h2>API reference</h2>
                 <p class="muted">
-                    Introductory content displayed at the top of
-                    <a href="/docs" target="_blank" rel="noopener">the published reference</a>.
+                    Name and introduction of the <a href="/docs" target="_blank" rel="noopener">published reference</a>.
                 </p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsOpenApiEnabled">OpenAPI document</label>
-                    <p class="muted">
-                        Hide the OpenAPI document. Note that this does not disable the underlying API endpoints.
-                    </p>
+                    <p class="muted">Publish the OpenAPI spec. Live endpoints are unchanged.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsOpenApiEnabled" />
@@ -123,9 +120,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsApiTitle">Title</label>
-                    <p class="muted">
-                        Specify the name of the API used in the reference documentation and generated clients.
-                    </p>
+                    <p class="muted">API name in the reference and generated clients.</p>
                 </div>
                 <input
                     type="text"
@@ -138,7 +133,7 @@
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsApiDescription">Description</label>
-                    <p class="muted">Content for the opening section of the reference.</p>
+                    <p class="muted">Introduction shown at the top of the reference.</p>
                 </div>
                 <textarea
                     id="settingsApiDescription"
@@ -155,9 +150,7 @@
         <div class="card">
             <div class="toolbar">
                 <h2>API per table</h2>
-                <p class="muted">
-                    Expose endpoints at <code>/api/v1</code> and control whether they appear in the documentation.
-                </p>
+                <p class="muted">Configure per-table API access and docs.</p>
             </div>
             <ul class="api-table-list" id="apiTableList"></ul>
             <p id="apiTablesEmpty" class="muted empty-hint">No tables.</p>
@@ -165,17 +158,12 @@
         <div class="card">
             <div class="toolbar">
                 <h2>End-user authentication</h2>
-                <p class="muted">
-                    Configure application authentication endpoints at <code>/auth</code> and <code>/api/auth/v1</code>,
-                    separated from administrative console accounts.
-                </p>
+                <p class="muted">Configure app sign-in. Console logins are separate.</p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsPublicAuthEnabled">Enabled</label>
-                    <p class="muted">
-                        Enable public authentication pages and API endpoints. When disabled, both return 404 responses.
-                    </p>
+                    <p class="muted">Allow app users to sign in.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsPublicAuthEnabled" />
@@ -216,7 +204,7 @@
                 <div class="setting-label">
                     <label for="settingsAuthIssuer">Token issuer</label>
                     <p class="muted">
-                        Issuer identifier included in the JWT. Changing this value invalidates all active tokens.
+                        Access token issuer (<code>iss</code>). Changing this invalidates active access tokens.
                     </p>
                 </div>
                 <input type="text" id="settingsAuthIssuer" class="input" maxlength="128" placeholder="baseport" />
@@ -278,12 +266,12 @@
         <div class="card">
             <div class="toolbar">
                 <h2>PostgreSQL</h2>
-                <p class="muted">Read tables with a PostgreSQL client. Tokens travel unencrypted, so keep it local.</p>
+                <p class="muted">Read tables with a PostgreSQL client.</p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsPostgresEnabled">Enabled</label>
-                    <p class="muted">Open the configured network port.</p>
+                    <p class="muted">Allow client connections.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsPostgresEnabled" />
@@ -312,12 +300,12 @@
         <div class="card">
             <div class="toolbar">
                 <h2>SQL Server (TDS)</h2>
-                <p class="muted">Read tables with a SQL Server client. Tokens travel unencrypted, so keep it local.</p>
+                <p class="muted">Read tables with a SQL Server client.</p>
             </div>
             <div class="setting-row">
                 <div class="setting-label">
                     <label for="settingsTdsEnabled">Enabled</label>
-                    <p class="muted">Open the configured network port.</p>
+                    <p class="muted">Allow client connections.</p>
                 </div>
                 <label class="switch">
                     <input type="checkbox" id="settingsTdsEnabled" />
@@ -480,7 +468,7 @@
         <div class="card">
             <div class="toolbar">
                 <h2>Backup settings</h2>
-                <p class="muted">Retention for the archives below.</p>
+                <p class="muted">Manage backup retention.</p>
             </div>
             <div>
                 <div class="setting-row">
