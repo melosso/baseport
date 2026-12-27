@@ -64,13 +64,18 @@ internal static class FormAccess
         if (table.IsProxy && (guarded.Count > 0 || RecordAccess.HasRule(table, Permission.Read) || table.ScopeField.Length > 0))
             return "Proxy forms cannot enforce local read rules on remote rows.";
         if (guarded.Count == 0) return null;
+        if (!authenticated && QueryEngine.Resolve(fields, config[methods.List ? "columns" : "resultFields"]).FirstOrDefault(f => f.IsSensitive) is { } shown)
+            return SensitiveProblem(shown);
         if (methods.Lookup && QueryEngine.Resolve(fields, config["matchFields"]).Any(f => guarded.Contains(f.Name)))
-            return "Lookup cannot match on a field with a read rule.";
+            return "Could not match on a restricted field. Select another field.";
         if (methods.List && (guarded.Contains(config["sortField"]?.ToString() ?? "") ||
             config["filters"] is JsonArray filters && filters.OfType<JsonObject>().Any(f => guarded.Contains(f["field"]?.ToString() ?? ""))))
-            return "Lists cannot filter or sort on fields with read rules.";
+            return "Could not filter or sort on a restricted field. Select another field.";
         return null;
     }
+
+    internal static string SensitiveProblem(FieldDefinition field) =>
+        $"Could not show the sensitive field '{field.Name}' on a public form. Remove the field or require sign-in.";
 
     internal static async Task<AccessCaller?> ResolveAsync(AppDbContext db, HttpContext ctx, bool authenticated)
     {

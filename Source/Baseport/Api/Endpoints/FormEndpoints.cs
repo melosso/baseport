@@ -845,8 +845,10 @@ $$"""
                 return [new("child.reference", child.ComponentId, "columns", "An owned form cannot offer its own records or lines as reference choices.")];
             if (!authenticated && target.ScopeField.Length > 0)
                 return [new("child.scope", child.ComponentId, "config.audience", "Customer-scoped child rows require an authenticated form.")];
+            if (!authenticated && methods.Lookup && VisibleChildColumns(targetFields, block).FirstOrDefault(f => f.IsSensitive) is { } shown)
+                return [new("child.sensitive", child.ComponentId, "columns", FormAccess.SensitiveProblem(shown))];
             if ((methods.Lookup || methods.View) && block.RefField.IsGuarded)
-                return [new("child.readRule", child.ComponentId, "refField", "Child lookup cannot filter on a reference with a read rule.")];
+                return [new("child.readRule", child.ComponentId, "refField", "Could not look up rows by a restricted reference. Select another reference.")];
         }
         return await OrderPricing.CheckAsync(db, form, table, plan, ct) is { } pricing ? [pricing] : [];
     }
