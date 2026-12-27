@@ -21,6 +21,7 @@ const ADMIN_SCRIPTS = [
     'js/sidebar.js',
     'js/schema.js',
     'js/sql.js',
+    'js/api.js',
     'js/accounts.js',
     'js/flow.js',
     'js/actions.js',
@@ -38,6 +39,7 @@ const HTML_PARTS = [
     'admin/views/tables.html',
     'admin/views/forms.html',
     'admin/views/sql.html',
+    'admin/views/api.html',
     'admin/views/schema.html',
     'admin/views/auth.html',
     'admin/views/logs.html',
@@ -885,6 +887,9 @@ test('ConsoleIsMountedUnderAdmin', () => {
         id: 'abc',
         view: 'records'
     });
+    assert.strictEqual(loadRouter('/_/admin/tables/abc/schema').module.parseRoute().view, 'schema');
+    assert.strictEqual(loadRouter('/_/admin/tables/abc').module.parseRoute().view, 'builder');
+    assert.strictEqual(loadRouter('/_/admin/api/api:transactions').module.parseRoute().id, 'api:transactions');
     assert.deepStrictEqual(loadRouter('/_/admin/settings').module.parseRoute(), {
         section: 'settings',
         id: 'host'
@@ -1245,6 +1250,8 @@ test('SignOutTicksOnlyAfterSessionEnds', async () => {
     global.location = { ...previous, reload: () => steps.push('reload') };
     global.ui.confirm = ({ onConfirm }) => onConfirm({});
     global.ui.tick = async () => steps.push('tick');
+    global.SQL_DRAFT = 'draft';
+    global.writeNavStore = () => {};
 
     global.ui.send = async () => null;
     await module.signOut();
@@ -1403,7 +1410,10 @@ test('ToastIsCopyable', () => {
 test('DoubleClickCopiesCell', () => {
     const js = read('ui.js');
     assert.ok(/addEventListener\('dblclick'/.test(js), 'table cells no longer copy on double click');
-    assert.ok(/closest\('\.table td'\)/.test(js), 'the copy shortcut is not scoped to table cells');
+    assert.ok(
+        /closest\('\.table td, \.field-hint\.invalid'\)/.test(js),
+        'the copy shortcut is not scoped to table cells and error lines'
+    );
     assert.ok(
         /querySelector\('button, input, select, textarea, a'\)/.test(js),
         'an action cell copies its button labels'
@@ -1646,6 +1656,8 @@ test('SqlActionsRequireSavedQuery', () => {
     global.parseRoute = () => ({});
     install(['sqlQueryActions', 'sqlInput', 'sqlStatus', 'sqlResult', 'sqlNoData']);
     global.escapeHtml = (s) => String(s == null ? '' : s);
+    global.readNavStore = () => ({});
+    global.writeNavStore = () => {};
     const src = read('js/sql.js');
     eval(src + '\n;global.__sql = { applyQuery, clearQuery };');
     const actions = global.document.getElementById('sqlQueryActions');
@@ -1658,6 +1670,104 @@ test('SqlActionsRequireSavedQuery', () => {
     assert.ok(!actions.classList.contains('hidden'), 'query actions hidden while a query is open');
     global.__sql.clearQuery();
     assert.ok(actions.classList.contains('hidden'), 'query actions visible again after clearing');
+});
+
+test('AdminPagesShareOneTitle', () => {
+    for (const page of ['admin/_shell.html', 'admin/_auth.html'])
+        assert.strictEqual(read(page).match(/<title>(.*?)<\/title>/)[1], 'Baseport', page);
+});
+
+test('ConsoleIdsAreUnique', () => {
+    const dir = path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'admin');
+    const pages = ['_shell.html', '_footer.html', ...fs.readdirSync(path.join(dir, 'views')).map((f) => `views/${f}`)];
+    const ids = pages.flatMap((f) => [...read(`admin/${f}`).matchAll(/\sid=['"]([^'"]+)['"]/g)].map((m) => m[1]));
+    assert.deepStrictEqual(
+        ids.filter((id, i) => ids.indexOf(id) !== i),
+        [],
+        'two views share an id, so one of them shows the other'
+    );
+});
+
+test('ApiExplorerReadsPublishedDocument', () => {
+    const module = {};
+    global.location = { ...global.location, origin: 'https://base.example' };
+    eval(
+        read('js/api.js') +
+            '\n;module.groupApi = groupApi; module.apiFields = apiFields; module.apiCurl = apiCurl; module.use = (s) => (apiSpec = s);'
+    );
+    const create = {
+        tags: ['orders'],
+        security: [{ ApiToken: [] }],
+        requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Orders' } } } }
+    };
+    const spec = {
+        tags: [{ name: 'ns:sales', kind: 'nav' }, { name: 'orders' }, { name: 'empty' }],
+        paths: { '/api/v1/orders/records': { post: create } },
+        components: {
+            schemas: {
+                Orders: {
+                    type: 'object',
+                    required: ['Status'],
+                    properties: {
+                        Status: { type: 'string', enum: ["it's open"] },
+                        Lines: { type: 'array', items: { type: 'object', properties: { Qty: { type: 'number' } } } },
+                        Code: { type: 'string', readOnly: true }
+                    }
+                }
+            }
+        }
+    };
+    module.use(spec);
+    const groups = module.groupApi(spec);
+    assert.deepStrictEqual(
+        groups.map((g) => g.name),
+        ['orders']
+    );
+
+    const schema = create.requestBody.content['application/json'].schema;
+    assert.deepStrictEqual(
+        module.apiFields(schema).map((f) => f.slice(0, 3)),
+        [
+            ['Status', "it's open", true],
+            ['Lines', 'object[]', false],
+            ['Lines[].Qty', 'number', false],
+            ['Code', 'string', false]
+        ]
+    );
+
+    const curl = module.apiCurl(groups[0].operations[0], { type: 'application/json', schema });
+    assert.ok(curl.startsWith("curl -X POST 'https://base.example/api/v1/orders/records'"));
+    assert.ok(curl.includes("it'\\''s open"), 'a quote in a sample breaks the shell command');
+    assert.ok(!curl.includes('Code'), 'the sample sends a field the server computes');
+});
+
+test('SqlDraftSurvivesOpeningSavedQuery', () => {
+    const { install } = require('./dom-stub');
+    global.renderBreadcrumb = () => {};
+    global.parseRoute = () => ({});
+    global.navigate = () => {};
+    global.currentTables = [{ name: 'Orders' }, { name: 'sample-unicode', fields: [{ name: 'Title' }] }];
+    install(['sqlQueryActions', 'sqlInput', 'sqlStatus', 'sqlResult', 'sqlNoData']);
+    const store = {};
+    global.writeNavStore = (key, value) => (store[key] = value);
+    global.readNavStore = (key) => store[key] || {};
+    eval(read('js/sql.js') + '\n;global.__sql = { applyQuery, clearQuery, newQuery, keepSqlDraft, sqlHintTables };');
+    const input = global.document.getElementById('sqlInput');
+    input.value = 'select draft';
+    global.__sql.keepSqlDraft();
+    global.__sql.applyQuery({ id: 'q1', name: 'Counts', sql: 'select saved' });
+    global.__sql.keepSqlDraft();
+    assert.strictEqual(input.value, 'select saved');
+    global.__sql.newQuery();
+    global.__sql.clearQuery();
+    assert.strictEqual(input.value, 'select draft', 'the unsaved query is gone');
+    global.__sql.newQuery();
+    global.__sql.clearQuery();
+    assert.strictEqual(input.value, '', 'New query on an unsaved query does not start over');
+    assert.deepStrictEqual(global.__sql.sqlHintTables(), {
+        Orders: ['_created_at', '_updated_at', '_id'],
+        '"sample-unicode"': ['Title', '_created_at', '_updated_at', '_id']
+    });
 });
 
 test('FormEditorHasDeleteAction', () => {
@@ -1971,8 +2081,15 @@ test('ReferenceDocumentsPublishedSpec', () => {
 test('MicrocopyFollowsOneStandard', () => {
     const files = fs.readdirSync(path.join(wwwroot, 'js')).filter((f) => f.endsWith('.js'));
     for (const file of ['ui.js', 'forms.js', 'embed.js', ...files.map((f) => 'js/' + f)])
-        for (const banned of [/[a-z]\(s\)[ .,;]/, /Leave empty/, /could(n't| not) be (saved|created|deleted|started|read|imported)/, /Something went wrong/])
-            for (const line of read(file).split('\n').filter((l) => /['"`]/.test(l) && !/=>/.test(l)))
+        for (const banned of [
+            /[a-z]\(s\)[ .,;]/,
+            /Leave empty/,
+            /could(n't| not) be (saved|created|deleted|started|read|imported)/,
+            /Something went wrong/
+        ])
+            for (const line of read(file)
+                .split('\n')
+                .filter((l) => /['"`]/.test(l) && !/=>/.test(l)))
                 assert.ok(!banned.test(line), `${file}: ${line.trim()}`);
 });
 
@@ -3394,6 +3511,7 @@ function loadSidebar() {
     global.actionSession = null;
     global.savedQueries = [];
     global.currentQueryId = null;
+    global.apiGroupName = '';
     global.settingsCurrentPage = 'host';
 
     const js = read('js/sidebar.js');
@@ -3486,6 +3604,7 @@ test('SectionListOnlyDocksBesideEditors', () => {
         assert.strictEqual(dock({ section, id: 'example' }, false), false);
     }
     assert.strictEqual(dock({ section: 'sql' }, true), true);
+    assert.strictEqual(dock({ section: 'api' }, true), true);
     assert.strictEqual(dock({ section: 'settings', id: 'host' }, false), false);
 });
 
@@ -3957,7 +4076,11 @@ test('BackClosesInnermostDialog', () => {
 test('SidebarNameKeepsTheSpaceAtItsSplit', () => {
     const css = read('app.css');
     for (const part of ['head', 'tail'])
-        assert.match(css, new RegExp(`\\.nav-label-${part} \\{[^}]*white-space: pre;`), `the ${part} drops an outer space`);
+        assert.match(
+            css,
+            new RegExp(`\\.nav-label-${part} \\{[^}]*white-space: pre;`),
+            `the ${part} drops an outer space`
+        );
 });
 
 let stray = 0;

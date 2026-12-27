@@ -8,6 +8,7 @@ public sealed class FragmentRowTests : FormTestHost
 {
     private const string RecordsFragment = "/api/_admin/fragments/records/{tableId}";
     private const string IndexesFragment = "/api/_admin/fragments/indexes/{tableId}";
+    private const string SchemaFragment = "/api/_admin/fragments/schema/{tableId}";
     private const string ActionsFragment = "/api/_admin/fragments/actions";
     private const string LogsFragment = "/api/_admin/fragments/logs";
     private const string SqlFragment = "/api/_admin/fragments/sql";
@@ -56,6 +57,23 @@ public sealed class FragmentRowTests : FormTestHost
     [Fact]
     public async Task IndexesOfUnknownTableAreNotFound() =>
         AssertStatus(404, await SendAsync("GET", IndexesFragment, "missing"));
+
+    [Fact]
+    public async Task SchemaShowsColumnsAndEscapesNames()
+    {
+        await using var db = TestDb.Open(Connection);
+        var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Orders<b>", Fields = [Field("<img src=x>", "text")] };
+        db.Tables.Add(table);
+        await db.SaveChangesAsync(Ct);
+
+        var response = await SendAsync("GET", SchemaFragment, table.Id);
+
+        AssertStatus(200, response);
+        var html = response.Body!.GetValue<string>();
+        Assert.Contains("CREATE TABLE &quot;Orders&lt;b&gt;&quot;", html);
+        Assert.DoesNotContain("<img", html);
+        AssertStatus(404, await SendAsync("GET", SchemaFragment, "missing"));
+    }
 
     [Fact]
     public async Task ActionRowsAreFilteredByTable()

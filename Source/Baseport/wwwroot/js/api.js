@@ -1,0 +1,191 @@
+/* API explorer: the published OpenAPI document, in the console */
+
+const API_METHODS = ['get', 'post', 'patch', 'put', 'delete'];
+const API_SCHEMES = { ApiToken: 'an API token', UserJwt: 'a signed-in user' };
+const API_MAX_DEPTH = 5;
+
+let apiSpec = null;
+let apiGroups = [];
+let apiGroupName = '';
+
+async function loadApi(name) {
+    const spec = await ui.send('/api/openapi.json', { failure: 'Could not load the API.' });
+    if (!spec || currentSection !== 'api' || parseRoute().id !== name) return;
+    apiSpec = spec;
+    apiGroups = groupApi(spec);
+    if (name && !apiGroups.some((g) => g.name === name)) return navigate('/api', { replace: true });
+    apiGroupName = name || '';
+    document.getElementById('apiVersion').textContent = `Version ${spec.info.version}`;
+    renderApi();
+}
+
+function groupApi(spec) {
+    const groups = (spec.tags || [])
+        .filter((t) => t.kind !== 'nav')
+        .map((t) => ({ name: t.name, title: t.summary || t.name, description: t.description || '', operations: [] }));
+    for (const [path, item] of Object.entries(spec.paths || {}))
+        for (const method of API_METHODS) {
+            const group = item[method] && groups.find((g) => g.name === item[method].tags?.[0]);
+            if (group) group.operations.push({ ...item[method], method: method.toUpperCase(), path });
+        }
+    return groups.filter((g) => g.operations.length);
+}
+
+function renderApi() {
+    const shown = apiGroups.filter((g) => !apiGroupName || g.name === apiGroupName);
+    const list = document.getElementById('apiList');
+    if (!shown.length) {
+        list.replaceChildren(
+            ui.el('p', 'muted empty-hint', { textContent: 'Publish a table to see its endpoints here.' })
+        );
+        return;
+    }
+    list.replaceChildren(
+        ...shown.map((group) => {
+            const section = ui.el('section', 'api-group');
+            section.append(ui.el('h2', '', { textContent: group.title }));
+            if (group.description) section.append(apiText('muted', group.description));
+            section.append(...group.operations.map(apiOperation));
+            return section;
+        })
+    );
+}
+
+function apiOperation(op) {
+    const row = ui.el('details', 'api-op');
+    const head = ui.el('summary');
+    head.append(
+        ui.el('span', 'api-caret', { innerHTML: ui.icon('caret-right') }),
+        ui.el('code', 'api-method', { textContent: op.method }),
+        ui.el('code', 'api-path', { textContent: op.path }),
+        ui.el('span', 'muted', { textContent: op.summary || '' })
+    );
+    row.append(head);
+    row.addEventListener('toggle', () => row.childElementCount === 1 && row.append(apiDetails(op)), { once: true });
+    return row;
+}
+
+function apiDetails(op) {
+    const body = ui.el('div', 'api-details');
+    const access = (op.security || []).flatMap((s) => Object.keys(s)).map((s) => API_SCHEMES[s] || s);
+    if (op.description) body.append(apiText('', op.description));
+    body.append(
+        ui.el('p', 'muted', { textContent: access.length ? `Needs ${access.join(' or ')}.` : 'Open to anyone.' })
+    );
+
+    const input = apiContent(op.requestBody);
+    const success = Object.entries(op.responses || {}).find(([status]) => status.startsWith('2'));
+    const parameters = (op.parameters || []).map((p) => [
+        p.name,
+        `${apiType(p.schema)}, ${p.in}`,
+        p.required,
+        p.description
+    ]);
+    apiTable(body, 'Parameters', ['Name', 'Type', 'Required', 'Description'], parameters);
+    apiTable(body, 'Request body', ['Field', 'Type', 'Required', 'Description'], apiFields(input?.schema));
+    apiTable(
+        body,
+        'Response',
+        ['Field', 'Type', 'Always set', 'Description'],
+        apiFields(apiContent(success?.[1])?.schema)
+    );
+    apiTable(
+        body,
+        'Status codes',
+        ['Code', 'Meaning'],
+        Object.entries(op.responses || {}).map(([status, r]) => [status, r.description])
+    );
+
+    const command = apiCurl(op, input);
+    body.append(
+        ui.el('h3', '', { textContent: 'Example' }),
+        ui.copyable(ui.el('pre', 'code-block', { textContent: command }), command)
+    );
+    return body;
+}
+
+// Descriptions are markdown. Only inline code is worth rendering here.
+function apiText(className, text, tag = 'p') {
+    const node = ui.el(tag, className);
+    text.split('`').forEach((part, i) => node.append(i % 2 ? ui.el('code', '', { textContent: part }) : part));
+    return node;
+}
+
+function apiTable(parent, title, columns, rows) {
+    if (!rows.length) return;
+    const table = ui.el('table', 'table');
+    const head = table.createTHead().insertRow();
+    columns.forEach((c) => head.append(ui.el('th', '', { textContent: c })));
+    const tbody = table.createTBody();
+    for (const cells of rows) {
+        const tr = tbody.insertRow();
+        cells.forEach((value, i) => {
+            const text = value === true ? 'Yes' : value || '';
+            tr.insertCell().append(i ? apiText('', text, 'span') : ui.el('code', '', { textContent: text }));
+        });
+    }
+    const wrap = ui.el('div', 'table-wrap');
+    wrap.append(table);
+    parent.append(ui.el('h3', '', { textContent: title }), wrap);
+}
+
+function apiContent(part) {
+    const [type, media] = Object.entries(part?.content || {})[0] || [];
+    return media && { type, schema: media.schema };
+}
+
+function apiResolve(schema) {
+    return schema?.$ref ? apiSpec.components.schemas[schema.$ref.split('/').pop()] || {} : schema || {};
+}
+
+function apiType(schema) {
+    const s = apiResolve(schema);
+    if (s.enum) return s.enum.filter((v) => v !== null).join(' | ');
+    const type = [s.type || 'any']
+        .flat()
+        .filter((t) => t !== 'null')
+        .join(' | ');
+    if (type === 'array') return `${apiType(s.items)}[]`;
+    return s.format ? `${type} (${s.format})` : type;
+}
+
+function apiFields(schema, prefix = '', depth = 0) {
+    const s = apiResolve(schema);
+    if (s.type === 'array') return apiFields(s.items, `${prefix}[]`, depth);
+    if (depth >= API_MAX_DEPTH) return [];
+    return Object.entries(s.properties || {}).flatMap(([key, value]) => {
+        const name = prefix ? `${prefix}.${key}` : key;
+        const field = apiResolve(value);
+        return [
+            [name, apiType(value), (s.required || []).includes(key), value.description || field.description],
+            ...apiFields(value, name, depth + 1)
+        ];
+    });
+}
+
+function apiSample(schema, depth = 0) {
+    const s = apiResolve(schema);
+    if (s.example !== undefined) return s.example;
+    if (s.default !== undefined) return s.default;
+    if (s.enum) return s.enum[0];
+    const type = [s.type].flat()[0];
+    if (type === 'array') return depth < API_MAX_DEPTH ? [apiSample(s.items, depth + 1)] : [];
+    if (type === 'object')
+        return Object.fromEntries(
+            Object.entries(depth < API_MAX_DEPTH ? s.properties || {} : {})
+                .filter(([, value]) => !apiResolve(value).readOnly)
+                .map(([key, value]) => [key, apiSample(value, depth + 1)])
+        );
+    return { boolean: true, integer: 1, number: 1 }[type] ?? s.format ?? 'text';
+}
+
+function apiCurl(op, input) {
+    const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+    const base = new URL(apiSpec.servers?.[0]?.url || '/', location.origin).href.replace(/\/$/, '');
+    const parts = [`curl -X ${op.method} ${quote(base + op.path)}`];
+    if (op.security?.length) parts.push(`-H 'Authorization: Bearer YOUR_TOKEN'`);
+    if (input?.type === 'multipart/form-data') parts.push(`-F 'file=@photo.jpg'`);
+    else if (input)
+        parts.push(`-H 'Content-Type: ${input.type}'`, `-d ${quote(JSON.stringify(apiSample(input.schema), null, 2))}`);
+    return parts.join(' \\\n  ');
+}

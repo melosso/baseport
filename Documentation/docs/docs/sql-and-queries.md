@@ -5,7 +5,9 @@ description: "Read-only SQL console, saved queries, and scheduled queries with w
 
 # SQL and scheduled queries
 
-The **SQL** console runs read-only queries against the live database.
+The **SQL** console runs read-only queries against the live database. **Execute** runs the text in the editor, saved or not.
+
+The browser keeps a new query you have not saved. Select **New query** again to start over. Signing out removes it. Double-click an error to copy it.
 
 ## Accepted statements
 
@@ -18,7 +20,7 @@ One statement that starts with `SELECT`, `PRAGMA`, `EXPLAIN`, `WITH` or `VALUES`
 
 ## Tables and columns
 
-Each table is also a view under its own name, with the system columns `_id`, `_created_at` and `_updated_at` followed by its fields. Reference fields join on `_id`:
+Each table is also a view under its own name, with its fields followed by the system columns `_created_at`, `_updated_at` and `_id`. Quote a name that contains anything other than letters, digits and underscores, such as `"stock-levels"`. Reference fields join on `_id`:
 
 ```sql
 SELECT c.Country, COUNT(DISTINCT o._id) AS orders

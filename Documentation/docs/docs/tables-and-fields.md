@@ -58,6 +58,18 @@ Forms, the REST API and the console use the same validation.
 
 `Pattern` is a regular expression with a 100 millisecond timeout. A pattern that is too slow on ordinary input is rejected when the field is saved.
 
+## Schema
+
+The **Schema** tab of a table lists its columns, SQL types and constraints, and shows them as a `CREATE TABLE` statement. The names match the ones you query on the **SQL** page.
+
+The statement is for reference. Baseport keeps records as JSON and checks the constraints itself.
+
+## Changing a field
+
+- **Rename**: Baseport updates the stored values, expressions, access rules, imports, and the drafts and unpublished forms that use the field.
+- **Delete**: refused while a rule, expression, import or form still uses the field. The error names each one.
+- A published form keeps its fields. Unpublish it or publish a version without the field first.
+
 ## Allowed changes
 
 **Allowed changes** limits how the value of a select field changes, such as an order status. It contains one value per line:

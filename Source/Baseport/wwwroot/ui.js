@@ -180,7 +180,7 @@ const ui = (() => {
     }
 
     document.addEventListener('dblclick', (ev) => {
-        const cell = ev.target.closest && ev.target.closest('.table td');
+        const cell = ev.target.closest && ev.target.closest('.table td, .field-hint.invalid');
         if (!cell || cell.querySelector('button, input, select, textarea, a')) return;
         copyValue(cell.innerText);
     });

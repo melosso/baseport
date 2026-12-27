@@ -1856,6 +1856,12 @@ code {
     white-space: nowrap;
 }
 
+.chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
 .badge-blue {
     background: hsl(var(--chip-blue));
 }
@@ -1945,6 +1951,75 @@ code {
 
 .toolbar:empty {
     display: none;
+}
+
+.api-group {
+    padding: 1rem 0.75rem;
+}
+
+.api-group h2,
+.api-group h3 {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+}
+
+.api-group > p {
+    margin: 0.25rem 0 0.5rem;
+    max-width: 75ch;
+}
+
+.api-op {
+    border-bottom: 1px solid hsl(var(--border));
+}
+
+.api-op > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding: 0.5rem 0;
+    cursor: pointer;
+}
+
+.api-caret {
+    align-self: center;
+    color: hsl(var(--muted-foreground));
+}
+
+.api-op[open] .api-caret {
+    transform: rotate(90deg);
+}
+
+.api-method {
+    width: 3.75rem;
+    font-weight: 600;
+}
+
+.api-path {
+    overflow-wrap: anywhere;
+}
+
+.api-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0 0 1.25rem 1.75rem;
+    user-select: text;
+}
+
+.api-details p {
+    margin: 0;
+}
+
+.api-details td:last-child {
+    min-width: 16rem;
+    white-space: normal;
+}
+
+.api-details h3 {
+    margin-top: 0.75rem;
 }
 
 .empty-hint {

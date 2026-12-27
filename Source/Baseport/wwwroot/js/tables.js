@@ -51,6 +51,14 @@ function reloadTableSections() {
     return Promise.all(Object.keys(TABLE_SECTIONS).map((id) => loadTableSection(document.getElementById(id))));
 }
 
+async function loadTableSchema() {
+    const loaded = await ui.fragment('tableSchema', `/api/_admin/fragments/schema/${currentTablePublicId}`, {
+        failure: 'Could not load the schema.'
+    });
+    const sql = document.querySelector('#tableSchema pre');
+    if (loaded && sql) sql.replaceWith(ui.copyable(sql.cloneNode(true), sql.textContent));
+}
+
 function newTableAction() {
     return newAction(currentTablePublicId);
 }
@@ -784,8 +792,7 @@ function openFieldEditor(fieldId) {
     if (f.dataType === 'systemid' || hasData) {
         typeRow.querySelector('.combobox-box input[type="text"]').disabled = true;
         typeRow.querySelector('.combobox-chip-remove').classList.add('hidden');
-        if (hasData)
-            typeRow.title = 'A field with data cannot change type.';
+        if (hasData) typeRow.title = 'A field with data cannot change type.';
     }
     typeSel.onchange = () => syncFeConfig();
     wrap.appendChild(typeRow);

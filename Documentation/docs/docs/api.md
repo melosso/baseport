@@ -9,7 +9,7 @@ Every route under `/api/v1` requires a [bearer token](/docs/authentication): an 
 
 ## OpenAPI document
 
-Each instance has an OpenAPI 3.2 document at `/api/openapi.json`, rendered at `/docs`. The document contains the enabled record, authentication, bucket and transaction routes. `info.version` is the Baseport version.
+Each instance has an OpenAPI 3.2 document at `/api/openapi.json`, rendered at `/docs`. The **API** section of the console lists the same endpoints with their fields, status codes and a `curl` example. The document contains the enabled record, authentication, bucket and transaction routes. `info.version` is the Baseport version.
 
 - If the document is off in **Settings**: it returns `404`. The `/api/v1` routes are not affected.
 - Limit: 60 requests per minute per client, shared with `/api/auth/v1/jwks.json`.
@@ -28,6 +28,8 @@ Each instance has an OpenAPI 3.2 document at `/api/openapi.json`, rendered at `/
 | `DELETE` | `/api/v1/{apiName}/records/{id}`   | Delete                            |
 | `GET`    | `/api/v1/{apiName}/subscribe`      | Server-Sent Events for the table  |
 | `GET`    | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
+
+A quiet stream sends a `: keep-alive` comment every 25 seconds, so proxies leave it open. JSON bodies on record routes are limited to 4 MB.
 
 ::: warning
 The server closes a stream on a restart and if more than 256 events are waiting for the client. Missed events are not sent again. To recover without a gap:

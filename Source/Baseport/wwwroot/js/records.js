@@ -471,6 +471,7 @@ async function refreshAll() {
     const table = currentTables.find((x) => x.id === currentTablePublicId);
     if (table) renderFields(table.fields);
     reloadTableSections();
+    if (parseRoute().view === 'schema') loadTableSchema();
     loadRecords();
 }
 

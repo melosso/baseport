@@ -13,6 +13,12 @@ function setSqlValue(sql) {
     else document.getElementById('sqlInput').value = sql;
 }
 
+const SQL_DRAFT = 'baseport.sql.draft';
+
+function keepSqlDraft() {
+    if (!currentQueryId) writeNavStore(SQL_DRAFT, { sql: sqlValue() });
+}
+
 // fetch only when needed.
 let codeMirrorLoad = null;
 
@@ -32,6 +38,7 @@ async function initSqlEditor() {
     if (sqlEditor) return;
     const ta = document.getElementById('sqlInput');
     if (!ta) return;
+    ta.addEventListener('input', keepSqlDraft);
     await loadCodeMirror().catch(() => {});
     if (sqlEditor || typeof CodeMirror === 'undefined') return;
     sqlEditor = CodeMirror.fromTextArea(ta, {
@@ -49,6 +56,7 @@ async function initSqlEditor() {
             }
         }
     });
+    sqlEditor.on('change', keepSqlDraft);
     sqlEditor.on('keyup', (cm, e) => {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key === ' ' || e.key === '.')
@@ -62,12 +70,12 @@ async function initSqlEditor() {
 function sqlHintTables() {
     return Object.fromEntries(
         currentTables.map((t) => [
-            t.name,
+            /^\w+$/.test(t.name) ? t.name : `"${t.name.replaceAll('"', '""')}"`,
             [
-                '_id',
+                ...(t.fields || []).filter((f) => f.dataType !== 'password').map((f) => f.name),
                 '_created_at',
                 '_updated_at',
-                ...(t.fields || []).filter((f) => f.dataType !== 'password').map((f) => f.name)
+                '_id'
             ]
         ])
     );
@@ -177,13 +185,14 @@ async function runScheduleNow() {
 }
 
 function newQuery() {
+    if (!currentQueryId) writeNavStore(SQL_DRAFT, {});
     navigate('/sql');
 }
 
 function clearQuery() {
     currentQueryId = null;
     currentQueryName = '';
-    setSqlValue('');
+    setSqlValue(readNavStore(SQL_DRAFT).sql || '');
     clearSqlOutput();
     syncQueryActions();
     renderBreadcrumb(parseRoute());
@@ -219,6 +228,7 @@ async function saveQuery() {
         showSqlError((data.errors || ['Could not save the query.']).join(' '));
         return;
     }
+    if (!currentQueryId) writeNavStore(SQL_DRAFT, {});
     currentQueryId = data.id;
     currentQueryName = data.name;
     renderSchedule(data);

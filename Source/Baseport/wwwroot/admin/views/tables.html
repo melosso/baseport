@@ -57,6 +57,7 @@
                 <button class="seg-btn" data-view="records" data-click="setView" data-args='["records"]'>
                     Records
                 </button>
+                <button class="seg-btn" data-view="schema" data-click="setView" data-args='["schema"]'>Schema</button>
             </div>
             <div class="search-box" data-view-only="records">
                 <i class="ph ph-magnifying-glass" aria-hidden="true"></i
@@ -287,6 +288,8 @@
                     </details>
                 </div>
             </div>
+
+            <div id="tableSchema" class="card hidden"></div>
 
             <div id="recordsView" class="hidden">
                 <div id="recordsProxyNote" class="muted empty-hint hidden"></div>
