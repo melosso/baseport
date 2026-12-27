@@ -49,6 +49,7 @@ Operations the console refuses (see [Authentication](/docs/authentication#cli-on
 | `accounts demote <account>`               | Make a consumer; the last enabled admin is refused   |
 | `accounts password <account> <pw>`        | Set a single-use password and revoke sessions        |
 | `accounts rename <account> <new>`         | Change the username                                  |
+| `accounts scope <account> <value>`        | Set the customer scope; an empty value removes it    |
 | `accounts link <account> <key> <subject>` | Attach a single sign-on identity and revoke sessions |
 | `accounts unlink <account>`               | Remove it; refused when the account has no password  |
 | `accounts totp-reset <account>`           | Remove two-factor sign-in and revoke sessions        |

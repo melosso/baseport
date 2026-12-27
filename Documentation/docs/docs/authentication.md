@@ -137,6 +137,7 @@ baseport accounts promote <account>
 baseport accounts demote <account>
 baseport accounts password <account> <pw>
 baseport accounts rename <account> <new>
+baseport accounts scope <account> <value>
 baseport accounts totp-reset <account>
 ```
 
