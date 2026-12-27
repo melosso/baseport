@@ -31,4 +31,4 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
 BASE_URL="$BASE_URL" ADMIN_USER="$ADMIN_USER" ADMIN_PASSWORD="$ADMIN_PASSWORD" \
 ADMIN_NEW_PASSWORD="$ADMIN_NEW_PASSWORD" \
-python3 "$HERE/Scripts/populate.py" --db "$DB_PATH" --scale "$SCALE" ${REST[@]+"${REST[@]}"}
+python3 "$HERE/Scripts/demo/populate.py" --db "$DB_PATH" --scale "$SCALE" ${REST[@]+"${REST[@]}"}

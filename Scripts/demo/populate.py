@@ -43,7 +43,7 @@ USER = os.environ.get("ADMIN_USER") or os.environ.get("ADMIN_USERNAME", "")
 PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 NEW_PASSWORD = os.environ.get("ADMIN_NEW_PASSWORD", "baseport-dev-password")
 
-DEFAULT_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+DEFAULT_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                           "Source", "Baseport", "baseport.db")
 VOLUMES = {"products": 80, "customers": 4_000, "orders": 40_000, "lines": 250_000,
            "shipments": 30_000}

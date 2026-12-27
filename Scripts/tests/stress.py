@@ -5,8 +5,8 @@ Seeds a table over HTTP, bulk-inserts records straight into SQLite (100k rows
 through the API would take longer than the measurement), then reports
 p50/p95/p99 per scenario.
 
-    python3 Scripts/stress.py --rows 100000
-    python3 Scripts/stress.py --rows 1000 --label before-generated-columns
+    python3 Scripts/tests/stress.py --rows 100000
+    python3 Scripts/tests/stress.py --rows 1000 --label before-generated-columns
 """
 
 import argparse, http.client, json, os, random, sqlite3, statistics, string, sys, time

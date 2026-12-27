@@ -1,5 +1,5 @@
 #:sdk Microsoft.NET.Sdk.Web
-#:project ../Source/Baseport/Baseport.csproj
+#:project ../../Source/Baseport/Baseport.csproj
 #:property PublishAot=false
 #:property NuGetAudit=false
 

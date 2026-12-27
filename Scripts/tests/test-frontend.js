@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { install, element } = require('./dom-stub');
 
-const SRC = path.join(__dirname, '..', 'Source', 'Baseport');
+const SRC = path.join(__dirname, '..', '..', 'Source', 'Baseport');
 const wwwroot = path.join(SRC, 'wwwroot');
 const readSource = (...parts) => {
     const file = path.join(SRC, ...parts);
@@ -1678,7 +1678,7 @@ test('AdminPagesShareOneTitle', () => {
 });
 
 test('ConsoleIdsAreUnique', () => {
-    const dir = path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'admin');
+    const dir = path.join(__dirname, '..', '..', 'Source', 'Baseport', 'wwwroot', 'admin');
     const pages = ['_shell.html', '_footer.html', ...fs.readdirSync(path.join(dir, 'views')).map((f) => `views/${f}`)];
     const ids = pages.flatMap((f) => [...read(`admin/${f}`).matchAll(/\sid=['"]([^'"]+)['"]/g)].map((m) => m[1]));
     assert.deepStrictEqual(
@@ -2099,7 +2099,7 @@ test('ReferenceIsServedLocally', () => {
     assert.ok(docs.includes("src='/js/vendor/scalar-api-reference.js'"), 'the vendored Scalar bundle is not loaded');
     assert.ok(
         fs.existsSync(path.join(wwwroot, 'js/vendor/scalar-api-reference.js')),
-        'the vendored bundle is missing; run Scripts/pull-vendors.sh'
+        'the vendored bundle is missing; run Scripts/build/pull-vendors.sh'
     );
     assert.ok(/withDefaultFonts:\s*false/.test(docs), 'Scalar would fetch fonts from fonts.scalar.com');
     assert.ok(/proxyUrl:\s*''/.test(docs), 'Scalar would route try-it requests through proxy.scalar.com');
@@ -2178,7 +2178,10 @@ test('EndpointSheetIsShared', () => {
 });
 
 test('RenderExpressionCannotInject', () => {
-    const embed = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'embed.js'), 'utf8');
+    const embed = fs.readFileSync(
+        path.join(__dirname, '..', '..', 'Source', 'Baseport', 'wwwroot', 'embed.js'),
+        'utf8'
+    );
 
     assert.ok(!/innerHTML\s*=\s*renderCell/.test(embed), 'renderCell output is assigned straight to innerHTML again');
     assert.ok(
@@ -2196,8 +2199,14 @@ test('RenderExpressionCannotInject', () => {
 });
 
 test('SqlEditorIsCreatedWhenVisible', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'js', 'sql.js'), 'utf8');
-    const core = fs.readFileSync(path.join(__dirname, '..', 'Source', 'Baseport', 'wwwroot', 'js', 'core.js'), 'utf8');
+    const sql = fs.readFileSync(
+        path.join(__dirname, '..', '..', 'Source', 'Baseport', 'wwwroot', 'js', 'sql.js'),
+        'utf8'
+    );
+    const core = fs.readFileSync(
+        path.join(__dirname, '..', '..', 'Source', 'Baseport', 'wwwroot', 'js', 'core.js'),
+        'utf8'
+    );
 
     assert.ok(!/^initSqlEditor\(\);\s*$/m.test(sql), 'initSqlEditor runs at load again, before the view is visible');
     assert.ok(/sql:\s*async[^}]*initSqlEditor\(\)/s.test(core), 'the sql route no longer builds the editor');

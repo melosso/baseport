@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs install.sh against stand-ins for systemctl, curl and the Baseport binary. Usage: bash Scripts/test-install.sh
+# Runs install.sh against stand-ins for systemctl, curl and the Baseport binary. Usage: bash Scripts/tests/test-install.sh
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -60,7 +60,7 @@ update() {
   if [ "$1" = "OFFLINE" ]; then touch "$T/offline"; fi
   if [ "$1" = "TAMPERED" ]; then echo x >> "$T/release/Baseport-v2-linux-x64.tar.gz"; fi
   RC=0
-  PATH="$ROOT/fake:$PATH" BASEPORT_VERSION="${3-v2}" BASEPORT_DIR="$T/dir" BASEPORT_BIN="$T/bin" bash "$HERE/install.sh" > "$T/out" 2>&1 < /dev/null || RC=$?
+  PATH="$ROOT/fake:$PATH" BASEPORT_VERSION="${3-v2}" BASEPORT_DIR="$T/dir" BASEPORT_BIN="$T/bin" bash "$HERE/../install.sh" > "$T/out" 2>&1 < /dev/null || RC=$?
 }
 
 check() {

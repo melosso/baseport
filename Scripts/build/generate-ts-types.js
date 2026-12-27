@@ -16,7 +16,7 @@ function parseArgs(argv) {
 
 async function main() {
     const args = parseArgs(process.argv.slice(2));
-    const root = path.join(__dirname, '..');
+    const root = path.join(__dirname, '..', '..');
     const outPath = path.isAbsolute(args.out) ? args.out : path.join(root, args.out);
     const url = `${args.baseportUrl.replace(/\/$/, '')}/api/openapi.json`;
 

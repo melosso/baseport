@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { firefox } = require('playwright');
 
-// node Scripts/test-form-editor.js --width=375 runs one width, so both can run at the same time.
+// node Scripts/tests/test-form-editor.js --width=375 runs one width, so both can run at the same time.
 const only = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8));
 const before = process.argv.includes('--baseline');
 let legacy = before;
@@ -19,7 +19,7 @@ const html = () =>
         .replace(/<script src=['"]\/js\/(auth|connection).js['"]><\/script>/g, '');
 const output = 'TestResults/form-editor';
 fs.mkdirSync(output, { recursive: true });
-const host = spawn('dotnet', ['run', '--no-build', '--file', 'Scripts/FormBrowser.cs'], {
+const host = spawn('dotnet', ['run', '--no-build', '--file', 'Scripts/tests/FormBrowser.cs'], {
     stdio: ['pipe', 'pipe', 'inherit']
 });
 const lines = require('node:readline').createInterface({ input: host.stdout })[Symbol.asyncIterator]();

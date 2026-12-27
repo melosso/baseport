@@ -8,7 +8,7 @@ onboard it.
 Run:
     pip install -r requirements.txt
     cp .env.example .env      # optional, every value has a default
-    uvicorn app.main:app --reload --port 8100 --app-dir Scripts/demo-api
+    uvicorn app.main:app --reload --port 8100 --app-dir Scripts/demo/demo-api
 """
 
 from uuid import uuid4

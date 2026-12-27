@@ -9,8 +9,8 @@ library only, reads form ids straight out of baseport.db (no admin login needed)
                          to a dedicated order page, plus place-order and sign-up
     wms.site.com         the ops-facing site: the open-orders worklist
 
-    python3 Scripts/bootstrap-sites.py
-    python3 Scripts/bootstrap-sites.py --baseport-url http://localhost:5000
+    python3 Scripts/demo/bootstrap-sites.py
+    python3 Scripts/demo/bootstrap-sites.py --baseport-url http://localhost:5000
 """
 
 import argparse
@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "Source" / "Baseport" / "baseport.db"
+DEFAULT_DB = Path(__file__).resolve().parents[2] / "Source" / "Baseport" / "baseport.db"
 
 SITES = {
     "customers.site.com": {

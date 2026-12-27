@@ -8,7 +8,7 @@ Since every Baseport instance has custom tables, there is no generic TypeScript 
 2. Run the generator script:
 
 ```bash
-node Scripts/generate-ts-types.js --baseport-url http://localhost:5000
+node Scripts/build/generate-ts-types.js --baseport-url http://localhost:5000
 ```
 
 This creates a local `types.d.ts` file describing your tables. Re-run this command whenever your schema changes.

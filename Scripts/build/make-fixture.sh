@@ -3,11 +3,11 @@
 # empty directory, seeds it with that release's own POPULATE.sh, adds an API
 # account, and copies the database into the test fixtures with what it must keep.
 #
-#   Scripts/make-fixture.sh v0.0.1-alpha.24
+#   Scripts/build/make-fixture.sh v0.0.1-alpha.24
 set -euo pipefail
 
-TAG="${1:?Usage: Scripts/make-fixture.sh <tag>}"
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
+TAG="${1:?Usage: Scripts/build/make-fixture.sh <tag>}"
+HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$HERE/Source/Baseport.Tests/Fixtures/upgrades"
 PORT="${PORT:-5397}"
 URL="http://127.0.0.1:$PORT"

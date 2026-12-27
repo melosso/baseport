@@ -5,7 +5,7 @@
 # To update: bump a version below, run, review diff, and commit (SRI hashes verified).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VENDOR_DIR="$ROOT/Source/Baseport/wwwroot/js/vendor"
 mkdir -p "$VENDOR_DIR"
 
@@ -67,5 +67,5 @@ vendor "@fontsource-variable/inter" "$INTER_VERSION" "LICENSE" "$FONTS_DIR/LICEN
 echo "[Phosphor icons]"
 vendor "@phosphor-icons/core" "$PHOSPHOR_VERSION" "assets" "../../.phosphor"
 vendor "@phosphor-icons/core" "$PHOSPHOR_VERSION" "LICENSE" "$FONTS_DIR/LICENSE-phosphor.txt"
-python3 "$ROOT/Scripts/build-icons.py" "$VENDOR_DIR/../../.phosphor" "$VENDOR_DIR/../../icons.css"
+python3 "$ROOT/Scripts/build/build-icons.py" "$VENDOR_DIR/../../.phosphor" "$VENDOR_DIR/../../icons.css"
 rm -rf "$VENDOR_DIR/../../.phosphor"
