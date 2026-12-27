@@ -158,7 +158,7 @@
                             data-input="markTableDirty"
                         />
                     </div>
-                    <div class="setting-row">
+                    <div id="apiSettings" class="setting-row">
                         <div class="setting-label">
                             <label>API configuration</label>
                             <p class="muted">Exposure, endpoint name, documentation and allowed methods.</p>
@@ -177,6 +177,7 @@
                             </div>
                             <div class="input-group">
                                 <select id="proxyMethod" class="input" data-change="markTableDirty">
+                                    <option value="GET">GET (read only)</option>
                                     <option value="POST">POST</option>
                                     <option value="PUT">PUT</option>
                                     <option value="PATCH">PATCH</option>

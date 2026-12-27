@@ -419,7 +419,7 @@ public static class FieldValidation
                 break;
             case "reference":
                 var tpid = RefTableId(f.OptionsJson);
-                if (tpid is null || !tableExists(tpid)) errs.Add("The reference target table does not exist.");
+                if (tpid is null || !tableExists(tpid)) errs.Add("Choose an existing local table for the reference.");
                 break;
             case "slug":
                 var srcField = SlugSourceField(f.OptionsJson);
@@ -742,6 +742,8 @@ public static class FieldValidation
             ? $"Field name '{name}' cannot start with an underscore: that prefix is reserved for system columns."
             : null;
 
+    public const string ProxyNotPublished = "A proxy table cannot be published to the REST API. Use it in a form.";
+
     public static IReadOnlyList<string> ValidateTable(TableDefinition table, IReadOnlyCollection<string> existingNames)
     {
         var errs = new List<string>();
@@ -775,6 +777,7 @@ public static class FieldValidation
 
         if (table.IsProxy)
         {
+            if (table.ApiEnabled) errs.Add(ProxyNotPublished);
             if (!IsHttpUrl(table.ProxyUrl))
                 errs.Add("The proxy target must be an absolute http(s) URL.");
             if (!string.IsNullOrWhiteSpace(table.ProxyReadUrl) && !IsHttpUrl(table.ProxyReadUrl))

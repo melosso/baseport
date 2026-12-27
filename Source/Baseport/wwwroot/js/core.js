@@ -153,9 +153,10 @@ function applyView(v) {
     document.getElementById('recordsView').classList.toggle('hidden', v !== 'records');
     document.getElementById('tableSchema').classList.toggle('hidden', v !== 'schema');
     document.getElementById('tableDetail').classList.toggle('grid-view', v === 'records');
+    const tools = v === 'records' && currentTableProxyUrl ? '' : v;
     document
         .querySelectorAll('#tableDetail [data-view-only]')
-        .forEach((el) => el.classList.toggle('hidden', el.dataset.viewOnly !== v));
+        .forEach((el) => el.classList.toggle('hidden', el.dataset.viewOnly !== tools));
     document.querySelectorAll('#viewToggle .seg-btn').forEach((b) => {
         const active = b.dataset.view === v;
         b.classList.toggle('active', active);

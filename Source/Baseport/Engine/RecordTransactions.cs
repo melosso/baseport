@@ -73,9 +73,6 @@ public static class RecordTransactions
         if (table is null)
             return Fail(ApiProblem.NotFound, $"'{op.ApiName}' is not a published table.");
 
-        if (table.IsProxy)
-            return Fail(ApiProblem.BadRequest, $"'{op.ApiName}' is a proxy table and cannot be written to by a transaction.");
-
         // Same check as MethodGate: table ApiMethods AND caller ApiTokenMethods. Done here because this resolves a table per op, not once per request.
         if (!ApiMethods.Allows(table, caller, verb))
             return Fail(ApiProblem.MethodNotAllowed, $"{verb} is not enabled for '{op.ApiName}'.");

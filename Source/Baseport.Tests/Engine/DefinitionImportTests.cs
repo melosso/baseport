@@ -144,7 +144,7 @@ public class DefinitionImportTests
     public void SampledColumnIsNeverSelect()
     {
         var (rows, _) = Parse("status\nopen\nclosed\nopen\nclosed\nopen\nclosed\n", "tickets.csv");
-        var prop = DefinitionImport.InferFields(rows, detectChoices: false).First(p => p.Name == "status");
+        var prop = DefinitionImport.InferFields(rows, fromText: false).First(p => p.Name == "status");
         Assert.Empty(prop.EnumValues);
         Assert.Equal("text", OpenApiProxy.MapFieldType(prop));
     }

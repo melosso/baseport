@@ -99,7 +99,6 @@ public static class PublicApiEndpoints
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx, stream: true) is { } denied) return denied;
             if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
-            if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
             var (channel, refusal) = OpenSubscription(ctx, table.Id, null);
             if (channel is null) return refusal!;
@@ -116,7 +115,6 @@ public static class PublicApiEndpoints
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx, stream: true) is { } denied) return denied;
             if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
-            if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
             if (!await db.Records.AnyAsync(r => r.TableId == table.Id && r.Id == rid)) return ApiError(ctx, ApiProblem.NotFound, "Record not found.");
             var fields = await db.Fields.Where(f => f.TableId == table.Id).ToListAsync();
@@ -174,8 +172,6 @@ public static class PublicApiEndpoints
             await using var tx = await db.Database.BeginTransactionAsync();
             var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope, referenceCaller: AccessCaller.Of(caller));
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
-            if (table.IsProxy)
-                return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables forward to a remote API and cannot be written via the REST API.");
             if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Create, AccessCaller.Of(caller), request: obj))
                 return ApiError(ctx, ApiProblem.Forbidden, "This record is not yours to create.");
             if (ApiConditional.Check(ctx, null) is { } condition) return condition;
@@ -205,7 +201,6 @@ public static class PublicApiEndpoints
             if (table == null) return ApiError(ctx, ApiProblem.NotFound, "Table not found.");
             if (MethodGate(table, caller, ctx) is { } denied) return denied;
             if (ApiHttp.AcceptGate(ctx) is { } unacceptable) return unacceptable;
-            if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and cannot be updated.");
 
             if (MediaTypeGate(ctx) is { } unsupported) return unsupported;
 

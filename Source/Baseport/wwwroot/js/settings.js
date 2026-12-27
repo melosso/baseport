@@ -300,7 +300,7 @@ function apiSwitch(id, checked, onChange) {
 }
 
 async function loadApiTables() {
-    const tables = await fetch('/api/_admin/tables').then((r) => r.json());
+    const tables = (await fetch('/api/_admin/tables').then((r) => r.json())).filter((t) => !t.isProxy);
     const list = document.getElementById('apiTableList');
     list.innerHTML = '';
     document.getElementById('apiTablesEmpty').classList.toggle('hidden', tables.length > 0);

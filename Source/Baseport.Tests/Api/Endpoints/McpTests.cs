@@ -39,9 +39,7 @@ public sealed class McpHost : IAsyncLifetime
             mine.ReadRule = "_ROW_.Owner = _USER_.id";
             var draft = Table("draft", Field("Name", "text"));
             draft.ApiEnabled = false;
-            var proxy = Table("remote", Field("Name", "text"));
-            proxy.IsProxy = true;
-            db.Tables.AddRange(clients, orders, mine, draft, proxy);
+            db.Tables.AddRange(clients, orders, mine, draft);
             db.Buckets.AddRange(
                 new Bucket { Id = "b1", Name = "open", ApiEnabled = true },
                 new Bucket { Id = "b2", Name = "closed" });
@@ -227,7 +225,6 @@ public sealed class McpTests(McpHost host) : IClassFixture<McpHost>
 
     [Theory]
     [InlineData("draft")]
-    [InlineData("remote")]
     [InlineData("_users")]
     public async Task HiddenTableIsNotDescribed(string table) => Assert.True((await CallAsync("describe_table", new { table })).Failed);
 

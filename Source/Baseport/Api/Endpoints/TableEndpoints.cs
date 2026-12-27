@@ -126,7 +126,7 @@ public static class TableEndpoints
 
             if (FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
                 return Results.BadRequest(new { errors = new[] { reserved } });
-            var errs = FieldValidation.ValidateFieldDefinition(field, others, others.Append(field.Name).ToList(), tpid => db.Tables.Any(t => t.Id == tpid));
+            var errs = FieldValidation.ValidateFieldDefinition(field, others, others.Append(field.Name).ToList(), tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy));
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             field.ReadRule = field.ReadRule.Trim();
             field.WriteRule = field.WriteRule.Trim();
@@ -211,7 +211,7 @@ public static class TableEndpoints
             var all = table.Fields.Select(f => f.Name).ToList();
             if (field.Name != wasName && FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
                 return Results.BadRequest(new { errors = new[] { reserved } });
-            var errs = FieldValidation.ValidateFieldDefinition(field, others, all, tpid => db.Tables.Any(t => t.Id == tpid));
+            var errs = FieldValidation.ValidateFieldDefinition(field, others, all, tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy));
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             if (await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.ToList(), field) is { } fieldRuleProblem)
                 return Results.BadRequest(new { errors = new[] { fieldRuleProblem } });
@@ -325,10 +325,12 @@ public static class TableEndpoints
             if (err != null) return Results.BadRequest(new { errors = new[] { err } });
             var op = ops.FirstOrDefault(o => o.Path == path && o.Method == method);
             if (op == null) return Results.BadRequest(new { errors = new[] { "Selected operation was not found in the spec." } });
-            var fullUrl = baseUrl + OpenApiProxy.SubstitutePath(op, pathParams);
+            var target = OpenApiProxy.SubstitutePath(op, pathParams);
+            if (target.Contains('{')) return Results.BadRequest(new { errors = new[] { "Enter a value for every path parameter." } });
+            var fullUrl = baseUrl + target;
 
             var readOp = ops.FirstOrDefault(o => o.Path == path && o.Method == "GET") ?? (method == "GET" ? op : null);
-            var readUrl = readOp is null ? "" : baseUrl + OpenApiProxy.SubstitutePath(readOp, pathParams);
+            var readUrl = readOp is null ? "" : fullUrl;
 
             var table = new TableDefinition
             {
@@ -359,7 +361,8 @@ public static class TableEndpoints
             var position = 0;
             foreach (var prop in props)
             {
-                if (!used.Add(prop.Name)) continue;
+                // OData annotations such as @odata.etag describe the record and are not part of it.
+                if (prop.Name.Contains('@') || !used.Add(prop.Name)) continue;
                 table.Fields.Add(new FieldDefinition
                 {
                     Id = Ids.NewShortId(12),
@@ -559,7 +562,7 @@ public static class TableEndpoints
                 .ToList();
 
             var field = new FieldDefinition { Name = name, DataType = dataType, Expression = expression, OptionsJson = optionsJson, IsRequired = isRequired, Pattern = pattern, ValidationExpr = validationExpr, ValidationMessage = validationMessage, Scale = scale, IsHidden = isHidden, IsUnique = isUnique, IsIdentifier = isIdentifier };
-            var errs = FieldValidation.ValidateFieldDefinition(field, others, allNames, tpid => db.Tables.Any(t => t.Id == tpid));
+            var errs = FieldValidation.ValidateFieldDefinition(field, others, allNames, tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy));
             if (errs.Count > 0) return Results.Ok(new { valid = false, errors = errs, dataType = field.DataType });
 
             var stored = table.Fields.FirstOrDefault(f => f.Id == fieldId);
@@ -724,7 +727,7 @@ public static class TableEndpoints
         {
             var others = table.Fields.Where((_, j) => j != i).Select(f => f.Name).ToList();
             if (FieldValidation.ReservedNameProblem(table, table.Fields[i].Name) is { } reserved) errs.Add(reserved);
-            errs.AddRange(FieldValidation.ValidateFieldDefinition(table.Fields[i], others, all, tpid => db.Tables.Any(t => t.Id == tpid)));
+            errs.AddRange(FieldValidation.ValidateFieldDefinition(table.Fields[i], others, all, tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy)));
         }
         return errs;
     }

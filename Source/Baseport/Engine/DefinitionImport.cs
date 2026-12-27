@@ -296,10 +296,11 @@ public static class DefinitionImport
         return rows;
     }
 
-    public static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool detectChoices = true) =>
-        InferFields(rows, detectChoices, 0);
+    // A JSON source types its own values. Numbers, booleans and choices are guessed from text cells only.
+    public static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool fromText = true) =>
+        InferFields(rows, fromText, 0);
 
-    private static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool detectChoices, int depth)
+    private static IReadOnlyList<OpenApiProxy.FieldProp> InferFields(IReadOnlyList<JsonObject> rows, bool fromText, int depth)
     {
         var props = new List<OpenApiProxy.FieldProp>();
         var columns = new List<string>();
@@ -321,7 +322,7 @@ public static class DefinitionImport
             }
 
             var required = present > 0 && present == Math.Min(rows.Count, SampleRows);
-            var prop = Classify(column, values, required, detectChoices, depth);
+            var prop = Classify(column, values, required, fromText, depth);
 
             if (required && OpenApiProxy.MapFieldType(prop) == "boolean") prop = prop with { Required = false };
             props.Add(prop);
@@ -329,33 +330,33 @@ public static class DefinitionImport
         return props;
     }
 
-    private static OpenApiProxy.FieldProp Classify(string name, List<JsonNode?> values, bool required, bool detectChoices, int depth)
+    private static OpenApiProxy.FieldProp Classify(string name, List<JsonNode?> values, bool required, bool fromText, int depth)
     {
         var none = new List<string>();
         if (values.Count == 0) return new OpenApiProxy.FieldProp(name, "string", "", none, false);
 
         var kinds = values.Select(v => v!.GetValueKind()).ToList();
         if (kinds.All(k => k == System.Text.Json.JsonValueKind.Object))
-            return new OpenApiProxy.FieldProp(name, "object", "", none, required, Members(values.Cast<JsonObject>().ToList(), detectChoices, depth));
+            return new OpenApiProxy.FieldProp(name, "object", "", none, required, Members(values.Cast<JsonObject>().ToList(), fromText, depth));
         if (kinds.All(k => k == System.Text.Json.JsonValueKind.Array))
         {
             var items = values.SelectMany(v => v!.AsArray()).ToList();
             var rows = items.Count > 0 && items.All(i => i is JsonObject) ? items.Cast<JsonObject>().ToList() : [];
-            return new OpenApiProxy.FieldProp(name, "array", "", none, required, Members(rows, detectChoices, depth));
+            return new OpenApiProxy.FieldProp(name, "array", "", none, required, Members(rows, fromText, depth));
         }
         if (kinds.All(k => k is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)) return new OpenApiProxy.FieldProp(name, "boolean", "", none, required);
         if (kinds.All(k => k == System.Text.Json.JsonValueKind.Number)) return new OpenApiProxy.FieldProp(name, "number", "", none, required);
 
         var strings = values.Select(AsText).ToList();
-        if (strings.All(s => s is "true" or "false" or "True" or "False" or "TRUE" or "FALSE")) return new OpenApiProxy.FieldProp(name, "boolean", "", none, required);
+        if (fromText && strings.All(s => s is "true" or "false" or "True" or "False" or "TRUE" or "FALSE")) return new OpenApiProxy.FieldProp(name, "boolean", "", none, required);
 
-        if (strings.All(s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _))) return new OpenApiProxy.FieldProp(name, "number", "", none, required);
+        if (fromText && strings.All(s => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _))) return new OpenApiProxy.FieldProp(name, "number", "", none, required);
         if (strings.All(IsDate)) return new OpenApiProxy.FieldProp(name, "string", strings.All(s => s.Length <= 10) ? "date" : "date-time", none, required);
         if (strings.All(s => Email.IsMatch(s))) return new OpenApiProxy.FieldProp(name, "string", "email", none, required);
         if (strings.All(s => s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))) return new OpenApiProxy.FieldProp(name, "string", "uri", none, required);
 
         var distinct = strings.Distinct(StringComparer.Ordinal).ToList();
-        if (detectChoices && distinct.Count > 1 && distinct.Count <= MaxSelectOptions && distinct.Count * 2 <= strings.Count && distinct.All(s => s.Length <= 48))
+        if (fromText && distinct.Count > 1 && distinct.Count <= MaxSelectOptions && distinct.Count * 2 <= strings.Count && distinct.All(s => s.Length <= 48))
             return new OpenApiProxy.FieldProp(name, "string", "", distinct.OrderBy(s => s, StringComparer.Ordinal).ToList(), required);
 
         return new OpenApiProxy.FieldProp(name, "string", "", none, required);
@@ -469,13 +470,13 @@ public static class DefinitionImport
         return (prepared, errors);
     }
 
-    private static IReadOnlyList<OpenApiProxy.FieldProp>? Members(IReadOnlyList<JsonObject> rows, bool detectChoices, int depth)
+    private static IReadOnlyList<OpenApiProxy.FieldProp>? Members(IReadOnlyList<JsonObject> rows, bool fromText, int depth)
     {
         if (rows.Count == 0 || depth >= FieldValidation.MaxNestingDepth) return null;
         var keys = rows.SelectMany(r => r.Select(kv => kv.Key));
         // Nested values keep their original keys: a member name must equal the key.
         if (keys.Any(k => SafeName(k, 0) != k)) return null;
-        return InferFields(rows, detectChoices, depth + 1);
+        return InferFields(rows, fromText, depth + 1);
     }
 
     private static string NestedSchema(IReadOnlyList<OpenApiProxy.FieldProp> members) =>

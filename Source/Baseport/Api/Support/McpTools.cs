@@ -30,7 +30,7 @@ public static class McpTools
         var (caller, problem) = await CatalogCallerAsync(http.HttpContext!, db);
         if (problem is not null) return problem;
 
-        var tables = await db.Tables.AsNoTracking().Where(t => t.ApiEnabled && !t.IsProxy).OrderBy(t => t.ApiName).ToListAsync(ct);
+        var tables = await db.Tables.AsNoTracking().Where(t => t.ApiEnabled).OrderBy(t => t.ApiName).ToListAsync(ct);
         return Json(new JsonArray([.. tables.Where(t => Methods(t, caller!).Count > 0).Select(t => Summary(t, caller!))]));
     }
 
@@ -43,7 +43,7 @@ public static class McpTools
         if (problem is not null) return problem;
 
         var found = await db.Tables.AsNoTracking().Include(t => t.Fields)
-            .FirstOrDefaultAsync(t => t.ApiName == table && t.ApiEnabled && !t.IsProxy, ct);
+            .FirstOrDefaultAsync(t => t.ApiName == table && t.ApiEnabled, ct);
         if (found is null || Methods(found, caller!).Count == 0) return Error("Table not found. Call list_tables for the names.");
 
         found.Fields = [.. found.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id)];

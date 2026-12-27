@@ -10,9 +10,24 @@ public class ProxyForwardTests
 {
     private sealed class Stub(Func<HttpResponseMessage> answer) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(answer());
+        public string Query { get; private set; } = "";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return Task.FromResult(answer());
+        }
     }
+
+    private static Stub Json(string body) => new(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+
+    private static TableDefinition Readable() => new()
+    {
+        Name = "Remote",
+        IsProxy = true,
+        ProxyReadUrl = "https://203.0.113.10/items",
+        ProxyQueryJson = """["$filter","$top"]"""
+    };
 
     private static readonly TableDefinition Table = new()
     {
@@ -105,5 +120,97 @@ public class ProxyForwardTests
         });
 
         Assert.Contains("VAT number is invalid", body);
+    }
+
+    [Theory]
+    [InlineData("text", "O'Brien", "Name eq 'O''Brien'")]
+    [InlineData("number", " 42 ", "Name eq 42")]
+    [InlineData("boolean", "True", "Name eq true")]
+    [InlineData("number", "1 or Id gt 0", null)]
+    [InlineData("date", "2026-01-01", null)]
+    public async Task ProxyLookupFiltersInTheFieldType(string type, string term, string? filter)
+    {
+        using var stub = Json("""{"value":[]}""");
+        using var http = new HttpClient(stub);
+
+        await ProxyQuery.LookupAsync(http, Readable(), [new() { Name = "Name", DataType = type }], term, TestContext.Current.CancellationToken);
+
+        Assert.Equal(filter is null ? "?$top=1000" : "?$filter=" + filter, stub.Query);
+    }
+
+    [Fact]
+    public async Task ProxyListCountsEveryRemoteRow()
+    {
+        using var stub = Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(1, 60).Select(i => new JsonObject { ["Id"] = i })]) }.ToJsonString());
+        using var http = new HttpClient(stub);
+        FieldDefinition id = new() { Name = "Id", DataType = "number" };
+
+        var (page, _) = await ProxyQuery.ListAsync(http, Readable(), [id], null, 3, 25, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("?$top=1000", stub.Query);
+        Assert.Equal((60, 10), (page!.Total, page.Records.Count));
+    }
+
+    [Theory]
+    [InlineData("/", "https://203.0.113.10")]
+    [InlineData("/v2/", "https://203.0.113.10/v2")]
+    [InlineData("https://203.0.113.20/api", "https://203.0.113.20/api")]
+    [InlineData("https://{region}.example.com", "https://eu.example.com")]
+    [InlineData("https://{unknown}.example.com", "")]
+    public async Task SpecServerResolvesAgainstTheSpecUrl(string server, string expected)
+    {
+        using var http = new HttpClient(Json($$$"""{"openapi":"3.1.0","servers":[{"url":"{{{server}}}","variables":{"region":{"default":"eu"}} }],"paths":{} }"""));
+
+        var (_, baseUrl, error) = await OpenApiProxy.FetchOperationsAsync(http, "https://203.0.113.10/docs/openapi.json");
+
+        Assert.Null(error);
+        Assert.Equal(expected, baseUrl);
+    }
+
+    [Fact]
+    public async Task SharedPathParametersAreRead()
+    {
+        using var http = new HttpClient(Json("""
+            {"openapi":"3.1.0",
+             "components":{"parameters":{"Tenant":{"name":"tenant","in":"path","schema":{"type":"integer","default":7}}}},
+             "paths":{"/{tenant}/{site}/items":{
+               "parameters":[{"$ref":"#/components/parameters/Tenant"},{"name":"site","in":"path"}],
+               "post":{},"delete":{}}}}
+            """));
+
+        var (ops, _, _) = await OpenApiProxy.FetchOperationsAsync(http, "https://203.0.113.10/openapi.json");
+
+        var op = Assert.Single(ops);
+        Assert.Equal(["tenant", "site"], op.PathParams.Select(p => p.Name));
+        Assert.Equal("/7/{site}/items", OpenApiProxy.SubstitutePath(op, []));
+    }
+
+    [Fact]
+    public async Task SampledFieldsAreOptionalAndKeepTheirType()
+    {
+        using var http = new HttpClient(Json("""{"value":[{"Id":1,"Sku":"001"},{"Id":2,"Sku":"002"}]}"""));
+
+        var (props, _) = await OpenApiProxy.SampleFieldsAsync(http, "https://203.0.113.10/items", "");
+
+        Assert.Equal([("Id", "number"), ("Sku", "text")], props.Select(p => (p.Name, OpenApiProxy.MapFieldType(p))));
+        Assert.DoesNotContain(props, p => p.Required);
+    }
+
+    [Theory]
+    [InlineData("""{"title":"Validation failed","errors":{"Sku":["Unknown sku."]}}""", "Sku: Unknown sku.")]
+    [InlineData("""{"error":{"code":"400","message":"Unknown sku."}}""", "Unknown sku.")]
+    public void RemoteErrorKeepsItsReason(string body, string expected) =>
+        Assert.Equal(expected, OpenApiProxy.TryParseError(body));
+
+    [Fact]
+    public void ProxyTableIsNotPublished()
+    {
+        var table = Readable();
+        table.ProxyUrl = table.ProxyReadUrl;
+        table.ApiName = "remote";
+        Assert.Empty(FieldValidation.ValidateTable(table, []));
+
+        table.ApiEnabled = true;
+        Assert.Equal([FieldValidation.ProxyNotPublished], FieldValidation.ValidateTable(table, []));
     }
 }

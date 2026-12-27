@@ -98,6 +98,26 @@ public class MigrationTests
     }
 
     [Fact]
+    public async Task UpgradeUnpublishesProxyTablesOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var conn = new SqliteConnection("Filename=:memory:");
+        conn.Open();
+        await using var db = Open(conn);
+        await db.Database.MigrateAsync("20261226143421_ReceiptTime", ct);
+        db.Tables.AddRange(
+            new TableDefinition { Id = "remote", Name = "Remote", ApiName = "remote", ApiEnabled = true, IsProxy = true },
+            new TableDefinition { Id = "local", Name = "Local", ApiName = "local", ApiEnabled = true });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        await SchemaBootstrap.ApplyAsync(db);
+
+        Assert.Equal(["local"], await db.Tables.Where(t => t.ApiEnabled).Select(t => t.Id).ToListAsync(ct));
+        Assert.Equal(2, await db.Tables.CountAsync(ct));
+    }
+
+    [Fact]
     public async Task NewerDatabaseIsRefused()
     {
         using var conn = new SqliteConnection("Filename=:memory:");

@@ -122,7 +122,7 @@ public static partial class OpenApiSpec
             if (list.Count > 0) paths[$"/api/v1/{t.ApiName}/records"] = list;
             if (item.Count > 0) paths[$"/api/v1/{t.ApiName}/records/{{recordId}}"] = item;
 
-            if (allowed.Contains("GET") && !t.IsProxy)
+            if (allowed.Contains("GET"))
             {
                 paths[$"/api/v1/{t.ApiName}/subscribe"] = new JsonObject
                 {

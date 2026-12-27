@@ -75,20 +75,13 @@ async function fetchProxyOperations() {
     }
     status.className = 'muted';
     status.innerText = 'Fetching…';
-    const res = await fetch('/api/_admin/proxy/operations', {
+    const data = await ui.send('/api/_admin/proxy/operations', {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            specUrl
-        })
+        body: { specUrl },
+        failure: 'Could not fetch the spec.'
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        ui.toast((data.errors || ['Could not fetch the spec.']).join(' '), 'error');
-        return;
-    }
+    status.innerText = '';
+    if (!data) return;
     proxyOps = data.operations || [];
     const sel = document.getElementById('pxOperation');
     sel.innerHTML = '';
@@ -158,26 +151,14 @@ async function createProxy() {
     }
     status.className = 'muted';
     status.innerText = 'Creating…';
-    const res = await fetch('/api/_admin/proxy/create', {
+    const data = await ui.send('/api/_admin/proxy/create', {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            name,
-            specUrl,
-            path,
-            method,
-            token,
-            pathParams
-        })
+        body: { name, specUrl, path, method, token, pathParams },
+        failure: 'Could not create the proxy table.'
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        ui.toast((data.errors || ['Could not create the proxy table.']).join(' '), 'error');
-        return;
-    }
+    status.innerText = '';
+    if (!data) return;
     closeSheet();
     await loadTables();
-    navigate(`/tables/${data.id}`);
+    navigate(`/tables/${data.table.id}`);
 }

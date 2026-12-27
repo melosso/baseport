@@ -66,6 +66,8 @@ function newTableAction() {
 function applyProxySettings(table) {
     const panel = document.getElementById('proxySettings');
     panel.classList.toggle('hidden', !table.isProxy);
+    document.getElementById('apiSettings').classList.toggle('hidden', table.isProxy);
+    document.querySelector('#viewToggle [data-view="schema"]').classList.toggle('hidden', table.isProxy);
     if (!table.isProxy) return;
 
     document.getElementById('proxyMethod').value = table.proxyMethod || 'POST';
@@ -227,7 +229,6 @@ function openEndpointSheet(id) {
         ),
         help: "Limits each account to rows whose field matches the account's scope."
     });
-    scopeField.ctrl.disabled = Boolean(table.isProxy);
 
     const methods = ui.methodSwitches(
         ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
@@ -458,7 +459,7 @@ function renderFields(fields) {
         wireFieldDrag(tr);
         tbody.appendChild(tr);
     });
-    if (fields.length > 0) {
+    if (fields.length > 0 && !currentTableProxyUrl) {
         SYSTEM_COLUMNS.forEach(([name, note]) => {
             const sys = document.createElement('tr');
             sys.className = 'field-row system-field';
@@ -1089,6 +1090,7 @@ function openFieldEditor(fieldId) {
                 const o = JSON.parse(f.optionsJson || '{}');
                 const cur = o.tableId;
                 currentTables.forEach((tb) => {
+                    if (tb.isProxy && tb.id !== cur) return;
                     const op = document.createElement('option');
                     op.value = tb.name;
                     op.innerText = tb.name;

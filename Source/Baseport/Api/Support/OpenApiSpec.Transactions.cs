@@ -12,7 +12,7 @@ public static partial class OpenApiSpec
     private const string TransactionErrorSchema = "Transaction.Error";
 
     public static IReadOnlyList<TableDefinition> Writable(IReadOnlyList<TableDefinition> tables) =>
-        tables.Where(t => !t.IsProxy && ApiMethods.Parse(t.ApiMethods).Intersect(["POST", "PATCH", "DELETE"]).Any()).ToList();
+        tables.Where(t => ApiMethods.Parse(t.ApiMethods).Intersect(["POST", "PATCH", "DELETE"]).Any()).ToList();
 
     private static JsonObject TransactionTagNode() => new()
     {

@@ -272,6 +272,8 @@ public static class AdminEndpoints
             var enabled = body["enabled"] is JsonValue ev && ev.TryGetValue<bool>(out var e) && e;
             var table = await db.Tables.FirstOrDefaultAsync(t => t.Id == pid);
             if (table == null) return Results.NotFound();
+            if (enabled && table.IsProxy)
+                return Results.BadRequest(new { errors = new[] { FieldValidation.ProxyNotPublished } });
             if (enabled && string.IsNullOrWhiteSpace(table.ApiName))
                 return Results.BadRequest(new { errors = new[] { "Give this table an API name before publishing it." } });
             table.ApiEnabled = enabled;

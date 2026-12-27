@@ -99,16 +99,6 @@ public class OpenApiSpecTests
         Assert.Null(Paths(t)["/api/v1/orders/subscribe/{recordId}"]);
     }
 
-    [Fact]
-    public void ProxyHasNoStream()
-    {
-
-        var t = Table();
-        t.IsProxy = true;
-        Assert.Null(Paths(t)["/api/v1/orders/subscribe"]);
-        Assert.Null(Paths(t)["/api/v1/orders/subscribe/{recordId}"]);
-    }
-
     private static void AssertErrorRef(JsonObject responses, string code)
     {
         var resp = responses[code] as JsonObject;

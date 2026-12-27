@@ -1849,6 +1849,27 @@ test('TableSectionShowsOnlyTheOpenTable', async () => {
     assert.ok(byId.tableIndexesRows.innerHTML.endsWith('/second'), 'the rows of the previous table stayed');
 });
 
+test('ProxyTableHasNoApiSettings', () => {
+    assert.ok(/getElementById\('apiSettings'\)\.classList\.toggle\('hidden', table\.isProxy\)/.test(read('js/tables.js')));
+    assert.ok(/id='apiSettings'/.test(read('admin/views/tables.html')), 'the hidden row has no id');
+    assert.ok(/filter\(\(t\) => !t\.isProxy\)/.test(read('js/settings.js').split('function loadApiTables')[1]), 'settings lists it');
+});
+
+test('ProxyRecordsTabHasNoRecordTools', () => {
+    const view = read('js/core.js').split('function applyView')[1].split('function routePath')[0];
+    assert.ok(/v === 'records' && currentTableProxyUrl \? '' : v/.test(view), 'New record is offered on a proxy table');
+    assert.ok(/!currentTableProxyUrl/.test(read('js/tables.js').split('function renderFields')[1].split('SYSTEM_COLUMNS')[0]));
+});
+
+test('ProxyMethodSelectOffersGet', () => {
+    const select = read('admin/views/tables.html').split("id='proxyMethod'")[1].split('</select>')[0];
+    assert.ok(/value='GET'/.test(select), 'a table made from a GET operation shows a blank method');
+});
+
+test('ProxyCreateOpensTheNewTable', () => {
+    assert.ok(/navigate\(`\/tables\/\$\{data\.table\.id\}`\)/.test(read('js/proxy.js')));
+});
+
 test('TableSectionsAreHiddenForProxyTables', () => {
     assert.ok(
         /getElementById\('tableSections'\)\.classList\.toggle\('hidden', !!table\.isProxy\)/.test(read('js/tables.js'))

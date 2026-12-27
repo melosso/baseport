@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -13,7 +14,10 @@ public readonly record struct ProxyFailure(ApiProblem Problem, string Detail)
 
 public static class ProxyQuery
 {
-    public sealed record Page(IReadOnlyList<JsonObject> Records, int Total, bool Remote);
+    public sealed record Page(IReadOnlyList<JsonObject> Records, int Total);
+
+    // The remote API reports no total, so filters, sorting and paging work on the first rows only.
+    internal const int MaxRows = QueryEngine.MaxPageSize * 5;
 
     public static bool CanRead(TableDefinition table) => !string.IsNullOrWhiteSpace(table.ProxyReadUrl);
 
@@ -25,10 +29,10 @@ public static class ProxyQuery
         var declared = DeclaredQuery(table);
         var query = new List<string>();
 
-        if (declared.Contains("$filter") && matchFields.Count == 1)
-            query.Add("$filter=" + Uri.EscapeDataString($"{matchFields[0].Name} eq {ODataLiteral(term)}"));
+        if (declared.Contains("$filter") && matchFields.Count == 1 && ODataLiteral(matchFields[0], term) is { } literal)
+            query.Add("$filter=" + Uri.EscapeDataString($"{matchFields[0].Name} eq {literal}"));
         else if (declared.Contains("$top"))
-            query.Add("$top=1000");
+            query.Add($"$top={MaxRows}");
 
         var (body, error) = await GetAsync(http, table, query, ct);
         if (error != null) return (null, error);
@@ -49,11 +53,10 @@ public static class ProxyQuery
         var declared = DeclaredQuery(table);
         var query = new List<string>();
 
-        var wanted = Math.Min(page * pageSize, QueryEngine.MaxPageSize * 5);
-        if (declared.Contains("$top")) query.Add("$top=" + wanted);
+        if (declared.Contains("$top")) query.Add($"$top={MaxRows}");
 
-        if (declared.Contains("$filter") && !string.IsNullOrWhiteSpace(search) && searchFields.Count == 1)
-            query.Add("$filter=" + Uri.EscapeDataString($"contains({searchFields[0].Name}, {ODataLiteral(search.Trim())})"));
+        if (declared.Contains("$filter") && !string.IsNullOrWhiteSpace(search) && searchFields.Count == 1 && IsText(searchFields[0]))
+            query.Add("$filter=" + Uri.EscapeDataString($"contains({searchFields[0].Name}, {ODataLiteral(searchFields[0], search)})"));
 
         var (body, error) = await GetAsync(http, table, query, ct);
         if (error != null) return (null, error);
@@ -75,11 +78,25 @@ public static class ProxyQuery
 
         var total = records.Count;
         var slice = records.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-        return (new Page(slice, total, declared.Count > 0), null);
+        return (new Page(slice, total), null);
     }
 
-    private static string ODataLiteral(string value) =>
-        $"'{new string(value.Where(c => !char.IsControl(c)).ToArray()).Replace("'", "''")}'";
+    private static bool IsText(FieldDefinition field) =>
+        FieldValidation.NormalizeType(field.DataType) is "text" or "longtext" or "email" or "url" or "select";
+
+    // Null means the remote API cannot compare this type or value. The local match decides then.
+    internal static string? ODataLiteral(FieldDefinition field, string value)
+    {
+        value = value.Trim();
+        if (IsText(field)) return $"'{new string(value.Where(c => !char.IsControl(c)).ToArray()).Replace("'", "''")}'";
+        return FieldValidation.NormalizeType(field.DataType) switch
+        {
+            "number" or "currency" when decimal.TryParse(value, FieldValidation.Numeric, CultureInfo.InvariantCulture, out var number) =>
+                number.ToString(CultureInfo.InvariantCulture),
+            "boolean" when bool.TryParse(value, out var flag) => flag ? "true" : "false",
+            _ => null
+        };
+    }
 
     private static async Task<(JsonNode? Body, ProxyFailure? Error)> GetAsync(HttpClient http, TableDefinition table, List<string> query, CancellationToken ct)
     {

@@ -7,14 +7,13 @@ namespace Baseport.Tests;
 
 public class OpenApiTransactionTests
 {
-    private static TableDefinition Table(string apiName, string methods, bool proxy = false) => new()
+    private static TableDefinition Table(string apiName, string methods) => new()
     {
         Id = Ids.NewShortId(12),
         Name = apiName,
         ApiName = apiName,
         ApiEnabled = true,
         ApiMethods = methods,
-        IsProxy = proxy,
         Fields = [new() { Id = Ids.NewShortId(12), TableId = "x", Name = "body", DataType = "text" }]
     };
 
@@ -26,7 +25,7 @@ public class OpenApiTransactionTests
     [Fact]
     public void TransactionPathIsAbsentWithoutWritableTable()
     {
-        var doc = Doc(Table("reports", "GET"), Table("remote", "GET,POST", proxy: true));
+        var doc = Doc(Table("reports", "GET"));
 
         Assert.Null(Execute(doc));
         Assert.DoesNotContain(OpenApiSpec.TransactionTag, doc.ToJsonString());
@@ -44,7 +43,7 @@ public class OpenApiTransactionTests
     [Fact]
     public void ApiNameListsWritableTablesOnly()
     {
-        var doc = Doc(Table("notes", "GET,POST"), Table("reports", "GET"), Table("remote", "POST", proxy: true));
+        var doc = Doc(Table("notes", "GET,POST"), Table("reports", "GET"));
         var op = doc["components"]!["schemas"]!["Transaction.Operation"]!["properties"]!;
 
         Assert.Equal(new[] { "notes" }, op["apiName"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()));
