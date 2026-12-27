@@ -23,7 +23,7 @@ public sealed class McpHost : IAsyncLifetime
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private WebApplication _app = null!;
 
-    private string Database => "Data Source=" + Path.Combine(_root, "baseport.db");
+    internal string Database => "Data Source=" + Path.Combine(_root, "baseport.db");
     internal string Url { get; private set; } = "";
     internal string UserToken { get; private set; } = "";
 

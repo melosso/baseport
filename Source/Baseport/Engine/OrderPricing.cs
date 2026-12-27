@@ -119,7 +119,7 @@ internal sealed record OrderPricing(string Component, string Product, string Qua
     }
 
     private static string? Label(TableDefinition products) => products.Fields
-        .Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
+        .Where(f => FormPlan.Readable(f) && !f.IsGuarded)
         .OrderByDescending(f => f.IsIdentifier).ThenBy(f => f.Position).ThenBy(f => f.Id).FirstOrDefault()?.Name;
 
     internal static decimal? Number(JsonNode? value) =>
@@ -232,9 +232,9 @@ internal sealed record OrderPricing(string Component, string Product, string Qua
             return Invalid("product", "Choose an editable product reference from the order lines.");
         if (Find(lines, pricing.Quantity) is not { } quantity || Type(quantity) != "number" || !child.Columns.Contains(quantity.Name) || !FormPlan.Editable(quantity))
             return Invalid("quantity", "Choose an editable number from the order lines.");
-        if (!string.IsNullOrWhiteSpace(product.ReadRule) || !string.IsNullOrWhiteSpace(quantity.ReadRule))
+        if (product.IsGuarded || quantity.IsGuarded)
             return Invalid("component", "Remove the read rules from the product and quantity fields.");
-        if (Find(products, pricing.Price) is not { } price || !Money(price) || !string.IsNullOrWhiteSpace(price.ReadRule))
+        if (Find(products, pricing.Price) is not { } price || !Money(price) || price.IsGuarded)
             return Invalid("price", $"Choose a product price in {pricing.Currency} without a read rule.");
         if (pricing.Available != null && (Find(products, pricing.Available) is not { } available || Type(available) != "boolean"))
             return Invalid("available", "Choose a yes/no product field.");

@@ -177,6 +177,26 @@ public class TdsProviderTests : IAsyncLifetime
         Assert.Equal("mine", Assert.Single(Assert.Single(rows)));
     }
 
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "Lindenlaan 47")]
+    public async Task SensitiveColumnFollowsTheAccountPermission(bool allowed, string? expected)
+    {
+        var tableId = await SeedTableAsync("People", apiEnabled: true, readRule: "", "street");
+        await SeedRecordAsync(tableId, """{"street":"Lindenlaan 47"}""");
+        using (var scope = _services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Fields.Where(f => f.TableId == tableId).ExecuteUpdateAsync(f => f.SetProperty(x => x.IsSensitive, true), TestContext.Current.CancellationToken);
+            await db.UserAccounts.Where(a => a.Id == _accountId).ExecuteUpdateAsync(a => a.SetProperty(x => x.CanReadSensitive, allowed), TestContext.Current.CancellationToken);
+        }
+
+        var stream = await ConnectAsync(Token);
+        var (_, rows) = await RunBatchAsync(stream, "SELECT street FROM People");
+
+        Assert.Equal(expected, Assert.Single(Assert.Single(rows)));
+    }
+
     private async Task<string> SeedTableAsync(string name, bool apiEnabled, string readRule, params string[] fields)
     {
         using var scope = _services.CreateScope();

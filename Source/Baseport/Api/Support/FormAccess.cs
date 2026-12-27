@@ -60,7 +60,7 @@ internal static class FormAccess
         if (!methods.Lookup && !methods.List) return null;
 
         var fields = table.Fields.ToList();
-        var guarded = fields.Where(f => !string.IsNullOrWhiteSpace(f.ReadRule)).Select(f => f.Name).ToHashSet();
+        var guarded = fields.Where(f => f.IsGuarded).Select(f => f.Name).ToHashSet();
         if (table.IsProxy && (guarded.Count > 0 || RecordAccess.HasRule(table, Permission.Read) || table.ScopeField.Length > 0))
             return "Proxy forms cannot enforce local read rules on remote rows.";
         if (guarded.Count == 0) return null;

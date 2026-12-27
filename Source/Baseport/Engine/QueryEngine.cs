@@ -147,7 +147,7 @@ public static class QueryEngine
             var op = isRegex ? "REGEXP" : "LIKE";
             var escapeClause = isRegex || hasWildcard ? "" : " ESCAPE '\\'";
 
-            bool Unsearchable(FieldDefinition f) => FieldTypes.Of(f).Secret || accessFields is not null && !string.IsNullOrWhiteSpace(f.ReadRule);
+            bool Unsearchable(FieldDefinition f) => FieldTypes.Of(f).Secret || accessFields is not null && f.IsGuarded;
             var scope = searchFields;
             if (scope.Count == 0)
             {

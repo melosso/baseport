@@ -53,8 +53,8 @@ public static class PublicApiEndpoints
 
             var (parsedFilters, filterError) = ParseFilterParams(fields, filter);
             if (filterError is { } badFilter) return ApiError(ctx, ApiProblem.BadRequest, badFilter);
-            if (parsedFilters.Select(f => f.Field).Append(sortField).FirstOrDefault(f => f is not null && !string.IsNullOrWhiteSpace(f.ReadRule)) is { } guarded)
-                return ApiError(ctx, ApiProblem.BadRequest, $"'{guarded.Name}' has a read rule, so it cannot be filtered or sorted on.");
+            if (parsedFilters.Select(f => f.Field).Append(sortField).FirstOrDefault(f => f is not null && f.IsGuarded) is { } guarded)
+                return ApiError(ctx, ApiProblem.BadRequest, $"'{guarded.Name}' is restricted, so it cannot be filtered or sorted on.");
 
             var relations = await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted);
             var (expand, expandError) = ApiLinks.ParseExpand(ctx.Request.Query[ApiLinks.ExpandParameter], relations);
@@ -338,6 +338,9 @@ public static class PublicApiEndpoints
         if (table is null) return null;
 
         var fields = await db.Fields.Where(f => f.TableId == tableId).ToListAsync(token);
+        // A stream can outlive the permission it was opened with.
+        if (caller.CanReadSensitive && fields.Any(f => f.IsSensitive))
+            caller = caller with { CanReadSensitive = await db.UserAccounts.AnyAsync(a => a.Id == caller.Id && !a.IsDisabled && a.CanReadSensitive, token) };
         var row = e.Json is null ? null : JsonNode.Parse(e.Json) as JsonObject;
         if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Read, caller, row: row)) return null;
         if (row is null) return new VisibleEvent(null);
@@ -378,7 +381,7 @@ public static class PublicApiEndpoints
     }
 
     private static bool DependsOnProjection(List<FieldDefinition> fields) =>
-        fields.Any(f => !string.IsNullOrEmpty(f.ReadRule) || FieldValidation.NormalizeType(f.DataType) == "reference");
+        fields.Any(f => f.IsGuarded || FieldValidation.NormalizeType(f.DataType) == "reference");
 
     private static EntityTagHeaderValue Tag(Record record, List<FieldDefinition> fields, JsonObject dto) =>
         DependsOnProjection(fields) ? new(ApiConditional.ContentTag(dto.ToJsonString())) : ApiConditional.ETag(record);

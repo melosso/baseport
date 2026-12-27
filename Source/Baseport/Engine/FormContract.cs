@@ -76,8 +76,8 @@ internal sealed record FormContract(
             {
                 var field = table.Fields.Find(f => f.Id == binding.FieldId);
                 if (field == null || binding with { Storage = null } != Binding.From(field, binding.ComponentId, binding.Path)) return false;
-                if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
-                if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && !string.IsNullOrWhiteSpace(field.ReadRule)) return false;
+                if (binding.Path.EndsWith(".label", StringComparison.Ordinal) && field.IsGuarded) return false;
+                if (binding.Path.EndsWith(".refField", StringComparison.Ordinal) && (Operations.Lookup || Operations.View) && field.IsGuarded) return false;
             }
             if ((Operations.Submit || table.Id != root.Id) && destination.WriteMethod != null && table.Fields.Any(f => NeedsInput(f) && f.Name != table.ScopeField &&
                 !Bindings.Any(b => b.FieldId == f.Id && (b.Path is "config.ownerField" or "config." + RelatedForm.ParentField || b.Path.StartsWith("layout.", StringComparison.Ordinal))))) return false;

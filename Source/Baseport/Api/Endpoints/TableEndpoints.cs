@@ -130,7 +130,7 @@ public static class TableEndpoints
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
             field.ReadRule = field.ReadRule.Trim();
             field.WriteRule = field.WriteRule.Trim();
-            if (await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.Append(field).ToList(), field) is { } newRuleProblem)
+            if ((await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.Append(field).ToList(), field) ?? RecordAccess.SensitiveProblem([.. table.Fields, field])) is { } newRuleProblem)
                 return Results.BadRequest(new { errors = new[] { newRuleProblem } });
             var conflicts = await RecordEngine.ConstraintErrorsAsync(db, table, field);
             if (conflicts.Count > 0) return Results.Conflict(new { errors = conflicts });
@@ -197,6 +197,7 @@ public static class TableEndpoints
             if (patch["isHidden"] is JsonValue hv && hv.TryGetValue<bool>(out var hidden)) field.IsHidden = hidden;
             if (patch["isUnique"] is JsonValue uv && uv.TryGetValue<bool>(out var unique)) field.IsUnique = unique;
             if (patch["isIdentifier"] is JsonValue iv && iv.TryGetValue<bool>(out var ident)) field.IsIdentifier = ident;
+            if (patch["isSensitive"] is JsonValue sev && sev.TryGetValue<bool>(out var sensitive)) field.IsSensitive = sensitive;
             if (patch["readRule"] is JsonValue rrv && rrv.TryGetValue<string>(out var readRule)) field.ReadRule = readRule.Trim();
             if (patch["transitions"] is JsonValue trv && trv.TryGetValue<string>(out var transitions)) field.Transitions = transitions.Trim();
             if (patch["writeRule"] is JsonValue wrv && wrv.TryGetValue<string>(out var writeRule)) field.WriteRule = writeRule.Trim();
@@ -213,7 +214,7 @@ public static class TableEndpoints
                 return Results.BadRequest(new { errors = new[] { reserved } });
             var errs = FieldValidation.ValidateFieldDefinition(field, others, all, tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy));
             if (errs.Count > 0) return Results.BadRequest(new { errors = errs });
-            if (await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.ToList(), field) is { } fieldRuleProblem)
+            if ((await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.ToList(), field) ?? RecordAccess.SensitiveProblem(table.Fields)) is { } fieldRuleProblem)
                 return Results.BadRequest(new { errors = new[] { fieldRuleProblem } });
             if (wasName == table.ScopeField)
             {
@@ -548,6 +549,7 @@ public static class TableEndpoints
             var isHidden = body["isHidden"] is JsonValue hv && hv.TryGetValue<bool>(out var h) && h;
             var isUnique = body["isUnique"] is JsonValue uv2 && uv2.TryGetValue<bool>(out var u2) && u2;
             var isIdentifier = body["isIdentifier"] is JsonValue iv2 && iv2.TryGetValue<bool>(out var i2) && i2;
+            var isSensitive = body["isSensitive"] is JsonValue sv && sv.TryGetValue<bool>(out var s2) && s2;
             var fieldId = body["fieldId"] is JsonValue fv && fv.TryGetValue<string>(out var fid) ? fid : null;
             var tableId = body["tableId"] is JsonValue tv && tv.TryGetValue<string>(out var tpid) ? tpid : "";
 
@@ -561,13 +563,15 @@ public static class TableEndpoints
                 .Select(f => f.Name)
                 .ToList();
 
-            var field = new FieldDefinition { Name = name, DataType = dataType, Expression = expression, OptionsJson = optionsJson, IsRequired = isRequired, Pattern = pattern, ValidationExpr = validationExpr, ValidationMessage = validationMessage, Scale = scale, IsHidden = isHidden, IsUnique = isUnique, IsIdentifier = isIdentifier };
+            var field = new FieldDefinition { Name = name, DataType = dataType, Expression = expression, OptionsJson = optionsJson, IsRequired = isRequired, Pattern = pattern, ValidationExpr = validationExpr, ValidationMessage = validationMessage, Scale = scale, IsHidden = isHidden, IsUnique = isUnique, IsIdentifier = isIdentifier, IsSensitive = isSensitive };
             var errs = FieldValidation.ValidateFieldDefinition(field, others, allNames, tpid => db.Tables.Any(t => t.Id == tpid && !t.IsProxy));
             if (errs.Count > 0) return Results.Ok(new { valid = false, errors = errs, dataType = field.DataType });
 
             var stored = table.Fields.FirstOrDefault(f => f.Id == fieldId);
             if (field.Name != stored?.Name && FieldValidation.ReservedNameProblem(table, field.Name) is { } reserved)
                 return Results.Ok(new { valid = false, errors = new[] { reserved }, dataType = field.DataType });
+            if (RecordAccess.SensitiveProblem([.. table.Fields.Where(f => f != stored), field]) is { } sensitiveProblem)
+                return Results.Ok(new { valid = false, errors = new[] { sensitiveProblem }, dataType = field.DataType });
             var conflicts = await RecordEngine.ConstraintErrorsAsync(db, table, field, stored?.Name);
             if (conflicts.Count > 0) return Results.Ok(new { valid = false, errors = conflicts, dataType = field.DataType });
 
@@ -689,6 +693,7 @@ public static class TableEndpoints
             if (await RecordAccess.FieldRuleProblemAsync(db, table, table.Fields.ToList(), field) is { } fieldRuleProblem)
                 errs.Add(fieldRuleProblem);
         }
+        if (RecordAccess.SensitiveProblem(table.Fields) is { } sensitiveProblem) errs.Add(sensitiveProblem);
         if (errs.Count > 0) return errs;
 
         foreach (var (_, permission) in RecordAccess.RuleKeys)

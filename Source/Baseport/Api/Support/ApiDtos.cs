@@ -67,6 +67,7 @@ public static class ApiDtos
         f.IsHidden,
         f.IsIdentifier,
         f.IsReadOnly,
+        f.IsSensitive,
         f.ReadRule,
         f.WriteRule,
         f.Transitions

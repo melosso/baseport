@@ -49,7 +49,7 @@ public static class McpTools
         found.Fields = [.. found.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id)];
         var result = Summary(found, caller!);
         result["schema"] = OpenApiSpec.TableSchema(found);
-        result["restricted"] = Strings(found.Fields.Where(f => !string.IsNullOrWhiteSpace(f.ReadRule)).Select(f => f.Name));
+        result["restricted"] = Strings(found.Fields.Where(f => f.IsGuarded).Select(f => f.Name));
         result["references"] = new JsonObject((await ApiLinks.RelationsAsync(db, found.Fields, ct))
             .Select(r => KeyValuePair.Create(r.Field.Name, (JsonNode?)r.Target.ApiName)));
         return Json(result);

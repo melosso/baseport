@@ -75,8 +75,11 @@ public sealed class FieldDefinition
     public bool IsHidden { get; set; } = false;
     public bool IsIdentifier { get; set; } = false;
     public bool IsReadOnly { get; set; } = false;
+    // Removed from every read unless the account has CanReadSensitive.
+    public bool IsSensitive { get; set; } = false;
     public string ReadRule { get; set; } = "";
     public string WriteRule { get; set; } = "";
+    public bool IsGuarded => IsSensitive || !string.IsNullOrWhiteSpace(ReadRule);
     // JSON object of current value to allowed next values. Empty allows every change.
     public string Transitions { get; set; } = "";
 }
@@ -508,6 +511,7 @@ public sealed class UserAccount
     public bool ApiEnabled { get; set; } = false;
     public DateTime? ApiTokenExpiresAt { get; set; }
     public string ApiTokenMethods { get; set; } = ApiMethods.Default;
+    public bool CanReadSensitive { get; set; } = false;
     public string PasswordHash { get; set; } = "";
     public bool MustChangePassword { get; set; } = false;
     public DateTime? LastLoginAt { get; set; }

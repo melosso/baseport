@@ -257,7 +257,7 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             var selected = property?["referenceLabel"]?.ToString() ?? labels.GetValueOrDefault((binding.TableId, binding.PublicName));
             var oldPath = prior?.Bindings.FirstOrDefault(b => b.FieldId == binding.FieldId && (shown ? FormContract.Shown(b.Path) : b.Path.StartsWith("layout.", StringComparison.Ordinal)))?.Path;
             var pinned = prior?.Bindings.FirstOrDefault(b => b.TableId == targetId && b.Path == oldPath + ".label");
-            var label = target.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
+            var label = target.Fields.Where(f => FormPlan.Readable(f) && !f.IsGuarded)
                 .OrderByDescending(f => f.IsIdentifier).ThenBy(f => f.Position).ThenBy(f => f.Id)
                 .FirstOrDefault(f => selected != null ? f.Name == selected : pinned == null || pinned.FieldId == f.Id);
             // A list without a readable label still shows the record ID.
@@ -303,8 +303,8 @@ internal sealed record FormReview(FormDocument Document, FormContract Proposed, 
             t.CreateRule,
             t.ReadRule,
             t.ScopeField,
-            Fields = t.Fields.Where(f => bindings.Any(b => b.FieldId == f.Id) && (f.ReadRule.Length > 0 || f.WriteRule.Length > 0))
-                .OrderBy(f => f.Id, StringComparer.Ordinal).Select(f => new { f.Id, f.ReadRule, f.WriteRule })
+            Fields = t.Fields.Where(f => bindings.Any(b => b.FieldId == f.Id) && (f.IsGuarded || f.WriteRule.Length > 0))
+                .OrderBy(f => f.Id, StringComparer.Ordinal).Select(f => new { f.Id, ReadRule = RecordAccess.FieldReadRule(f.ReadRule, f.IsSensitive), f.WriteRule })
         });
         var policy = JsonSerializer.Serialize(permissions);
         if (layout is JsonObject rootLayout && rootLayout["fieldSettings"] is JsonObject settings)

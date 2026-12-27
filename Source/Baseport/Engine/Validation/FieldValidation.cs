@@ -340,6 +340,7 @@ public static class FieldValidation
         f.DataType = t;
 
         if (depth > 0 && !type.Nestable) errs.Add($"A {t} field is computed over a whole record and cannot be a member of a nested object.");
+        if (depth > 0 && f.IsSensitive) errs.Add($"A nested member cannot be sensitive: '{f.Name}'. Mark the whole field instead.");
         if (depth > 0 && (f.IsUnique || f.IsIdentifier)) errs.Add($"A nested member cannot be unique or a lookup identifier: '{f.Name}'.");
 
         if (f.Min is { } lo && f.Max is { } hi && lo > hi) errs.Add("Minimum cannot be greater than maximum.");

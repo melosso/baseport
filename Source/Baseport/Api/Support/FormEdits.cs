@@ -63,7 +63,7 @@ internal static class FormEdits
     private static JsonObject Project(JsonObject data, IReadOnlyList<FieldDefinition> selected)
     {
         FormPlan.KeepInputs(data, selected);
-        foreach (var field in selected.Where(f => string.IsNullOrWhiteSpace(f.ReadRule)))
+        foreach (var field in selected.Where(f => !f.IsGuarded))
             data.TryAdd(field.Name, null);
         return data;
     }
@@ -84,7 +84,7 @@ internal static class FormEdits
         foreach (var component in plan.Children)
         {
             var (child, childFields, block) = await FormEndpoints.ChildTableBlockAsync(db, table, component, ct);
-            if (child == null || block == null || !string.IsNullOrWhiteSpace(block.RefField.ReadRule)) return null;
+            if (child == null || block == null || block.RefField.IsGuarded) return null;
             var page = await QueryEngine.ListAsync(db, child, [], null, false, null, 1, remaining,
                 [new(block.RefField, "eq", id)], childFields, caller, ct: ct);
             remaining -= page.Records.Count;

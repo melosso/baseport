@@ -130,6 +130,7 @@ public sealed class StoredContractTests
         "20261220082755_Automations",
         "20261220092239_Reviews",
         "20261226143421_ReceiptTime",
-        "20261227131013_UnpublishProxyTables"
+        "20261227131013_UnpublishProxyTables",
+        "20261227133619_SensitiveFields"
     ];
 }

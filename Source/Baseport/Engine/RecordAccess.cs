@@ -6,10 +6,10 @@ namespace Baseport;
 
 public enum Permission { Create, Read, Update, Delete }
 
-public readonly record struct AccessCaller(string? Id, string? Role, string? Scope)
+public readonly record struct AccessCaller(string? Id, string? Role, string? Scope, bool CanReadSensitive = false)
 {
     public static AccessCaller Of(UserAccount account) =>
-        new(account.Id, account.Role, account.Scope.Length == 0 ? null : account.Scope);
+        new(account.Id, account.Role, account.Scope.Length == 0 ? null : account.Scope, account.CanReadSensitive);
 }
 
 public static partial class RecordAccess
@@ -31,6 +31,30 @@ public static partial class RecordAccess
         if (string.IsNullOrEmpty(scopeField)) return rule;
         var scope = $"{(permission == Permission.Create ? "_REQ_" : "_ROW_")}.\"{scopeField}\" = _USER_.scope";
         return string.IsNullOrWhiteSpace(rule) ? scope : $"({rule}) AND {scope}";
+    }
+
+    internal static string FieldReadRule(string rule, bool sensitive)
+    {
+        if (!sensitive) return rule;
+        return string.IsNullOrWhiteSpace(rule) ? "_USER_.sensitive" : $"({rule}) AND _USER_.sensitive";
+    }
+
+    // A computed value shows its source, so both are marked or neither is.
+    public static string? SensitiveProblem(IReadOnlyList<FieldDefinition> fields)
+    {
+        var names = fields.Select(f => f.Name).ToList();
+        foreach (var field in fields.Where(f => !f.IsSensitive))
+        {
+            var sources = FieldValidation.NormalizeType(field.DataType) switch
+            {
+                "slug" => [FieldValidation.SlugSourceField(field.OptionsJson) ?? ""],
+                "calculated" or "derived" => JsExpr.Validate(field.Expression, names).ReferencedFields.ToArray(),
+                _ => Array.Empty<string>()
+            };
+            if (fields.FirstOrDefault(f => f.IsSensitive && sources.Contains(f.Name)) is { } source)
+                return $"'{field.Name}' uses the sensitive field '{source.Name}'. Mark '{field.Name}' as sensitive first.";
+        }
+        return null;
     }
 
     public static string? ScopeProblem(string scopeField, IReadOnlyList<FieldDefinition> fields)
@@ -175,7 +199,7 @@ public static partial class RecordAccess
             var name = match.Groups["quoted"].Success ? match.Groups["quoted"].Value : match.Groups["bare"].Value;
 
             if (alias == "_USER_")
-                return Slot(args, name switch { "role" => caller.Role, "scope" => caller.Scope, _ => caller.Id });
+                return Slot(args, name switch { "role" => caller.Role, "scope" => caller.Scope, "sensitive" => caller.CanReadSensitive ? 1 : 0, _ => caller.Id });
             if (alias == "_REQ_")
                 return Slot(args, Value(request, name));
 
@@ -244,14 +268,14 @@ public static partial class RecordAccess
         AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> fields, AccessCaller caller, IReadOnlyList<Record> records,
         CancellationToken token = default)
     {
-        var guarded = fields.Where(f => !string.IsNullOrWhiteSpace(f.ReadRule)).ToList();
+        var guarded = fields.Where(f => f.IsGuarded).ToList();
         if (guarded.Count == 0 || records.Count == 0) return records;
 
         var hidden = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var field in guarded)
         {
             var args = new List<object?>();
-            var expression = Rewrite(field.ReadRule, fields, "r", caller, null, null, args);
+            var expression = Rewrite(FieldReadRule(field.ReadRule, field.IsSensitive), fields, "r", caller, null, null, args);
             var ids = string.Join(", ", records.Select(r => Slot(args, r.Id)));
             var sql = $"""
                 SELECT r."Id" AS "Value" FROM "_records" r
@@ -269,8 +293,8 @@ public static partial class RecordAccess
     public static async Task<JsonObject> RedactRowAsync(
         AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> fields, AccessCaller caller, JsonObject row)
     {
-        foreach (var field in fields.Where(f => !string.IsNullOrWhiteSpace(f.ReadRule)))
-            if (!await EvaluateAsync(db, table, fields, field.ReadRule, caller, null, null, row))
+        foreach (var field in fields.Where(f => f.IsGuarded))
+            if (!await EvaluateAsync(db, table, fields, FieldReadRule(field.ReadRule, field.IsSensitive), caller, null, null, row))
                 row.Remove(field.Name);
         return row;
     }
@@ -279,6 +303,8 @@ public static partial class RecordAccess
         AppDbContext db, TableDefinition table, IReadOnlyList<FieldDefinition> fields, AccessCaller caller, JsonObject request,
         string? recordId = null, bool replace = false)
     {
+        if (replace && !caller.CanReadSensitive && fields.FirstOrDefault(f => f.IsSensitive && !FieldTypes.Of(f).Computed) is { } unseen)
+            return $"You may not read '{unseen.Name}', so PUT would replace a value you cannot see. Use PATCH.";
         foreach (var field in fields.Where(f => !string.IsNullOrWhiteSpace(f.WriteRule)))
             if ((replace || request.ContainsKey(field.Name))
                 && !await EvaluateAsync(db, table, fields, field.WriteRule, caller, recordId, request, null))

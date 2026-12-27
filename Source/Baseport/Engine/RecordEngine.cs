@@ -82,7 +82,7 @@ public static class RecordEngine
                 var from = stored[f.Name]?.ToString() ?? "";
                 var to = obj[f.Name]?.ToString() ?? "";
                 if (from.Length == 0 || from == to || FieldValidation.ParseTransitions(f.Transitions)?.GetValueOrDefault(from)?.Contains(to) == true) continue;
-                errors.Add($"{FieldValidation.DisplayName(f)} cannot change from {from} to {(to.Length == 0 ? "empty" : to)}.");
+                errors.Add($"{FieldValidation.DisplayName(f)} cannot change{(f.IsGuarded ? "" : $" from {from}")} to {(to.Length == 0 ? "empty" : to)}.");
                 invalid.Add(f.Name);
             }
         if (errors.Count > 0) return new ValidationOutcome(errors, invalid, ValidationFailure.Invalid);

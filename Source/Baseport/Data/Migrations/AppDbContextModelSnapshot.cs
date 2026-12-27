@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227131013_UnpublishProxyTables";
+    public override string LastMigrationId => "20261227133619_SensitiveFields";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -531,6 +531,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsRequired")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("IsSensitive")
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsUnique")
@@ -1637,6 +1640,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ApiTokenMethods")
                     .IsRequired()
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("CanReadSensitive")
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("TEXT");

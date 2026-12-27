@@ -269,8 +269,8 @@ $$"""
 
             var visible = VisibleChildColumns(childFields, block);
 
-            if (!string.IsNullOrWhiteSpace(block.RefField.ReadRule)) return Results.NotFound();
-            var sort = visible.FirstOrDefault(f => string.IsNullOrWhiteSpace(f.ReadRule));
+            if (block.RefField.IsGuarded) return Results.NotFound();
+            var sort = visible.FirstOrDefault(f => !f.IsGuarded);
             var page = await ReadPageAsync(db, child, childFields, loaded.Caller, [], sort, false, null, 1, QueryEngine.MaxPageSize,
                 [new(block.RefField, "eq", refId)], ctx.RequestAborted);
             return Results.Ok(new { rows = page.Records.Select(r => { var d = QueryEngine.Project(r, visible); d["_id"] = r.Id; return d; }) });
@@ -710,7 +710,7 @@ $$"""
     internal static async Task<List<ReferenceRow>> ReferenceRowsAsync(AppDbContext db, string targetId, string q, CancellationToken ct = default, AccessCaller caller = default, string? labelId = null)
     {
         var target = await db.Tables.Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == targetId, ct);
-        var shown = target?.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule))
+        var shown = target?.Fields.Where(f => FormPlan.Readable(f) && !f.IsGuarded)
             .OrderBy(f => f.Position).ThenBy(f => f.Id).ToList() ?? [];
         var label = labelId == null ? shown.FirstOrDefault(f => f.IsIdentifier) ?? shown.FirstOrDefault() : shown.FirstOrDefault(f => f.Id == labelId);
         if (target is null || label is null) return [];
@@ -845,7 +845,7 @@ $$"""
                 return [new("child.reference", child.ComponentId, "columns", "An owned form cannot offer its own records or lines as reference choices.")];
             if (!authenticated && target.ScopeField.Length > 0)
                 return [new("child.scope", child.ComponentId, "config.audience", "Customer-scoped child rows require an authenticated form.")];
-            if ((methods.Lookup || methods.View) && !string.IsNullOrWhiteSpace(block.RefField.ReadRule))
+            if ((methods.Lookup || methods.View) && block.RefField.IsGuarded)
                 return [new("child.readRule", child.ComponentId, "refField", "Child lookup cannot filter on a reference with a read rule.")];
         }
         return await OrderPricing.CheckAsync(db, form, table, plan, ct) is { } pricing ? [pricing] : [];

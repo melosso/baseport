@@ -38,6 +38,7 @@ public static class AdminEndpoints
                 a.ApiEnabled,
                 a.ApiTokenExpiresAt,
                 a.ApiTokenMethods,
+                a.CanReadSensitive,
                 HasApiToken = !string.IsNullOrEmpty(a.ApiTokenHash),
                 ApiTokenExpired = a.ApiTokenExpiresAt is { } e && e <= DateTime.UtcNow
             }));
@@ -88,6 +89,7 @@ public static class AdminEndpoints
                 account.ApiEnabled,
                 account.ApiTokenExpiresAt,
                 account.ApiTokenMethods,
+                account.CanReadSensitive,
                 HasApiToken = !string.IsNullOrEmpty(account.ApiTokenHash)
             });
         });
@@ -163,6 +165,9 @@ public static class AdminEndpoints
                 account.ApiEnabled = apiEnabled;
             }
 
+            if (body["canReadSensitive"] is JsonValue rs && rs.TryGetValue<bool>(out var canReadSensitive))
+                account.CanReadSensitive = canReadSensitive;
+
             if (body["apiTokenMethods"] is JsonArray tokenMethods)
                 account.ApiTokenMethods = ApiMethods.Serialize(tokenMethods.Select(m => m?.GetValue<string>() ?? ""));
 
@@ -205,6 +210,7 @@ public static class AdminEndpoints
                 account.ApiEnabled,
                 account.ApiTokenExpiresAt,
                 account.ApiTokenMethods,
+                account.CanReadSensitive,
                 HasApiToken = !string.IsNullOrEmpty(account.ApiTokenHash)
             });
         });

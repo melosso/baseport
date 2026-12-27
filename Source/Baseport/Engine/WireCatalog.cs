@@ -64,7 +64,7 @@ public static class WireCatalog
             while (reader.Read()) counts[reader.GetString(0)] = reader.GetInt64(1);
 
         var columns = new Dictionary<string, List<CatalogColumn>>(StringComparer.Ordinal);
-        using (var reader = Query(conn, "SELECT TableId, Name, DataType, IsRequired, OptionsJson, ReadRule FROM _fields ORDER BY TableId, Position, Id"))
+        using (var reader = Query(conn, "SELECT TableId, Name, DataType, IsRequired, OptionsJson, ReadRule, IsSensitive FROM _fields ORDER BY TableId, Position, Id"))
             while (reader.Read())
             {
                 var name = reader.GetString(1);
@@ -76,7 +76,7 @@ public static class WireCatalog
                     ? FieldValidation.RefTableId(reader.GetString(4))
                     : null;
                 if (!columns.TryGetValue(reader.GetString(0), out var list)) columns[reader.GetString(0)] = list = new List<CatalogColumn>();
-                list.Add(new CatalogColumn(name, dataType, !reader.IsDBNull(3) && reader.GetInt64(3) != 0, refTableId, reader.IsDBNull(5) ? "" : reader.GetString(5)));
+                list.Add(new CatalogColumn(name, dataType, !reader.IsDBNull(3) && reader.GetInt64(3) != 0, refTableId, RecordAccess.FieldReadRule(reader.IsDBNull(5) ? "" : reader.GetString(5), reader.GetBoolean(6))));
             }
 
         foreach (var list in columns.Values) KeepSystemNames(list);

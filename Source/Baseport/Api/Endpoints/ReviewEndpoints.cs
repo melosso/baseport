@@ -172,7 +172,7 @@ public static class ReviewEndpoints
         foreach (var field in fields.Where(f => FieldValidation.NormalizeType(f.DataType) == "reference"))
         {
             if (await db.Tables.AsNoTracking().Include(t => t.Fields).SingleOrDefaultAsync(t => t.Id == FieldValidation.RefTableId(field.OptionsJson), ct) is not { } target) continue;
-            var readable = target.Fields.Where(f => FormPlan.Readable(f) && string.IsNullOrWhiteSpace(f.ReadRule)).OrderBy(f => f.Position).ToList();
+            var readable = target.Fields.Where(f => FormPlan.Readable(f) && !f.IsGuarded).OrderBy(f => f.Position).ToList();
             if ((readable.Find(f => f.IsIdentifier) ?? readable.FirstOrDefault()) is not { } label) continue;
             var ids = rows.Select(r => Html.DisplayValue(r[field.Name])).Distinct().ToArray();
             foreach (var linked in await db.Records.AsNoTracking().Where(r => r.TableId == target.Id && ids.Contains(r.Id)).ToListAsync(ct))
