@@ -354,6 +354,10 @@ public class AdminSurfaceTests
     [InlineData("/api/_admin/tables", true)]
     [InlineData("/api/fragments/tables", true)]
     [InlineData("/api/auth/login", true)]
+    [InlineData("/api/auth/oidc/keycloak/link", true)]
+    [InlineData("/api/auth/oidc/keycloak/link/", true)]
+    [InlineData("/api/auth/oidc/keycloak/start", false)]
+    [InlineData("/api/auth/oidc/keycloak/callback", false)]
 
     [InlineData("/api/auth/v1/login", false)]
     [InlineData("/auth/login", false)]

@@ -252,6 +252,29 @@ public static class JsExpr
         return node;
     }
 
+    // Follows the three spellings Walk accepts: Field, data.Field and data['Field'].
+    internal static string RenameField(string expr, string from, string to)
+    {
+        List<Token> toks;
+        try { toks = Tokenize(expr); }
+        catch (FormatException) { return expr; }
+
+        bool Is(int i, string text) => i >= 0 && i < toks.Count && toks[i].Kind != Tok.Str && toks[i].Text == text;
+        var result = new StringBuilder(expr);
+        for (var i = toks.Count - 1; i >= 0; i--)
+        {
+            if (toks[i].Text != from) continue;
+            var start = toks[i].Kind switch
+            {
+                Tok.Id when (Is(i - 1, ".") ? Is(i - 2, "data") : from != "data" && !Is(i + 1, "(")) => toks[i].Pos,
+                Tok.Str when Is(i - 1, "[") && Is(i - 2, "data") => toks[i].Pos + 1,
+                _ => -1
+            };
+            if (start >= 0) result.Remove(start, from.Length).Insert(start, to);
+        }
+        return result.ToString();
+    }
+
     public static ValidationResult Validate(string expr, IReadOnlyCollection<string> fieldNames) =>
         Validate(expr, fieldNames, condition: false);
 
