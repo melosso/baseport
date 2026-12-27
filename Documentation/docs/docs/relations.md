@@ -1,39 +1,37 @@
 ---
 title: Relations
-description: "Reference fields, relationship shapes and expansion"
+description: "Reference fields, relationship types and expansion"
 ---
 
 # Relations
 
-A `reference` field stores the id of one record in a target table, chosen when the field is created. The value is the target record's id as a string.
-
-A write sends the id:
+A `reference` field stores the id of one record in a target table as a string. The target table is set when the field is created.
 
 ```json
 { "OrderNo": "SO-100000", "Customer": "T7mQ2xR9vLbK" }
 ```
 
-The id is validated on write; an id with no matching record in the target table returns `422`.
+An id without a matching record in the target table returns `422`.
 
-## Relationship shapes
+## Relationship types
 
-A reference holds one id; the relationship is determined by which table holds the field.
+The table that contains the reference field determines the relationship.
 
-| Shape        | Model                                                           |
+| Type         | Model                                                           |
 | ------------ | --------------------------------------------------------------- |
 | One to many  | Reference on the "many" side: a `Customer` field on **Orders**. |
-| One to one   | As one to many, with **Unique** on the reference field.         |
+| One to one   | A one to many reference with **Unique**.                        |
 | Many to many | A junction table with two references.                           |
 
 Many to many, orders and tags:
 
 | Table     | Fields                                                   |
 | --------- | -------------------------------------------------------- |
-| Orders    | `OrderNo`, and the rest of the order                     |
+| Orders    | `OrderNo` and other order fields                         |
 | Tags      | `Name`                                                   |
 | OrderTags | `Order` (reference to Orders), `Tag` (reference to Tags) |
 
-Each OrderTags row pairs one order with one tag. An order's tags: list OrderTags filtered by `Order`, with `expand=Tag`.
+To read the tags of an order, request OrderTags with a filter on `Order` and `expand=Tag`.
 
 ## Links
 
@@ -51,7 +49,7 @@ Every record in an API response has a `links` block with `self`, `collection` an
 }
 ```
 
-A reference is included only when the target table is published and allows `GET`.
+A reference is included if the target table is published and allows `GET`.
 
 ## Expanding a reference
 
@@ -74,17 +72,15 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 Multiple fields are comma-separated. A name that is not an expandable reference field returns `400`.
 
-Expansion is one level deep, on list and single-record reads alike.
+Expansion is one level deep and is available on list and single-record reads.
 
 ## Access rules on the target
 
-Expansion reads the target through its own read rule. A target the caller cannot read is omitted from `expanded`; the parent record is still returned. The `links` entry remains, since it is built from the stored id.
+Expansion applies the read rule of the target table. A target that the caller cannot read is omitted from `expanded`. The response includes the parent record and its `links` entry.
 
 ## Deleting a referenced record
 
-References are validated on write only. Deleting a record does not change records that refer to it; they keep the old id.
-
-Reads of those records succeed, with the target omitted from `expanded`. **Updates fail**, even when the reference is not changed, because an update revalidates the whole record:
+Deleting a record does not change the records that refer to it. Reads of those records succeed and omit the target from `expanded`. **Updates fail**, including updates to other fields, because an update validates the whole record:
 
 ```json
 {
@@ -94,4 +90,4 @@ Reads of those records succeed, with the target omitted from `expanded`. **Updat
 }
 ```
 
-Delete or repoint referring records before deleting their target. A [scheduled query](/docs/sql-and-queries) can report orphans.
+Delete or change the referring records before you delete their target. A [scheduled query](/docs/sql-and-queries) can find records with a missing target.

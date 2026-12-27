@@ -5,11 +5,18 @@ description: "Every Baseport setting in appsettings.json and the environment"
 
 # Configuration reference
 
-Process settings are read in this order, later sources winning: `appsettings.json` beside the binary, `appsettings.json` in the working directory, `appsettings.{Environment}.json`, `.env` beside the binary, environment variables, command-line arguments. An environment variable replaces `:` with `__` (`Baseport__AdminAddress`) or uses its alias (`BASEPORT_ADMIN_ADDRESS`).
+Process settings are read from these sources. A later source overrides an earlier one:
 
-`baseport config` lists each setting with its source. `baseport config --check` and `baseport doctor` report `.env` lines that are invalid or override another source.
+1. `appsettings.json` beside the binary
+2. `appsettings.json` in the working directory
+3. `appsettings.{Environment}.json`
+4. `.env` beside the binary
+5. Environment variables: `Baseport__AdminAddress`, or the alias `BASEPORT_ADMIN_ADDRESS`
+6. Command-line arguments
 
-Runtime settings (currency, time zone, authentication, jobs, sites, uploads, listeners) are managed under **Settings** in the console and stored in the database. A new database takes its time zone from the server. A container does not know the host's zone, so set `TZ` (for example `TZ=Europe/Amsterdam`) in `.env` before the first start, or change the zone in **Settings > Host**.
+`baseport config` prints each setting with its source. `baseport config --check` and `baseport doctor` report `.env` lines that are invalid or override another source.
+
+Runtime settings (currency, time zone, authentication, jobs, sites, uploads, listeners) are managed under **Settings** in the console and stored in the database. The time zone of a new database is the server time zone. For a container, set `TZ` (for example `TZ=Europe/Amsterdam`) in `.env` before the first start, or change the zone in **Settings > Host**.
 
 ## Baseport section
 
@@ -21,10 +28,10 @@ Runtime settings (currency, time zone, authentication, jobs, sites, uploads, lis
 | `AllowInsecureSignIn`   | `false`                   | Allow sign-in over plain HTTP off localhost; session cookies lose `Secure`. Logs a warning on start and fails `baseport doctor` |
 | `AllowRemoteProviders`  | `false`                   | Allow the Postgres and TDS listeners to bind a non-loopback address                                                             |
 | `FileScanner`           | unset                     | `clamd` address for form files, `host:port` or a Unix socket path. See [Malware scanning](/docs/files#malware-scanning)         |
-| `MaxConnections`        | `1000`                    | Concurrent HTTP connections, upgraded ones included; the next connection is refused                                             |
+| `MaxConnections`        | `1000`                    | Concurrent HTTP connections, including upgraded ones. Further connections are refused                                             |
 | `McpEnabled`            | `false`                   | Serve the [MCP endpoint](/docs/mcp) at `/api/mcp`                                                                               |
 
-`TrustForwardedHeaders` accepts forwarded headers from a loopback proxy only (the ASP.NET Core default). A proxy on another host is not trusted; its clients share one rate-limit budget and sign-in sees plain HTTP. There is no setting for other proxy addresses yet.
+`TrustForwardedHeaders` accepts forwarded headers from a loopback proxy only (the ASP.NET Core default). A proxy on another host is not supported: its clients share one rate-limit budget and sign-in is refused as plain HTTP.
 
 ## Host options
 
@@ -35,7 +42,7 @@ Runtime settings (currency, time zone, authentication, jobs, sites, uploads, lis
 
 ## .env
 
-The installer creates `.env` in the install directory with every setting commented out; updates keep it. `docker-compose.yml` passes the same file to the container. A line is `NAME=value`, with an alias or a `Baseport__<Key>` name.
+The installer creates `.env` in the install directory with every setting commented out. Updates do not change the file. `docker-compose.yml` passes the `.env` beside it to the container. A line is `NAME=value`, with an alias or a `Baseport__<Key>` name.
 
 | Alias                              | Setting                          |
 | ---------------------------------- | -------------------------------- |

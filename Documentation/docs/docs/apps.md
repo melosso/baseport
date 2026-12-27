@@ -5,9 +5,9 @@ description: "Screens, forms and lists combined into one app for signed-in peopl
 
 # Apps
 
-An app combines published forms and lists into screens with a shared menu. Members open it at `/portal/{appId}`. Apps are managed under **Apps** in the console.
+An app combines published forms and lists into screens with a shared menu. The address is `/portal/{appId}`. Apps are managed under **Apps** in the console.
 
-Apps require **public authentication** (Settings > Authentication), because every member signs in with an end-user account.
+Members sign in with an [end-user account](/docs/authentication#end-user-accounts). This requires **Public authentication**.
 
 ## Create an app
 
@@ -17,28 +17,26 @@ Apps require **public authentication** (Settings > Authentication), because ever
 | --------------- | ---------------------------------------------------------------------------------------- |
 | An empty screen | One screen with a heading                                                                |
 | A table         | A list screen and a screen to create records                                             |
-| A table, owner  | The same, plus a details screen. Members see and edit only the records that they created |
+| A table, owner  | The same, plus a details screen. Members have access to the records that they created    |
 
-Starting from a table reuses published forms that fit and creates drafts for the others. The new drafts are only available in apps. Publish those drafts, then select **More > Use latest form versions**.
-
-The owner field is a text field on the table. The server stores the account ID in it.
+A table start uses existing published forms if they fit and creates drafts for the others, with the audience **Only in apps**. Publish the drafts, then select **More > Use latest form versions**. The owner is an [owner field](/docs/forms#view-and-edit-your-own-records).
 
 ## Screens and components
 
 | Component    | Settings                                                                                    |
 | ------------ | ------------------------------------------------------------------------------------------- |
 | Heading      | Text                                                                                        |
-| Text         | Up to 4,000 characters, line breaks are kept                                                |
+| Text         | Up to 4,000 characters, with line breaks                                                    |
 | Button       | Label, and the screen it opens or the action it runs                                        |
 | Form or list | A published form that requires sign-in, the operations allowed here, and the screen to open |
 
-A screen has one or two columns. Two columns stack on narrow screens, left column first. A screen that is not in the menu remains reachable from a list, a button or a saved form.
+A screen has one or two columns. On narrow screens, the left column is above the right column. A screen outside the menu is available from a list, a button or a saved form.
 
-A list can open a screen that shows the selected record. **Back** returns to the same search and page.
+A list can open a screen for the selected record. **Back** returns to the same search and page.
 
 ## Forms in a dialog
 
-**Open** on a form decides where it appears.
+**Open** on a form sets its position.
 
 | Open                 | Result                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------- |
@@ -46,11 +44,11 @@ A list can open a screen that shows the selected record. **Back** returns to the
 | From a button        | A button opens the form, such as **Request leave**                                             |
 | From a row of a list | Every row of a list on the same screen gets a button, such as **Give feedback** in a directory |
 
-A form in a dialog only creates records. It saves separately: other answers on the screen stay unsaved. Lists on the screen reload after saving and keep their search and page. Cancel, Escape and the browser's Back button close the dialog without saving.
+A form in a dialog creates records and does not save other answers on the screen. After saving, lists on the screen reload with the same search and page. Cancel, Escape and the browser's Back button close the dialog without saving.
 
-A form that opens from a row needs a reference field to the table of the list, without a condition. Select it under **Selected row fills**. Visitors see the selected row but cannot change it.
+A form that opens from a row requires a reference field to the table of the list, without a condition. **Selected row fills** sets the field. Members cannot change the selected row.
 
-To save rows together with a form instead, [reuse a form for the rows](forms.md#reuse-a-form-for-the-rows).
+To save rows together with a form, see [Reuse a form for the rows](/docs/forms#reuse-a-form-for-the-rows).
 
 ## Appearance
 
@@ -63,47 +61,50 @@ To save rows together with a form instead, [reuse a form for the rows](forms.md#
 
 ## Members
 
-An account sees an app only after it is added under **Members**. Each member has access to chosen screens. Changes apply to the next request and do not need publication. A new screen is not shared with existing members until you select it for them.
-
-A console administrator is not a member automatically.
+**Members** contains the accounts with access to the app and their screens. Changes apply to the next request without publication. Existing members have no access to a new screen until it is selected for them. Console administrators also require membership.
 
 ## Publish
 
-**Save** stores the draft. **Publish** makes the saved draft live. Members who have a form open in the previous version are asked to reload before they can submit.
+**Save** stores the draft. **Publish** makes the saved draft live. An open form of the previous version must be reloaded before it can be submitted.
 
-Each form or list keeps the version that the app was published with. A newer form version is used only after you select it and publish the app again.
+The app uses the form versions it was published with. To use a newer form version, select it and publish the app.
 
 | Action               | Effect on the app                                                                            |
 | -------------------- | -------------------------------------------------------------------------------------------- |
-| Publish a form again | None until the app selects the new version                                                   |
+| Publish a form again | None                                                                                         |
 | Withdraw a form      | The form closes in every app. Publishing it again does not reopen it: select the new version |
-| Withdraw the app     | All screens close. The draft, members and history remain                                     |
+| Withdraw the app     | All screens close. The draft, members and history are retained                               |
 | Restore a version    | Replaces the draft. Publish to make it live                                                  |
-| Delete the app       | Removes the app, its history and its members. Forms and records remain                       |
+| Delete the app       | Removes the app, its history and its members. Forms and records are retained                 |
 
-Changing or deleting a table field is refused while a live app uses a form version that depends on it.
+Changing or deleting a table field is refused if a live app uses a form version that depends on it.
 
 ## Run an action from a row
 
 1. Publish an action that starts from a button and uses the table of the list.
 2. Add a button to the screen that contains the list.
-3. Under **When pressed**, choose the list. Then choose the action.
+3. Under **When pressed**, select the list and the action.
 
-Every row of the list gets the button. Somebody can press it only for rows that their list shows. The action runs in the background, usually within 30 seconds.
+Every row of the list has the button. The server accepts it for rows in the member's own list. The action runs in the [background](/docs/actions#runs).
 
 ## Requests
 
-Members who review or made a request see **Requests** in the menu. **To review** lists what waits for their decision. **My requests** shows the state of their own requests, with **Correct request** when one was returned and the app has a screen to edit it. Set up reviews with the step [Ask for a decision](actions.md#ask-for-a-decision).
+**Requests** is in the menu of reviewers and requesters. The step [Ask for a decision](/docs/actions#ask-for-a-decision) creates the requests.
+
+| Section         | Contents                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| **To review**   | Requests that wait for the member's decision                                                                   |
+| **My requests** | The member's own requests and their status. **Correct request** opens a returned request, if the app has a screen to edit it |
 
 ## Access
 
 Every request checks the session, the membership, the screen, the published version and the allowed operations. A missing session returns `401` from the API and opens the sign-in page in the browser. An unknown, withdrawn or unshared app or screen returns `404`.
 
-A form with the audience **Only in apps** has no address of its own. A form with another audience also remains available there. Withdraw the form to close both.
+A form with another [audience](/docs/forms#who-can-use-a-form) than **Only in apps** is also available at its own address. Withdrawing the form closes both.
 
-A form that opens from a row needs proof of the selection. Request it with `POST …/placements/{placementId}/context` and the body `{"source": "<list placement>", "record": "<record ID>"}`. Send the returned `token` as `X-Portal-Context` with the submission within five minutes. The server checks that the row is still in the list and stores it, whatever the submission contains.
+A form that opens from a row requires proof of the selection. Request it with `POST …/placements/{placementId}/context` and the body `{"source": "<list placement>", "record": "<record ID>"}`. Send the returned `token` as `X-Portal-Context` with the submission within five minutes. The server checks that the row is in the list. The stored reference is the selected row, regardless of the submitted value.
 
 | Response | Cause                                                             |
 | -------- | ----------------------------------------------------------------- |
-| `404`    | The row is not in the list, or is no longer visible to the member |
+| `404`    | The row is not in the list, or the member cannot read it          |
 | `409`    | The proof is missing, expired or belongs to another account       |

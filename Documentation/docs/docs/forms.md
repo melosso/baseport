@@ -5,214 +5,234 @@ description: "Public pages and script-tag embeds over a table"
 
 # Forms and embeds
 
-A form gives its audience access to selected operations on a table. Forms are managed under **Forms**, separately from tables, and served from `/api/forms/{formId}`.
+A form gives its audience access to selected operations on a table. Forms are managed under **Forms** in the console and served from `/api/forms/{formId}`.
 
-The console generates an embed tag for each published form.
+The console generates an embed tag for each published form. The form renders at the position of the tag.
 
 ```html
 <script src="https://baseport.example.com/embed.js?id=Kf3nQ8xR2vLm"></script>
 ```
 
-The form renders at the tag's position.
+## Kinds
+
+A form has one of two kinds. The kind and the table are fixed at creation.
+
+| Kind     | Contents                                                                          |
+| -------- | --------------------------------------------------------------------------------- |
+| **form** | Fields with the actions `submit`, `lookup`, `view` and `update`, each enabled separately |
+| **list** | A paged, searchable table with the configured columns                             |
+
+List columns and lookup results display the label of a referenced record if the visitor may read that record, otherwise its ID. Forms published by an older version display IDs until they are published again.
+
+**Read only** renders values without inputs and refuses writes. An unpublished form returns `404`.
 
 ## Drafts and publication
 
-Under **Forms**, choose **New form**, a source table and a kind, then **Create draft**. The editor generates the initial fields once. Edits stay in the open page until you choose **Save draft** or press Ctrl+S. **Discard** restores the last saved draft. Saving never changes the live form. Choose **Test** to try the current design, including unsaved edits. Use fictitious answers because the server evaluates conditions with these values. The form's own button runs local checks and saves nothing. A form with custom buttons has a separate **Check answers** button. Uploads, live reference searches, redirects and submission are disabled. **Design** discards your sample answers and returns to editing.
+**New form** requires a source table and a kind. **Create draft** generates the initial fields. Edits are local to the open page until they are saved.
 
-Choose **Review**, or **Save and review** with unsaved edits, to check the audience, fields, actions and destinations. Confirm any access changes, then choose **Publish**. Under **Settings**, **Open live form** and **Copy live link** always refer to the published version. **Withdraw** closes visitor access without deleting records. To bring back an earlier version, choose **History**, **Inspect**, then **Restore to draft**. Confirm replacement and review the restored draft before publishing again.
+| Control                            | Effect                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Save draft**, Ctrl+S             | Saves the draft. The live form does not change                                           |
+| **Discard**                        | Restores the last saved draft                                                            |
+| **Test**                           | Runs the current design, including unsaved edits. Saves nothing                          |
+| **Design**                         | Returns to editing and discards the sample answers                                       |
+| **Review**, **Save and review**    | Displays the audience, fields, actions, destinations and access changes to confirm       |
+| **Publish**                        | Makes the reviewed draft live                                                            |
+| **Open live form**, **Copy live link** | Use the published version. Located under **Settings**                                |
+| **Withdraw**                       | Closes visitor access. Records are retained                                              |
+| **History**                        | **Inspect** a version, then **Restore to draft**. Publish the draft to make it live      |
 
-If saving fails, keep the tab open and choose **Retry save**. If another editor saved first, use **Compare drafts** and copy any changes you need before choosing **Reload saved draft**. Reloading discards local edits.
+**Test** sends the sample answers to the server to evaluate conditions: use fictitious answers. Uploads, live reference searches, redirects and submission are disabled. A form with custom buttons has a separate **Check answers** button.
 
-The editor API requires an administrator session. All paths below start with `/api/_admin/forms`. Use the same form ID for the lifetime of a link or embed.
+If saving fails: keep the tab open and select **Retry save**. If another editor saved first: copy the required changes from **Compare drafts**, then select **Reload saved draft**. Reloading discards local edits.
 
-| Request                | Effect                                                                                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /drafts`         | Create an unpublished form. Send `tableId`, an optional `kind` and `title`, and optionally a complete `document`. Omit the document to generate a starting layout from the table. |
-| `GET /{id}/draft`      | Read the saved draft, or the current definition if there is no draft.                                                                                                             |
-| `PUT /{id}/draft`      | Replace the draft with the edited document. Incomplete drafts can be saved.                                                                                                       |
-| `POST /{id}/preview`   | Send the edited document to get a rendering schema without saving, submitting or contacting a proxy. The preview has no public form ID.                                           |
-| `POST /{id}/publish`   | Validate the saved revision against the current tables and make it live atomically.                                                                                               |
-| `POST /{id}/unpublish` | Close public routes immediately and keep the draft.                                                                                                                               |
+### Release approval
 
-Creation, draft reads and saves return `document`, `diagnostics`, `comparison`, `latestVersion`, `reviewHash` and an `ETag` response header. The latest version is zero before first publication. The console sends the reviewed hash in the optional `X-Form-Review` header on publication. If the proposed contract changed since review, the server returns 412 even when the editor ETag still matches. For a draft save or preview, send just the `document` as JSON. Keep the table and kind fixed.
+**Release approval** (**Settings > Host**) requires a second admin to approve every form version.
 
-```json
-{
-    "version": 1,
-    "title": "Contact us",
-    "description": "",
-    "actions": ["submit"],
-    "isReadOnly": false,
-    "layout": {
-        "rows": [{ "t": "row", "cols": [{ "w": 12, "items": ["Email"] }] }]
-    },
-    "config": {}
-}
-```
+1. Save the draft, select **Review**, then **Request approval**.
+2. Another admin opens the form, selects **Review** and approves or rejects the draft.
+3. Publish the approved draft.
 
-Send the latest editor ETag, including its quotes, in `If-Match` on save, publish and unpublish. Retain the new ETag after each successful change. A missing header returns 400. A stale revision returns 412. Reload the draft and reconcile local edits before retrying. A failed publication returns 422 and leaves the previous public definition in place. For the older editor, read the ETag from `GET /{id}`. Send it in `If-Match` on `PATCH /{id}` and `DELETE /{id}?confirm=true`. PATCH returns 409 while an editor draft exists. Deletion requires explicit confirmation. It closes the form and removes its draft while retaining submitted records, receipts, release history and audit entries.
+- The requester and the last editor of the draft cannot approve it.
+- An approval applies to one exact draft. An edit or a changed binding, workflow or destination cancels it.
+- An approval is invalid if the reviewer is disabled or is not an admin.
+- **Withdraw** does not require approval.
+- Every admin can change the policy. The audit log records each change.
+
+At least two admins must be enabled. The API refuses:
+
+- the setting, if fewer than two admins are enabled;
+- a review request that no other admin can decide;
+- deletion of an admin's own account, if fewer than two admins would remain.
+
+`baseport accounts demote` does not check this minimum.
+
+## Design
 
 ### Arrange fields
 
-Choose **Add** to search for fields and components. Choosing a field already on the form takes you to it. Select a field on the canvas with a click, tap, Enter or Space to edit its label, help text, default or input rules. Drag a field to move it, or drag a new field from the list onto the form. Drop on the right edge of a field to place it beside that field. Right-click a field for the same actions, or use **Move** in its properties. Give paired fields a **Group title** and adjust their **Width**. **Undo** and **Redo** cover both field edits and settings. Open **Settings** and expand **Advanced layout** for multi-column rows. On a phone, **More** contains settings and device width.
+**Add** contains a search over fields and components. Selecting a field that is already on the form moves the selection to it.
+
+| Task                    | Control                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| Edit a field            | Click, tap, Enter or Space on the canvas. Properties: label, help text, default, input rules |
+| Move a field            | Drag it, or use **Move** in its properties                                                  |
+| Place fields side by side | Drop a field on the right edge of another field. Set **Group title** and **Width**        |
+| Revert or repeat        | **Undo** and **Redo**, for field edits and settings                                         |
+| Edit multi-column rows  | **Settings > Advanced layout**                                                              |
+
+The context menu of a field contains the same actions. On a phone, **More** contains settings and device width.
 
 ### Add blocks
 
-Choose **Add** and select a component. A new component is placed below the selected item. Select it on the canvas to edit, move or remove it.
+**Add** places a new component below the selected item.
 
 | Component          | Purpose                                                           |
 | ------------------ | ----------------------------------------------------------------- |
 | Text               | A heading, instructions, or both                                  |
 | Group              | Fields in a titled box                                            |
-| Section            | Rows that share one condition                                     |
+| Section            | Rows with one shared condition                                    |
 | Line items         | Rows saved in a list field of the same record                     |
 | Linked records     | Rows saved in another table                                       |
 | Calculated value   | A result based on the answers                                     |
 | Button, Button bar | Submit, clear, cancel, validate, open a link or run an expression |
 
-A field of type **Object** displays one input for each of its members. A member marked as required needs an answer once any member of the object has one. An object without members is left out of a new form, because a visitor would have to type JSON.
-
-### Confirmation
-
-Select the submit button on the canvas to change its **Button text** (`config.submitLabel`, up to 40 characters) and the **Message after sending** (`config.successMessage`, up to 500 characters). After a successful submission the visitor sees the message and **Send another response**. An address under **Settings > Advanced > Open another page** replaces the message.
-
-### Conditions
-
-To ask for details only when a visitor chooses **Other** for Country, put Details on its own line.
-
-1. Select **Details** on the canvas and open **Conditions**.
-2. Under **Show this field when**, choose **Country**. Under **Answer is**, choose **Other**.
-3. Choose **Apply conditions**. To require an answer on that branch, turn on **Required when visible** in the field properties.
-4. Choose **Test**. Select **Other**, enter details, then switch to **Belgium**. Details disappears. Return to **Other** to check that the input is empty.
-
-Fields grouped together share their visibility rule. **Show this group when** lists the controlling fields. To remove the rule, choose **Always visible** and apply the change. To keep Status internal, remove it from the form and set its table default to Pending.
-
-### Steps and review
-
-Select the first field of a step and enter a **Step title** in Properties. Every row up to the next step stays together. You can also set the title on a top-level row under **Settings > Advanced**. Use **Move step up** or **Move step down** to move all its rows. Clear the title to remove the break. Rows before the first named step appear under **Your details**.
-
-For example, start **Contact** at Name, **Delivery** at City and **Request details** at Details. Apply the Country condition above. Choose **Test** and try both answers. If every question in a step is hidden, the visitor skips it and the step count changes.
-
-**Next** checks the current answers. **Back** keeps active answers, including repeated rows. On **Review answers**, choose **Edit** beside a step to correct it. An answer that becomes inactive disappears from the review and the submission. Passwords stay out of the summary. Only the final **Submit** or **Save changes** writes records. Closing the page loses unsent changes.
-
-For API clients, a top-level layout row can carry `"step": {"id": "delivery0001", "title": "Delivery"}`. Use a title of 1–120 characters. Omit the ID when creating a step to let the server assign one. Keep the ID when moving or renaming the step. Apply `showIf` to individual rows. An older client can display the same version 1 rows on one page. The server validates every active answer together even when a client skips navigation.
-
-### Repeated rows
-
-Use **Line items** for an array with named columns on the parent. The array field's maximum sets the row limit, with a default of 1,000. Use **Linked records** for rows in another table. The schema's `table.maxChildOperations` gives the combined limit for linked row changes in one submission. Use **Section title** under **Settings > Advanced** to change the heading without changing the field or table binding. A subtotal such as `SUM(Items, 'Quantity')` appears on review. Treat displayed totals as guidance.
+A field of type **Object** displays one input per member. A required member needs an answer if any member of the object has one. New forms omit objects without members, because their input is raw JSON.
 
 ### Field settings
 
-The editor stores overrides by field name in `layout.fieldSettings`. A field can have `label`, `helpText`, `defaultValue`, `required`, `readOnly` and, for references, `referenceLabel`. For example, a reference can display a product code while another reference to the same table displays the product name. Labels must be readable without a field rule. Choose lookup results and list columns separately.
+`layout.fieldSettings` contains overrides by field name: `label`, `helpText`, `defaultValue`, `required`, `readOnly` and, for references, `referenceLabel`. Two references to the same table can use different labels, such as a product code and a product name. A label field cannot have a field rule. Lookup results and list columns have their own settings.
 
-Table requirements and read-only rules still apply. A form can require an otherwise optional input while it is visible. A field required by the table must stay visible on a submission form unless the server supplies its value. A required read-only field needs a default. Use table defaults for fields outside the layout. Form defaults are public and belong only on ordinary, unconditional inputs. The server ignores submitted values for removed or read-only fields.
+- Table requirements and read-only rules apply to every form.
+- A form can require an optional field while the field is visible.
+- A field required by the table must be visible on a submission form, unless the server supplies its value.
+- A required read-only field needs a default.
+- Form defaults are public. Use them for ordinary, unconditional inputs. Use table defaults for fields outside the layout.
+- The server ignores submitted values for removed or read-only fields.
 
-### Review before publication
+### Confirmation
 
-The server assigns stable component IDs and binds public field names to field IDs. Keep the IDs when moving a row or editing its label. Legacy matrices and implicit child columns are converted once. Adding a table field leaves the visitor's selection unchanged. An older linked form keeps its two-step submission protocol until publication.
+| Setting                                             | Key                     | Limit          |
+| --------------------------------------------------- | ----------------------- | -------------- |
+| **Button text**, on the submit button               | `config.submitLabel`    | 40 characters  |
+| **Message after sending**, on the submit button     | `config.successMessage` | 500 characters |
 
-Inspect `comparison.previous` and `comparison.proposed` on the saved draft. `comparison.changes` identifies changes to fields, permissions, destinations and actions. Credentials remain on the configured connection. Proxy destinations and action versions are compared using fingerprints. The server rechecks the contract during publication and submission. A missing dependency closes visitor access. Withdraw or change dependent forms before removing a table, renaming a bound field, changing a proxy destination or changing a bound create workflow.
+The message is displayed with **Send another response** after a successful submission. An address under **Settings > Advanced > Open another page** replaces both.
 
-Each diagnostic includes `code`, `componentId`, `path` and `message`. A field recreated with the same name has a new ID. Review the proposed mapping before sending `PUT /{id}/draft?rebind=true` with the current ETag to accept new bindings. This only saves a draft. Restored versions with no reliable binding history also require review. Publication and preview return 422 with `diagnostics` and the existing `errors` array for invalid definitions.
+### Conditions
 
-The admin request limit is 1 MiB. Layout and configuration together allow 256 KiB of UTF-8 JSON, 8,192 values, 12 levels of nesting and 256 entries per array. Duplicate properties in layout or configuration are rejected.
+A condition displays a field for a given answer. Example: request Details if Country is **Other**.
 
-Public submissions accept editable fields in the published layout. The server applies defaults and checks dependencies before it evaluates each visibility condition. A missing, blank or inactive answer cannot satisfy a condition, including a comparison using `!==`. A lookup result field alone does not grant write access.
+1. Place **Details** on its own line, select it and open **Conditions**.
+2. Set **Show this field when** to **Country** and **Answer is** to **Other**.
+3. Select **Apply conditions**.
+4. Optional: turn on **Required when visible** in the field properties.
 
-The schema exposes `form.conditionInputs`, which maps each visibility expression to the field names it references. In the layout, `showIf` controls visibility and `layout.fieldSettings.Details.required` requires Details on the active branch. Use explicit references such as `data.Country`. Cycles and dynamic lookups such as `data[data.Key]` prevent publication.
+Fields in a group share one condition, set by **Show this group when**. **Always visible** removes a condition.
 
-On create the server discards answers to inactive questions. On edit it preserves stored values and rejects attempts to write an inactive question. When a required question becomes visible again, provide a fresh answer. A previously hidden answer cannot satisfy the new requirement.
+- A missing, blank or inactive answer does not satisfy a condition, including a `!==` comparison.
+- Hiding a field clears its input. If a required field becomes visible again, it needs a new answer.
+- On create, the server discards answers to inactive fields. On edit, it retains their stored values and rejects changes to them.
+- Expressions use explicit references such as `data.Country`. Cycles and dynamic lookups such as `data[data.Key]` prevent publication.
 
-### Release approval
+An internal field, such as Status, does not belong in the layout. Set its table default.
 
-Turn on **Release approval** under **Settings > Host** to have a second admin approve every form version. At least two admins must be enabled. The API refuses the setting without them, refuses a review request that no other admin can decide, and refuses an admin who deletes their own account when fewer than two would remain. `baseport accounts demote` does not check this.
+### Steps and review
 
-1. Save the draft, select **Review** and then **Request approval**.
-2. Another admin opens the form, selects **Review** and approves or rejects the draft. The requester and the last editor of the draft cannot approve it.
-3. Publish the approved draft.
+A **Step title** on the first field of a step starts a step. The step contains every row up to the next step title. Rows before the first title are displayed under **Your details**. **Move step up** and **Move step down** move all rows of a step. An empty title removes the step. The title of a top-level row is also available under **Settings > Advanced**.
 
-An approval applies to one exact draft. Any edit, changed binding, changed workflow or changed destination cancels it. It also stops counting when the reviewer is disabled or no longer an admin. The API routes enforce the same policy, including the older create and update routes. **Withdraw** never needs approval.
+| Control        | Effect                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| **Next**       | Checks the current answers                                                                        |
+| **Back**       | Retains active answers, including repeated rows                                                   |
+| **Edit**       | On **Review answers**, opens the step for correction                                              |
+| **Submit**, **Save changes** | Writes the records                                                                  |
 
-Every admin can change the policy. The audit log records each change.
+A step without visible questions is skipped and excluded from the step count. The review excludes inactive answers and passwords. Closing the page discards unsent changes.
 
-For API clients, `POST /{id}/approvals` requests a review. `POST /{id}/approvals/{approvalId}/approve`, `/reject` and `/withdraw` decide it, with an optional `reason`. All four require `If-Match`. `GET /{id}/approvals` lists the last 50 decisions. A publication without approval returns 409 with `"approvalRequired": true`.
+In the document, a step is a property of a top-level layout row: `"step": {"id": "delivery0001", "title": "Delivery"}`. The title has 1 to 120 characters. The server assigns an omitted ID. Retain the ID when moving or renaming a step. Apply `showIf` to individual rows. The server validates all active answers together, regardless of client navigation.
 
-### Release history
+### Repeated rows
 
-Use `GET /{id}/releases?page=1&pageSize=25` for the newest versions first. Each row includes a version, release ID, published revision, publication metadata and the number of committed local submissions with receipts for that revision. Each new flat submission counts once. An identical retry of a complete submission reuses its receipt. Older flat submissions and remote calls have no local receipt. Older migrated releases may lack an author, publisher or publication date. Read the stored document with `GET /{id}/releases/{releaseId}`.
+| Block              | Storage                                    | Row limit                                                                       |
+| ------------------ | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| **Line items**     | An array field with members on the parent  | The maximum of the array field, default 1,000                                   |
+| **Linked records** | Another table                              | `table.maxChildOperations` in the schema, for all linked changes in a submission |
 
-To recover a previous version, fetch the current editor ETag and send it in `If-Match` on `POST /{id}/releases/{releaseId}/restore`. If a draft exists, review it first. Add `?replaceDraft=true` to confirm replacement. Check the returned diagnostics against the current schema. Visitors keep seeing the live version until you publish. Publishing creates another release at the same link.
-
-## Kinds
-
-A form has one of two kinds, fixed at creation:
-
-- **form** supports `submit`, `lookup`, `view` and `update`. Enable each action explicitly.
-- **list**: a paged, searchable table over the configured columns.
-
-The editor shows list and lookup settings beside the preview. On a phone, the same settings are under **Settings**.
-
-List columns and lookup results show the label of a referenced record if the visitor may read that record. Otherwise they show its ID. A form published by an older version shows IDs until you publish it again.
-
-**Read only** renders values instead of inputs and refuses writes. An unpublished form returns `404`.
-
-## Who can use a form
-
-Choose **Public** or **Sign-in required** in the editor before publishing. For example, a form restricted to signed-in users has this setting in its document.
-
-```json
-{
-    "config": { "audience": "authenticated" }
-}
-```
-
-- `public` runs without a user, role or customer scope. This is the default when the setting is absent, including on existing forms. Even an operator visiting a public form acts as a visitor.
-- `authenticated` requires public authentication to be enabled and a current user session. Send the user access token as a Bearer token or use a same-origin session cookie. Anonymous accounts, disabled accounts, expired or revoked sessions, accounts requiring a password change and static API keys do not qualify. The script embed uses same-origin cookies. A visitor without a session can follow the sign-in link to the hosted form. Keep tokens out of URLs.
-
-The audience applies to the whole form, including the hosted page, schema, references and child requests. Use separate forms for public intake and private lookup. A protected form returns 404 to an unauthenticated caller. Once you set an audience, include it in subsequent edits. Explicitly select `public` to reopen a protected form.
-
-**Only in apps** removes the standalone link. Set `distribution` to `apps` on the draft document and publish it. The hosted page, the embed and `/api/forms/{formId}` then return 404, and the form is available only inside [apps](./apps.md) that use it. It requires sign-in. An update without `distribution` keeps the current setting. To reopen the link, select another audience and publish again.
-
-Table and field rules still apply. The server filters rows before lookup and paging, hides restricted values, checks submitted references and enforces customer scope on writes. A scoped table requires an authenticated form. If a form stops working after an upgrade, check the audience, access rules and proxy method before republishing.
-
-## Action methods
-
-Publishing a form leaves the records API and account token permissions unchanged. Under `/api/forms/{formId}`, submit uses `POST /form`, lookup uses `GET /form`, and list uses `GET /list`. A combined form accepts both methods on `/form`. Configured child routes follow the parent action. Reference search requires an editable input on a form with submit or update enabled.
-
-A proxy must have a GET operation for lookup or list and a POST, PUT or PATCH target for submission. PUT and PATCH proxy targets require an authenticated audience. The upstream service receives the configured proxy credential. The visitor still submits with POST. A proxy's PATCH setting gives visitors no direct editing permission. Change or withdraw dependent forms before removing a required operation.
+**Section title** (**Settings > Advanced**) sets the heading. The review displays subtotals such as `SUM(Items, 'Quantity')`. Displayed totals are informational.
 
 ## Linked records
 
-A **Linked records** block lists rows of another table whose reference field points at this form's table, such as the lines of an order. The block names the child table, the reference field and the columns to show.
+A **Linked records** block displays rows of another table with a reference field to the table of this form, such as order lines. Its settings are the child table, the reference field and the columns.
 
-| Action | Behavior                                                                                             |
-| ------ | ---------------------------------------------------------------------------------------------------- |
-| Submit | The embed saves the parent, child rows and attachments together in one local transaction             |
-| Lookup | The found record's existing rows are listed below it, ordered by the block's first column, read-only |
+| Action | Behavior                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------ |
+| Submit | Saves the parent, child rows and attachments in one local transaction                      |
+| Lookup | Displays the existing rows of the found record, read-only, ordered by the first column     |
 
-Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}`. Send the lookup response's `childToken` in the `X-Form-Parent` header. The embed sends it automatically. The proof expires after ten minutes and applies only to that parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
+**Fewest rows** and **Most rows** limit the rows of one submission or edited record. `1` and `1` require exactly one row.
 
-Set **Fewest rows** and **Most rows** to limit how many rows one submission or edited record may have. `1` and `1` require exactly one row.
+Lookup reads rows from `GET /api/forms/{formId}/child/{tableId}?refId={recordId}` with the `childToken` of the lookup response in the `X-Form-Parent` header. The embed sends the header. The token expires after ten minutes and is valid for one parent, caller, form revision and HTTP method. A lookup token cannot add rows. Password fields are never returned.
 
 ### Reuse a form for the rows
 
 Several forms can share one row form, such as an affected asset on both a ticket and an equipment request.
 
-1. Create a form on the child table. Leave out the reference field.
+1. Create a form on the child table without the reference field.
 2. Under **Settings**, set **Audience** to **Only in apps** and **Submitted** to the parent table, then publish.
-3. In the other form, add a **Linked records** block and select the form under **Row form**.
+3. In the containing form, add a **Linked records** block and select the form under **Row form**.
 
-The visitor adds and edits each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. Nothing is stored until the containing form is submitted. The containing form and its rows are saved together or not at all.
+Visitors add and edit each row in a dialog with the labels, help, defaults, requirements and conditions of the row form. The containing form and its rows are saved together or not at all.
 
-The containing form stays on the selected version. When a newer version exists, the block offers **Use version N**. Withdrawing the row form closes every form that contains it. Publishing it again does not reopen them: select the new version and publish.
+The containing form uses the selected version. **Use version N** in the block selects a newer one. Withdrawing the row form closes every form that contains it. To reopen them, publish the row form, select the new version and publish the containing form.
 
-A row form supports only the submit action. It cannot have steps, buttons, files, a redirect, an owner, pricing or rows of its own. The containing form requires sign-in.
+A row form supports the submit action. It cannot have steps, buttons, files, a redirect, an owner, pricing or rows of its own. The containing form requires sign-in.
+
+## Who can use a form
+
+`config.audience` sets the audience. The audience applies to the whole form: hosted page, schema, references and child requests.
+
+| Audience             | Value           | Access                                                                                          |
+| -------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+| **Public**           | `public`        | Everyone, without a user, role or customer scope. The default if the setting is absent          |
+| **Sign-in required** | `authenticated` | Accounts with a current session. Requires public authentication                                 |
+| **Only in apps**     | `distribution: "apps"` on the document | Signed-in members of [apps](/docs/apps) that use the form |
+
+An operator who opens a public form has visitor access.
+
+`authenticated` accepts the user access token as a Bearer token or a same-origin session cookie. Do not put tokens in URLs. It refuses anonymous and disabled accounts, expired or revoked sessions, accounts with a required password change, and static API keys. The script embed uses same-origin cookies and displays a sign-in link to the hosted form. A protected form returns `404` to an unauthenticated caller.
+
+After an audience is set, every edit must include it. To reopen a protected form, select `public` explicitly.
+
+With **Only in apps**, the hosted page, the embed and `/api/forms/{formId}` return `404`. An update without `distribution` retains the current setting. To reopen the link, select another audience and publish.
+
+Table and field rules apply to every form. The server filters rows before lookup and paging, removes restricted values, checks submitted references and enforces customer scope on writes. A scoped table requires an authenticated form. If a form does not work after an upgrade: check the audience, access rules and proxy method, then publish again.
+
+## Action methods
+
+| Action | Route under `/api/forms/{formId}` |
+| ------ | --------------------------------- |
+| Submit | `POST /form`                      |
+| Lookup | `GET /form`                       |
+| List   | `GET /list`                       |
+
+Child routes use the method of the parent action. Reference search requires an editable input on a form with submit or update enabled. Publishing a form does not change the records API or token permissions.
+
+A [proxy table](/docs/proxy-tables) requires a `GET` operation for lookup or list, and a `POST`, `PUT` or `PATCH` target for submission. `PUT` and `PATCH` targets require an authenticated audience. Visitors submit with `POST` in all cases. A `PATCH` target does not allow visitors to edit records.
 
 ## View and edit your own records
 
-For a local table, choose **Sign-in required** and **View own records**. Choose a text field for the owner. Enable **Edit own records** to accept changes. To restrict editing to pending orders, select a separate text or select field for the status, give it a table default of `Pending` and enter `Pending` under **Editable statuses**. Leave the status field unset to allow any status. Keep owner, scope and status out of the layout. The server stamps the signed-in account and customer scope on creation. Existing records need a matching owner before they become visible.
+Signed-in visitors can view and edit the records they created in a local table.
 
-For example, include these properties in the editor document.
+| Setting                | Value                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| Audience               | **Sign-in required**                                                                         |
+| **View own records**   | A text field for the owner. The server stores the account ID in it                           |
+| **Edit own records**   | Accepts changes                                                                              |
+| **Editable statuses**  | Optional. A text or select field, and the values that allow editing. Unset allows any status |
+
+The owner, scope and status fields do not belong in the layout. A status field needs a table default, such as `Pending`. Existing records are visible after their owner field is filled.
 
 ```json
 {
@@ -228,11 +248,13 @@ For example, include these properties in the editor document.
 }
 ```
 
-Open `/f/{formId}?record={recordId}` or follow **Open record** after a submission or successful lookup. Sign-in returns to that hosted path. Password sign-in from the same origin uses `POST /api/auth/v1/login?form={formId}&record={recordId}` and returns a relative `returnTo` path with HTTP-only session cookies. The ordinary login endpoint continues to return tokens.
+The record page is `/f/{formId}?record={recordId}`. **Open record** links to it after a submission or a successful lookup. Sign-in returns to the same path. Same-origin password sign-in uses `POST /api/auth/v1/login?form={formId}&record={recordId}`, which returns a relative `returnTo` path and HTTP-only session cookies. The login route without these parameters returns tokens.
 
-1. Fetch `GET /api/forms/{formId}/form/{recordId}` with the signed-in session. The response includes `recordId`, `publishedRevision`, `canUpdate`, permitted `parent` values and `children` grouped by component ID. Each line contains `id` and `data`. Keep the quoted `ETag` response header.
-2. If `canUpdate` is true, send `PATCH` to the same URL with `If-Match` set to that exact tag and a new UUID v4 in `Idempotency-Key`. Include only changes. To replace a private attachment, send the document and file as multipart parts using the same format as a complete submission.
-3. Reuse the same headers and body after a lost response. Fetch the record again before the next edit. A changed record or line returns 412. A different published revision or reuse of a committed key with a different payload returns 409. Review current data before retrying.
+For API clients:
+
+1. Send `GET /api/forms/{formId}/form/{recordId}` with the session. The response contains `recordId`, `publishedRevision`, `canUpdate`, the permitted `parent` values and `children` by component ID. Each line has `id` and `data`. The response has an `ETag` header.
+2. If `canUpdate` is true: send `PATCH` to the same URL with that exact tag in `If-Match` and a new UUID v4 in `Idempotency-Key`. Include changes only. A replaced private attachment is sent as multipart, in the format of a [complete submission](#complete-submissions).
+3. After a lost response, resend the same headers and body. Fetch the record again before the next edit.
 
 ```json
 {
@@ -248,38 +270,45 @@ Open `/f/{formId}?record={recordId}` or follow **Open record** after a submissio
 }
 ```
 
-Omitted fields and lines keep their values. Use at most 127 line operations and keep at most 127 accessible lines across the order. The server checks the stored status, membership, references, field and row rules again in the transaction. A failed operation rolls back the entire edit. Ineligible owners can still read permitted fields. Other accounts receive 404. Visitor PUT and DELETE remain closed.
+| Status | Cause                                                                          |
+| ------ | ------------------------------------------------------------------------------ |
+| `404`  | The record belongs to another account                                          |
+| `409`  | Another published revision, or a committed key with a different payload        |
+| `412`  | The record or a line changed                                                   |
+
+Omitted fields and lines retain their values. The limits are 127 line operations per edit and 127 accessible lines per order. The server checks the stored status, membership, references, field rules and row rules in the transaction. A failed operation rolls back the entire edit. Owners can read permitted fields of records they cannot edit. Visitor `PUT` and `DELETE` are not available.
 
 ## Price an order
 
-A form with an owner field and a child table of order lines can calculate prices. Open **Settings** in the form editor and choose the lines under **Order pricing**. Select the product reference, the quantity and the product price. Then set the order discount and tax rate.
+A form with an owner field and a child table of order lines can calculate prices. **Settings > Order pricing** sets the lines, the product reference, the quantity, the product price, the order discount and the tax rate.
 
 The server calculates every amount with decimal arithmetic:
 
-1. Each line total is the unit price times the quantity.
-2. The subtotal is the sum of the line totals.
-3. The discount is a percentage of the subtotal.
-4. The tax is a percentage of the subtotal minus the discount.
+1. Line total: unit price times quantity.
+2. Subtotal: sum of the line totals.
+3. Discount: percentage of the subtotal.
+4. Tax: percentage of the subtotal minus the discount.
 
 Each amount is rounded half away from zero to the smallest unit of the currency before the next step.
 
 - Quantities are whole numbers from 1 to the maximum per line.
-- A product is refused when the customer cannot read it, when it has no price, or when its availability field is off.
-- **Save amounts to fields** copies the amounts to fields of the order and its lines. Visitors cannot edit these fields. Other writers, such as the API, can, so add a write rule if they must not.
+- A product is refused if the customer cannot read it, if it has no price, or if its availability field is off.
+- **Save amounts to fields** copies the amounts to fields of the order and its lines. Visitors cannot edit these fields. Other writers, such as the API, need a write rule to prevent changes.
+- The visitor reviews the total before placing the order. If a price, a product or the policy changes before submission: nothing is saved and the visitor reviews the new total.
 
-The visitor reviews the total before placing the order. If a price, product or the policy changes in the meantime, nothing is saved and the visitor reviews the new total.
-
-Each accepted order or edit stores a revision with its products, prices and totals. Later catalog changes do not affect it. An edit recalculates every line at current prices and creates the next revision.
+Each accepted order or edit stores a revision with its products, prices and totals. Catalog changes do not affect stored revisions. An edit recalculates every line at current prices.
 
 For a custom client:
 
 1. Send the submission envelope and headers without files to `POST /api/forms/{formId}/quote`. For an edit, use `POST /api/forms/{formId}/form/{recordId}/quote` with the `If-Match` tag. The response contains `quote`, `expiresAt` and the amounts under `order`.
-2. Send the same envelope to the submission or edit route with the quote in `X-Order-Quote`. A 409 response with `"quoteRequired": true` means the total must be reviewed again.
-3. Read the accepted amounts from `order` in the response. A retry with the same key and quote returns the same receipt, even after a price change.
+2. Send the same envelope to the submission or edit route with the quote in `X-Order-Quote`. A `409` with `"quoteRequired": true` requires a new review of the total.
+3. Read the accepted amounts from `order` in the response. A retry with the same key and quote returns the same receipt, also after a price change.
 
 ## Complete submissions
 
-For a local form, read `GET /api/forms/{formId}/schema` and use `form.publishedRevision` and each `table.childTables[].componentId`. Send one `POST /api/forms/{formId}/submissions`. Use the exact field names from the schema. Omit parent references. The server assigns them.
+`POST /api/forms/{formId}/submissions` saves the parent, child rows and files of a local form in one request. Proxy tables do not support it.
+
+`GET /api/forms/{formId}/schema` returns `form.publishedRevision` and `table.childTables[].componentId`. Use the exact field names from the schema. Omit parent references: the server assigns them.
 
 ```json
 {
@@ -289,53 +318,72 @@ For a local form, read `GET /api/forms/{formId}/schema` and use `form.publishedR
 }
 ```
 
-Generate a fresh UUID v4 for the `Idempotency-Key` header per submission. Public forms also require a separate random UUID v4 in `X-Form-Session` for the lifetime of the visitor's form. Authenticated forms use the signed-in account and customer scope. Keep these values and the original payload for retries. The embed keeps them while the page remains open.
+| Header            | Value                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | A new UUID v4 per submission                                                             |
+| `X-Form-Session`  | Public forms: a separate random UUID v4 for the lifetime of the visitor's form           |
 
-Send JSON or multipart with one text part named `document` containing the same JSON. Attach each parent file in a part named after its field. Omit that field from the JSON. The document limit is 4 MiB, the combined file limit is 25 MiB, and the maximum is 127 child rows across all blocks. The instance upload quota also applies.
+Authenticated forms use the signed-in account and customer scope. Retain the headers and the payload for retries. The embed retains them while the page is open.
 
-- A successful response contains `success`, `receiptId`, `recordId` and `publishedRevision`. If the response is lost, resend the same request. The server checks authorization again and returns the original receipt. The receipt grants no record access. Receipts and retry key hashes are retained with release history, even after form deletion. Deleting a form closes its submission route.
-- A child validation failure returns 422 with `componentId`, zero-based `rowIndex`, `invalid` and `errors`. Correct the inputs and resubmit. Failed submissions leave no records, files or pending actions.
-- A changed request using a committed key returns 409. A stale published revision also returns 409. Reload the schema and review answers before starting a new submission.
+The body is JSON, or multipart with one text part `document` that contains the JSON. Each parent file is a part with the name of its field. Omit that field from the JSON.
 
-A published form with a file field uses this endpoint; `POST /form` answers 409 for it. Forms published before private storage existed keep their earlier behavior until the next publication.
+| Limit          | Value                         |
+| -------------- | ----------------------------- |
+| Document       | 4 MiB                         |
+| Files combined | 25 MiB, and the instance total |
+| Child rows     | 127 across all blocks         |
 
-Attachments are private and are kept until their record is deleted. They are stored in the database or in a private bucket, see [Form files](/docs/files#form-files). The schema gives `accept` and `maxBytes` per file field. A signed-in submitter can use `GET /api/forms/{formId}/attachments/{attachmentId}` while the form, record and field permit access. Public visitors cannot download attachments. Operators can use `GET /api/_admin/attachments/{attachmentId}` with an admin session.
+| Response | Contents                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| Success  | `success`, `receiptId`, `recordId`, `publishedRevision`                                           |
+| `409`    | A committed key with a changed request, or an outdated revision. Reload the schema and review the answers |
+| `422`    | A child row failed validation: `componentId`, zero-based `rowIndex`, `invalid`, `errors`          |
 
-The current embed uses complete submissions for linked rows. Newly saved linked forms reject separate parent and child writes. Older snapshots without component IDs still accept the original two-step protocol with a submission proof. Flat forms retain `POST /form` unless the schema specifies `form.requiresSubmission` for private files. Send the rendered revision in `X-Form-Revision` to detect stale answers. Older flat clients can omit the header. Proxy tables do not support complete submissions.
+- After a lost response, resend the same request. The server checks authorization again and returns the original receipt.
+- A failed submission stores no records, files or actions.
+- A receipt does not grant access to the record. Receipts and retry key hashes are retained with the release history, also after form deletion.
+
+Which route applies:
+
+- A form with a file field requires this route. `POST /form` returns `409`.
+- The embed uses this route for linked rows. Linked forms refuse separate parent and child writes.
+- Other forms use `POST /form`, unless the schema contains `form.requiresSubmission`. The optional `X-Form-Revision` header with the rendered revision detects outdated answers.
+- Forms published by a version without private storage or component IDs use the earlier two-step protocol until the next publication.
+
+### Attachments
+
+Attachments are private and are retained until their record is deleted. See [Form files](/docs/files#form-files) for storage. The schema contains `accept` and `maxBytes` per file field.
+
+| Caller              | Download route                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Signed-in submitter | `GET /api/forms/{formId}/attachments/{attachmentId}`, while the form, record and field permit access       |
+| Operator            | `GET /api/_admin/attachments/{attachmentId}`, with an admin session                                        |
+| Public visitor      | None                                                                                                       |
 
 ### Workflow delivery
 
-The worker resumes at the first unfinished step. Each local record update commits with its checkpoint. If an action definition changes while a run is queued, review the run before retrying.
-
-For HTTP writes, enable **Receiver supports retries with Idempotency-Key** only when the receiving service guarantees deduplication. The step setting is `"supportsIdempotency": true`. Baseport sends a stable key for that run and step, even after restart. A changed request body stops the retry. Without this contract an interrupted or unsuccessful HTTP write stays `uncertain`. Check the receiver before taking further action. Repeating the order submission returns its receipt and does not enqueue a second run.
+A submission queues the actions of the form once. A repeated submission returns its receipt and queues nothing. See [Runs](/docs/actions#runs) for retries, `Idempotency-Key` and uncertain deliveries.
 
 ## The hosted page
 
-Every form also has a server-rendered page at `/f/{formId}`, for links and search engines:
+Every form has a server-rendered page at `/f/{formId}`, for links and search engines.
 
-```
-https://baseport.example.com/f/Kf3nQ8xR2vLm
-```
-
-For a list, the HTML contains the first page of rows and works without JavaScript. The embed replaces it with the interactive version once loaded.
-
-The server-rendered page uses the same column projection as the JSON route. Custom renderers and row actions are JavaScript expressions and are omitted.
-
-For a submit form, the page contains the heading and description only.
+- **List**: the HTML contains the first page of rows and works without JavaScript. The embed replaces it after loading. The page contains the same columns as the JSON route. Custom renderers and row actions are JavaScript expressions and are omitted.
+- **Submit form**: the HTML contains the heading and description.
 
 ## Styling
 
-The embed exposes CSS variables such as `--baseport-accent` and `--baseport-border` on `.baseport-embed`. Update existing theme overrides to use this prefix. The script adds styles once per page, so overrides need higher specificity.
+The embed has CSS variables such as `--baseport-accent` and `--baseport-border` on `.baseport-embed`. The script adds its styles once per page. Overrides need a higher specificity.
 
 ## Allowed sites
 
-**Settings > Sites** lists the origins allowed to embed forms. Choose **Add site** and enter a scheme and domain, such as `https://shop.example.com`.
+**Settings > Sites** contains the origins that may embed forms, such as `https://shop.example.com`. An empty list allows every origin.
 
-An empty list allows every origin. The list drives the `embed` CORS policy and `frame-ancestors`, so browsers block embeds from other origins. It is a browser policy, not access control.
+The list sets the `embed` CORS policy and `frame-ancestors`. Browsers enforce both. The list is not access control.
 
 ## Rate limits
 
-Public form routes are rate limited per client and per form.
+The limits apply per client and per form.
 
 | Route                  | Per minute |
 | ---------------------- | ---------- |
@@ -344,6 +392,82 @@ Public form routes are rate limited per client and per form.
 | List and `/f/{formId}` | 60         |
 | Schema                 | 60         |
 
-**Most submissions per hour** (`config.hourlyLimit`, 1 to 100,000, off by default) is a limit for the whole form. It counts accepted submissions from all visitors in the last hour. Further submissions return 429 until older ones pass the hour. A retry with the same `Idempotency-Key` still returns its receipt. Choose a limit well above normal traffic: an attacker who reaches it also stops real visitors. A proxy table does not support this limit.
+**Most submissions per hour** (`config.hourlyLimit`, 1 to 100,000, off by default) limits accepted submissions of all visitors in the last hour. Further submissions return `429`. A retry with the same `Idempotency-Key` returns its receipt. Set the limit well above normal traffic: an attacker who reaches it blocks all visitors. Proxy tables do not support this limit.
 
-Behind a reverse proxy, `Baseport__TrustForwardedHeaders=true` is required; without it every visitor shares one budget. See [Going to production](/docs/going-to-production).
+Behind a reverse proxy, client addresses require [`TrustForwardedHeaders`](/docs/going-to-production#reverse-proxy).
+
+## Editor API
+
+The editor API requires an administrator session. All paths start with `/api/_admin/forms`. The form ID is fixed for the lifetime of a link or embed.
+
+| Request                                            | Effect                                                                                                                       |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `POST /drafts`                                     | Create an unpublished form from `tableId` and optional `kind`, `title` and `document`. Without a document, the layout is generated |
+| `GET /{id}/draft`                                  | Read the saved draft, or the current definition if there is no draft                                                         |
+| `PUT /{id}/draft`                                  | Replace the draft. Incomplete drafts are accepted                                                                            |
+| `POST /{id}/preview`                               | Return a rendering schema for a document. Saves nothing and does not contact a proxy                                         |
+| `POST /{id}/publish`                               | Validate the saved revision against the current tables and make it live atomically                                           |
+| `POST /{id}/unpublish`                             | Close public routes and retain the draft                                                                                     |
+| `DELETE /{id}?confirm=true`                        | Delete the form and its draft. Records, receipts, release history and audit entries are retained                             |
+| `GET /{id}/releases?page=1&pageSize=25`            | List versions, newest first                                                                                                  |
+| `GET /{id}/releases/{releaseId}`                   | Read the document of a version                                                                                               |
+| `POST /{id}/releases/{releaseId}/restore`          | Copy a version to the draft. `?replaceDraft=true` confirms replacement of an existing draft                                  |
+| `GET /{id}/approvals`                              | List the last 50 approval decisions                                                                                          |
+| `POST /{id}/approvals`                             | Request a review                                                                                                             |
+| `POST /{id}/approvals/{approvalId}/{decision}`     | `approve`, `reject` or `withdraw`, with an optional `reason`                                                                 |
+
+Save and preview accept the `document` as JSON. The table and kind cannot change.
+
+```json
+{
+    "version": 1,
+    "title": "Contact us",
+    "description": "",
+    "actions": ["submit"],
+    "isReadOnly": false,
+    "layout": {
+        "rows": [{ "t": "row", "cols": [{ "w": 12, "items": ["Email"] }] }]
+    },
+    "config": {}
+}
+```
+
+### Revisions
+
+Save, publish, unpublish, restore and approval requests require the latest editor `ETag`, including its quotes, in `If-Match`. Each successful change returns a new `ETag`.
+
+| Status | Cause                                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| `400`  | `If-Match` is missing                                                                                  |
+| `409`  | Publication without a required approval (`"approvalRequired": true`)                                   |
+| `412`  | Outdated revision, or a contract that differs from the reviewed one. Reload the draft and merge edits  |
+| `422`  | Publication or preview of an invalid definition. The previous public definition is unchanged           |
+
+`DELETE /{id}` and the older `PATCH /{id}` route use the `ETag` of `GET /{id}`. `PATCH` returns `409` while a draft exists.
+
+### Review data
+
+Creation, draft reads and saves return `document`, `diagnostics`, `comparison`, `latestVersion` and `reviewHash`. `latestVersion` is `0` before the first publication. Publication accepts the reviewed hash in the optional `X-Form-Review` header.
+
+- `comparison.previous`, `comparison.proposed` and `comparison.changes` contain the changes to fields, permissions, destinations and actions. Proxy destinations and action versions are compared by fingerprint. Credentials are not included.
+- Each diagnostic has `code`, `componentId`, `path` and `message`. A `422` response contains `diagnostics` and `errors`.
+- A release contains its version, release ID, published revision, publication metadata and the number of local submissions with receipts. Migrated releases can lack an author, publisher or date.
+
+### Bindings
+
+The server assigns stable component IDs and binds field names to field IDs. Retain the IDs when moving a row or editing its label. A field that is added to the table is not added to the form.
+
+A field recreated with the same name has a new ID. `PUT /{id}/draft?rebind=true` accepts the proposed bindings in the draft. Restored versions without binding history also require review.
+
+The server checks the contract during publication and submission. A missing dependency closes visitor access. Change or withdraw dependent forms before you remove a table, rename a bound field, change a proxy destination or operation, or change a bound create workflow.
+
+In the public schema, `form.conditionInputs` maps each visibility expression to its field names. A lookup result field does not grant write access.
+
+### Limits
+
+| Limit                    | Value                                                                       |
+| ------------------------ | --------------------------------------------------------------------------- |
+| Request                  | 1 MiB                                                                       |
+| Layout and configuration | 256 KiB of UTF-8 JSON, 8,192 values, 12 nesting levels, 256 entries per array |
+
+Duplicate properties in the layout or configuration are rejected.

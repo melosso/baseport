@@ -18,18 +18,20 @@ description: "Create a table from a file or an API, import records, and keep a t
 | --------- | ------------------- | ----------------------------------------------------- |
 | JSON      | `.json`, `.jsonl` or `.ndjson` extension | The largest array of objects at any depth, objects keyed by id, an array of arrays with a header row, or one object per line |
 | XML       | `.xml` extension    | Repeated elements, nesting up to 4 levels             |
-| Delimited | Any other extension | Header row plus rows; delimiter `,`, `;`, tab or `\|` |
+| Delimited | Any other extension | Header row plus rows; delimiter `,`, `;`, tab or pipe  |
 
 | Limit     | Value            |
 | --------- | ---------------- |
 | File size | 8 MB             |
 | Rows      | 5,000 per import |
 
-A file with a UTF-8 or UTF-16 byte order mark is decoded in that encoding. A file without one is read as UTF-8, or as Windows-1252 if it is not valid UTF-8. JSON accepts comments and trailing commas. An object keyed by id stores the key in `id` if the object has no `id` member.
+- Encoding: set by a UTF-8 or UTF-16 byte order mark. Without one, UTF-8, or Windows-1252 if the file is not valid UTF-8.
+- JSON accepts comments and trailing commas.
+- For objects keyed by id, the key is stored in `id` if the object has no `id` member.
 
 ## New table from a file
 
-Field names are derived from the column headers (non-alphanumeric characters become `_`, and leading underscores are removed because that prefix is [reserved](/docs/tables-and-fields#field-names)). An `id` column is imported as a field named `id`; each record also gets its own record id. The table name defaults to the file name. Field types are inferred from the first 200 rows:
+The table name defaults to the file name. Field names are derived from the column headers: non-alphanumeric characters become `_`, and leading underscores are removed ([reserved](/docs/tables-and-fields#field-names)). An `id` column becomes a field named `id`, separate from the record id. Field types are inferred from the first 200 rows:
 
 | Column values                                                          | Field type                                            |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -45,42 +47,50 @@ Field names are derived from the column headers (non-alphanumeric characters bec
 
 A column with a value in every sampled row becomes **Required**, except booleans.
 
-The members of a `json` field and of an `array` of objects are inferred with the same rules, up to 3 levels deep. A member whose key is not a valid field name leaves that object or array free-form.
+The members of a `json` field and of an `array` of objects are inferred with the same rules, up to 3 levels deep. If a member key is not a valid field name, that object or array has no schema.
 
-The sheet shows a preview first: inferred fields, the first five mapped rows and any validation errors. With **Also import the rows** selected, the rows are imported in the same request.
+The preview contains the inferred fields, the first five mapped rows and the validation errors. **Also import the rows** imports the rows in the same request.
 
 ## Records into an existing table
 
-Columns match fields by name, by label, or by the derived field name, case-insensitively. Server-computed fields are not matched. A file with no matching column is refused and its first headers are listed.
+Columns match fields by name, by label, or by the derived field name, case-insensitively. Server-computed fields are not matched. A file without a matching column is refused. The error contains its first headers.
 
-Every row passes the same validation as an API write, including unique values within the file itself. When any row fails, nothing is written and the response lists up to 20 failing rows with their errors.
+Every row is validated like an API write, including unique values within the file. If any row fails, nothing is written. The response contains up to 20 failing rows with their errors.
 
 Proxy tables cannot receive imports.
 
 ## Secrets
 
-**Settings > Secrets** holds credentials for outbound requests. A value is encrypted at rest and never returned: the console lists its name, last change and last use. A secret used by a connection cannot be deleted.
+**Settings > Secrets** contains credentials for outbound requests. The console displays the name, last change and last use of a secret, never its value. A secret that a connection uses cannot be deleted.
 
-Values are encrypted with the key ring in `keys/`. A backup restored without `keys/` cannot read them; enter them again.
+Values are encrypted with the key ring in `keys/`. After a restore without `keys/`, enter them again.
 
 ## Connections
 
-**Settings > Connections** describes a remote source once, for imports and clones.
+**Settings > Connections** contains the remote sources for imports and clones.
 
 | Setting        | Values                                                                                                         |
 | -------------- | -------------------------------------------------------------------------------------------------------------- |
 | Base URL       | `http` or `https`, no credentials in the URL. Private addresses need **Allow private targets**                 |
 | Protocol       | `rest`, `odata`, `baseport` for another Baseport instance, or `sqlite`, `sqlserver`, `postgres` for a database |
-| Authentication | None, bearer token, basic, or a named header; the credential is a secret                                       |
+| Authentication | None, bearer token, basic, or a named header. The credential is a secret                                       |
 | Headers        | Up to 20, one per line. `{{name}}` sends a secret                                                              |
 
-**Test** reads the first page. For a Baseport or SQL connection it lists the tables instead.
+**Test** reads the first page. For a Baseport or SQL connection, **Test** displays the tables.
 
 ## From a SQL database
 
-A SQL connection holds only a secret: the connection string. SQLite takes an absolute file path (`Data Source=/srv/erp.db`) and never Baseport's own database. A SQL Server or PostgreSQL host follows the same private-address rule as a base URL. Only the Windows build can connect to SQL Server.
+The only setting of a SQL connection is its connection string, stored as a secret.
 
-The table is chosen from the database's catalog (`schema.table` for SQL Server and PostgreSQL); no SQL is written by hand. Every read is read-only: SQLite opens with `Mode=ReadOnly`, SQL Server with `ApplicationIntent=ReadOnly`, PostgreSQL in a `READ ONLY` transaction. Rows are read in pages of 500 ordered by the primary key, so a table needs a single-column primary key.
+| Database   | Requirements                                                                                   | Read-only access                   | Snapshot                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------- |
+| SQLite     | An absolute file path (`Data Source=/srv/erp.db`). Baseport's own database is refused          | `Mode=ReadOnly`                    | One read transaction                                           |
+| PostgreSQL | Private addresses need **Allow private targets**                                               | `READ ONLY` transaction            | `REPEATABLE READ` transaction                                  |
+| SQL Server | The Windows build of Baseport. Private addresses need **Allow private targets**                | `ApplicationIntent=ReadOnly`       | `SNAPSHOT` isolation if the database has `ALLOW_SNAPSHOT_ISOLATION ON`, otherwise `READ COMMITTED` |
+
+A mirror from SQL Server without `SNAPSHOT` isolation is refused, unless the clone has **Allow reads without snapshot isolation (SQL Server)** on.
+
+The table is selected from the database catalog (`schema.table` for SQL Server and PostgreSQL). It needs a single-column primary key. Rows are read in pages of 500 in primary key order. The row, page and time limits of an [API import](#from-an-api) apply.
 
 | Source type                                         | Field type |
 | --------------------------------------------------- | ---------- |
@@ -92,21 +102,19 @@ The table is chosen from the database's catalog (`schema.table` for SQL Server a
 | `char`, `varchar`, `nvarchar`, `uuid`, `time`       | `text`     |
 | `text`, `nvarchar(max)`, `xml`                      | `longtext` |
 
-Other columns (binary, `json`/`jsonb`, arrays, spatial) are listed on the preview and need a choice: **Store as text** or **Skip**. An import or clone does not run until each has one.
-
-A run reads one consistent snapshot: PostgreSQL in a `REPEATABLE READ` transaction, SQLite in one read transaction, SQL Server under `SNAPSHOT` isolation when the database allows it (`ALLOW_SNAPSHOT_ISOLATION ON`). Without it SQL Server reads under `READ COMMITTED`, and a mirror refuses that run unless the clone has **Allow reads without snapshot isolation (SQL Server)** on. Row, page and time limits are those of an API import.
+Other columns (binary, `json`/`jsonb`, arrays, spatial) require a choice on the preview: **Store as text** or **Skip**. An import or clone does not run until each has one.
 
 ## From an API
 
-The path is relative to the base URL. For a Baseport connection the path is the table's API name, and each record's remote id is kept in `sourceId`.
+The path is relative to the base URL. For a Baseport connection, the path is the API name of the table, and `sourceId` contains the remote record id.
 
-The first page decides the fields, with the same type inference as a file. **Records at** names the property holding the list (`data/items`) when it is not found automatically. The import then runs in the background; the console reports the result when it finishes.
+The fields are inferred from the first page with the rules for files. **Records at** sets the path of the list (`data/items`) if it is not detected. The import runs in the background. The console displays the result.
 
-Paging is detected from the first response, or set explicitly:
+Paging is detected from the first response or set explicitly:
 
 | Paging      | Recognized by                                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------- |
-| OData       | `@odata.nextLink`, or `$skip` when the server omits it                                            |
+| OData       | `@odata.nextLink`, or `$skip` if the server omits it                                              |
 | Link header | `Link: <...>; rel="next"`                                                                         |
 | Next URL    | `next`, `nextLink`, `next_page_url`, `links.next`, `_links.next.href`, `paging.next`, `meta.next` |
 | Cursor      | `nextCursor`, `next_cursor`, `nextPageToken`, `next_page_token`, `continuationToken`              |
@@ -120,16 +128,16 @@ Paging is detected from the first response, or set explicitly:
 | Page size     | 10 MB               |
 | Response time | 30 seconds per page |
 
-A next page on another origin stops the run before any credential is sent there. A page seen before ends the run.
+A next page on another origin stops the run before a credential is sent. A repeated page ends the run.
 
 ## Clones
 
-A clone repeats an import on a schedule, into an existing table. For a SQL connection, **Columns** lists the columns that need a choice.
+A clone repeats an import on a schedule, into an existing table. For a SQL connection, **Columns** contains the columns that require a choice.
 
 | Mode   | Effect                                                              |
 | ------ | ------------------------------------------------------------------- |
 | Upsert | Adds new records and updates changed ones, matched on the key field |
-| Mirror | Upsert, then deletes records the source no longer has               |
-| Append | Adds every record, every run                                        |
+| Mirror | Upsert, then deletes records that are not in the source             |
+| Append | Adds every record on every run                                      |
 
-A mirror applies only a complete fetch, in one transaction. It refuses to delete more than half the table unless **Allow a mirror to delete more than half the table** is on. Rows that fail validation are skipped and listed on the run. One run per clone at a time; **Run now** queues one immediately.
+A mirror applies only a complete fetch, in one transaction. It refuses to delete more than half the table unless **Allow a mirror to delete more than half the table** is on. Rows that fail validation are skipped. The run displays them. Each clone has one active run at a time. **Run now** queues a run immediately.

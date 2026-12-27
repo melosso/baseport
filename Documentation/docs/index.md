@@ -5,7 +5,7 @@ layout: home
 hero:
   name: Baseport
   text: A backend in one binary.
-  tagline: Typed tables, a REST API, live updates and embeddable forms over one SQLite file. No database server to run.
+  tagline: Typed tables, a REST API, live updates and embeddable forms over one SQLite file. No database server required.
   actions:
     - theme: brand
       text: Get started
