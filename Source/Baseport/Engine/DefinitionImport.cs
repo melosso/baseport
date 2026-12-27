@@ -455,8 +455,7 @@ public static class DefinitionImport
 
             foreach (var f in uniques)
             {
-                if (!mapped.TryGetPropertyValue(f.Name, out var val) || val is null) continue;
-                var text = val is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : val.ToJsonString().Trim('"');
+                if (RecordEngine.UniqueText(mapped, f) is not { } text) continue;
                 if (!claimed[f.Name].Add(text)) rowErrors.Add($"Field '{f.Name}' must be unique, and '{text}' appears more than once in this file.");
             }
 

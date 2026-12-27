@@ -63,26 +63,21 @@ public static class ImportRuns
             run.Status = run.Inserted + run.Updated == 0 && run.Rejected > 0 ? ImportRunStatus.Failed : ImportRunStatus.Done;
             if (run.Status == ImportRunStatus.Failed) run.Message = "Every row was rejected. See the errors.";
         }
-        catch (RemoteFetch.FetchException ex)
+        catch (Exception ex)
         {
             db.ChangeTracker.Clear();
             run = await db.ImportRuns.FirstAsync(r => r.Id == runId, CancellationToken.None);
             run.Status = ImportRunStatus.Failed;
-            run.Message = ex.Message;
-        }
-        catch (DbUpdateException ex)
-        {
-            db.ChangeTracker.Clear();
-            run = await db.ImportRuns.FirstAsync(r => r.Id == runId, CancellationToken.None);
-            run.Status = ImportRunStatus.Failed;
-            run.Message = $"A page could not be saved: {(ex.InnerException ?? ex).Message}";
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            db.ChangeTracker.Clear();
-            run = await db.ImportRuns.FirstAsync(r => r.Id == runId, CancellationToken.None);
-            run.Status = ImportRunStatus.Failed;
-            run.Message = "Stopped by a shutdown.";
+            run.Message = ex switch
+            {
+                RemoteFetch.FetchException => ex.Message,
+                DbUpdateException => $"A page could not be saved: {(ex.InnerException ?? ex).Message}",
+                OperationCanceledException when ct.IsCancellationRequested => "Stopped by a shutdown.",
+                _ => "The import stopped on an unexpected error. The server log has the details."
+            };
+            // A run left as running would block every later run of its clone.
+            if (ex is not (RemoteFetch.FetchException or DbUpdateException or OperationCanceledException))
+                Serilog.Log.Error(ex, "Import run {RunId} failed unexpectedly", runId);
         }
 
         run.FinishedAt = DateTime.UtcNow;
@@ -108,6 +103,7 @@ public static class ImportRuns
         var offset = 0;
         await foreach (var page in pages.WithCancellation(ct))
         {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
             var (prepared, rowErrors) = await DefinitionImport.PrepareRowsAsync(db, table, fields, page.Records, MaxReportedErrors);
             foreach (var e in rowErrors) Reject(errors, offset + e.Row, e.Errors);
 
@@ -117,6 +113,7 @@ public static class ImportRuns
             run.Rejected += page.Records.Count - prepared.Count;
             Progress(run, report, errors);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             offset += page.Records.Count;
         }
     }
@@ -129,22 +126,39 @@ public static class ImportRuns
         _ => null
     };
 
-    private static async Task<Dictionary<string, Record>> ByKeyAsync(AppDbContext db, TableDefinition table, FieldDefinition key, CancellationToken ct)
+    private static async Task<Dictionary<string, string>> ByKeyAsync(AppDbContext db, TableDefinition table, FieldDefinition key, CancellationToken ct)
     {
-        var map = new Dictionary<string, Record>(StringComparer.Ordinal);
-        foreach (var record in await db.Records.Where(r => r.TableId == table.Id).ToListAsync(ct))
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        await foreach (var record in db.Records.AsNoTracking().Where(r => r.TableId == table.Id).AsAsyncEnumerable().WithCancellation(ct))
             if (KeyText((JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject)?[key.Name]) is { } k)
-                map.TryAdd(k, record);
+                map.TryAdd(k, record.Id);
         return map;
     }
 
     private static async Task ApplyRowsAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields, FieldDefinition key,
-        ImportRun run, IReadOnlyList<JsonObject> rows, int offset, Dictionary<string, Record> byKey, HashSet<string> seen, List<string> errors)
+        ImportRun run, IReadOnlyList<JsonObject> rows, int offset, Dictionary<string, string> byKey, HashSet<string> seen, List<string> errors, CancellationToken ct)
     {
         var map = DefinitionImport.ColumnMap.For(rows, fields.Where(f => !FieldTypes.Of(f).Computed).ToList());
+        // The database does not hold this batch yet, so its unique values are tracked here.
+        var uniques = fields.Where(f => f.IsUnique && !f.IsHidden).ToList();
+        var claimed = uniques.ToDictionary(f => f.Name, _ => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        string? Repeated(JsonObject values, string recordId)
+        {
+            var texts = uniques.Select(f => (f.Name, Text: RecordEngine.UniqueText(values, f))).Where(u => u.Text is not null).ToList();
+            foreach (var (name, text) in texts)
+                if (claimed[name].TryGetValue(text!, out var owner) && owner != recordId)
+                    return $"Field '{name}' must be unique, and '{text}' appears more than once in this import.";
+            foreach (var (name, text) in texts) claimed[name][text!] = recordId;
+            return null;
+        }
+
+        var values = rows.Select(map.Apply).ToList();
+        var ids = values.Select(v => KeyText(v[key.Name])).OfType<string>().Select(k => byKey.GetValueOrDefault(k)).OfType<string>().Distinct().ToList();
+        var records = await db.Records.Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+
         for (var i = 0; i < rows.Count; i++)
         {
-            var mapped = map.Apply(rows[i]);
+            var mapped = values[i];
             if (KeyText(mapped[key.Name]) is not { } k)
             {
                 run.Rejected++;
@@ -153,13 +167,19 @@ public static class ImportRuns
             }
             seen.Add(k);
 
-            if (byKey.TryGetValue(k, out var existing))
+            if (byKey.TryGetValue(k, out var known) && records.TryGetValue(known, out var existing))
             {
                 var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, existing, mapped, replace: false);
                 if (outcome.HasErrors)
                 {
                     run.Rejected++;
                     Reject(errors, offset + i + 1, outcome.Errors);
+                    continue;
+                }
+                if (Repeated(merged, existing.Id) is { } repeated)
+                {
+                    run.Rejected++;
+                    Reject(errors, offset + i + 1, [repeated]);
                     continue;
                 }
                 var json = merged.ToJsonString();
@@ -176,9 +196,17 @@ public static class ImportRuns
                     Reject(errors, offset + i + 1, outcome.Errors);
                     continue;
                 }
-                var record = new Record { TableId = table.Id, Id = Ids.NewShortId(12), JsonData = mapped.ToJsonString(), CreatedAt = DateTime.UtcNow };
+                var id = Ids.NewShortId(12);
+                if (Repeated(mapped, id) is { } repeated)
+                {
+                    run.Rejected++;
+                    Reject(errors, offset + i + 1, [repeated]);
+                    continue;
+                }
+                var record = new Record { TableId = table.Id, Id = id, JsonData = mapped.ToJsonString(), CreatedAt = DateTime.UtcNow };
                 db.Records.Add(record);
-                byKey[k] = record;
+                byKey[k] = id;
+                records[id] = record;
                 run.Inserted++;
             }
         }
@@ -192,9 +220,12 @@ public static class ImportRuns
         var offset = 0;
         await foreach (var page in pages.WithCancellation(ct))
         {
-            await ApplyRowsAsync(db, table, fields, key, run, page.Records, offset, byKey, seen, errors);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await ApplyRowsAsync(db, table, fields, key, run, page.Records, offset, byKey, seen, errors, ct);
             Progress(run, report, errors);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            foreach (var entry in db.ChangeTracker.Entries<Record>().ToList()) entry.State = EntityState.Detached;
             offset += page.Records.Count;
         }
     }
@@ -211,18 +242,16 @@ public static class ImportRuns
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var byKey = await ByKeyAsync(db, table, key, ct);
-        var existing = await db.Records.CountAsync(r => r.TableId == table.Id, ct);
+        var existing = await db.Records.Where(r => r.TableId == table.Id).Select(r => r.Id).ToListAsync(ct);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        await ApplyRowsAsync(db, table, fields, key, run, rows, 0, byKey, seen, errors);
+        await ApplyRowsAsync(db, table, fields, key, run, rows, 0, byKey, seen, errors, ct);
 
-        var keep = byKey.Where(kv => seen.Contains(kv.Key)).Select(kv => kv.Value.Id).ToHashSet(StringComparer.Ordinal);
-        var doomed = db.Records.Local
-            .Where(r => r.TableId == table.Id && db.Entry(r).State != EntityState.Added && !keep.Contains(r.Id))
-            .ToList();
-        if (existing > 0 && doomed.Count > existing * Clones.MaxDeleteShare && !clone.AllowLargeDeletes)
-            throw new RemoteFetch.FetchException($"The mirror would delete {doomed.Count} of {existing} records. Nothing changed; turn on \"Allow large deletes\" if that is intended.");
+        var keep = seen.Select(k => byKey.GetValueOrDefault(k)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var doomed = existing.Where(id => !keep.Contains(id)).ToList();
+        if (doomed.Count > existing.Count * Clones.MaxDeleteShare && !clone.AllowLargeDeletes)
+            throw new RemoteFetch.FetchException($"The mirror would delete {doomed.Count} of {existing.Count} records. Nothing changed; turn on \"Allow large deletes\" if that is intended.");
 
-        db.Records.RemoveRange(doomed);
+        db.Records.RemoveRange(await db.Records.Where(r => doomed.Contains(r.Id)).ToListAsync(ct));
         run.Deleted = doomed.Count;
         Progress(run, report, errors);
         await db.SaveChangesAsync(ct);
