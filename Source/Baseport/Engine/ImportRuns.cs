@@ -207,7 +207,7 @@ public static class ImportRuns
         if (report.Ceiling is not null || report.Stopped is not null)
             throw new RemoteFetch.FetchException($"The fetch was incomplete ({report.Ceiling ?? report.Stopped}); a mirror only applies a complete copy, so nothing changed.");
         if (report.Inconsistent && !clone.AllowInconsistentSource)
-            throw new RemoteFetch.FetchException("The source could not be read as one snapshot (SQL Server without snapshot isolation); a mirror refuses it, so nothing changed. Turn on \"Allow an inconsistent source\" to accept it.");
+            throw new RemoteFetch.FetchException("The source could not be read as one snapshot (SQL Server without snapshot isolation); a mirror refuses it, so nothing changed. Turn on \"Allow reads without snapshot isolation\" to accept it.");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var byKey = await ByKeyAsync(db, table, key, ct);

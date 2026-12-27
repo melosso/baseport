@@ -73,7 +73,7 @@ function openAccountForm(pid) {
             id: 'accScope',
             value: a ? a.scope || '' : '',
             placeholder: 'e.g. ACME',
-            help: 'Customer this account is limited to on scoped endpoints.'
+            help: 'Restricts access to records with this scope value.'
         })
     );
 
@@ -84,7 +84,7 @@ function openAccountForm(pid) {
                 type: 'password',
                 value: '',
                 placeholder: 'Leave blank to keep current password',
-                help: 'One-time password. Requires change at next sign-in and ends existing sessions.'
+                help: 'Temporary password. Requires change at next sign-in and ends active sessions.'
             })
         );
 
@@ -266,7 +266,7 @@ async function submitAccount(pid) {
         method: pid ? 'PATCH' : 'POST',
         body,
         success: pid ? 'Account saved.' : 'Account created.',
-        failure: 'Failed to save account.'
+        failure: 'Could not save the account.'
     });
     if (!saved) return;
 
@@ -277,7 +277,7 @@ async function submitAccount(pid) {
 async function deleteAccount(pid, username) {
     const confirmed = await ui.confirm({
         title: 'Delete account',
-        message: `Delete "${username}"? Active sessions and API tokens will terminate immediately. This cannot be undone.`,
+        message: `Delete "${username}"? This revokes active sessions and API tokens and cannot be undone.`,
         confirmLabel: 'Delete',
         danger: true
     });

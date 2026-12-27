@@ -181,7 +181,7 @@ async function submitSettings(btn) {
         if (!res.ok) {
             openModal({
                 title: 'Could not save settings',
-                message: (data.errors || ['Failed to save settings.']).join(' '),
+                message: (data.errors || ['Could not save the settings.']).join(' '),
                 confirmLabel: 'OK'
             });
             return;
@@ -654,7 +654,7 @@ async function downloadBackup(name) {
 async function deleteBackup(name) {
     const ok = await ui.confirm({
         title: 'Delete backup',
-        message: `Delete the backup "${name}"? There is no way back.`,
+        message: `Delete the backup "${name}"? This cannot be undone.`,
         confirmLabel: 'Delete',
         danger: true
     });
@@ -673,7 +673,7 @@ function deleteCurrentTable() {
     const table = currentTables.find((t) => t.id === currentTablePublicId);
     openModal({
         title: 'Delete table',
-        message: `Are you sure you want to delete the table "${table ? table.name : ''}"? This will irreversibly delete all the data contained. There is no way back.`,
+        message: `Delete "${table ? table.name : ''}" and all its records? This cannot be undone.`,
         confirmLabel: 'Delete',
         cancelLabel: 'Cancel',
         danger: true,
@@ -837,7 +837,7 @@ async function linkMyAccount(p) {
         label: 'Your current password',
         type: 'password',
         confirmLabel: 'Continue',
-        help: `You will sign in at ${p.name} once. The identity it returns is bound to the account you are signed in as here.`
+        help: `Sign in with ${p.name} to link it to your account.`
     });
     if (!password) return;
 

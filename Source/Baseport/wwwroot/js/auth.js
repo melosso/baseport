@@ -193,6 +193,7 @@ async function changePassword(ev) {
         return false;
     }
     for (const field of CHANGE_FIELDS) document.getElementById(field).value = '';
+    await ui.signInExit();
     location.replace('/_/admin');
     return false;
 }
@@ -287,24 +288,26 @@ async function signIn(ev) {
 
     btn.disabled = true;
     try {
-        const res = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(
-                authMode() === 'otp'
-                    ? {
-                          username,
-                          otp: document.getElementById('otpCode').value
-                      }
-                    : {
-                          username,
-                          password: document.getElementById('loginPass').value,
-                          code: document.getElementById('totpCode').value
-                      }
-            )
-        });
+        const res = await ui.busy(btn, () =>
+            fetch('/api/auth/login', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(
+                    authMode() === 'otp'
+                        ? {
+                              username,
+                              otp: document.getElementById('otpCode').value
+                          }
+                        : {
+                              username,
+                              password: document.getElementById('loginPass').value,
+                              code: document.getElementById('totpCode').value
+                          }
+                )
+            })
+        );
         const reply = await res
             .clone()
             .json()
@@ -323,6 +326,8 @@ async function signIn(ev) {
         }
         document.getElementById('loginPass').value = '';
         document.getElementById('otpCode').value = '';
+        clearTimeout(otpExpiryTimer);
+        await ui.signInExit();
         location.replace('/_/admin');
         return false;
     } finally {
@@ -448,17 +453,18 @@ function twoFactorOffSheet() {
 }
 
 async function signOut() {
-    const ok = await ui.confirm({
+    await ui.confirm({
         title: 'Sign out',
         message: 'End this session?',
         confirmLabel: 'Sign out',
-        danger: true
+        danger: true,
+        onConfirm: async (btn) => {
+            if (!(await ui.send('/api/auth/logout', { method: 'POST', failure: 'Could not sign out.' }))) return false;
+            await ui.tick(btn);
+            location.reload();
+            return true;
+        }
     });
-    if (!ok) return;
-    await fetch('/api/auth/logout', {
-        method: 'POST'
-    });
-    location.reload();
 }
 
 const rawFetch = window.fetch;

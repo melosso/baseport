@@ -459,7 +459,7 @@ async function openCloneSheet(id) {
     });
     const paging = ui.field('Paging', { type: 'select', options: PAGING, value: c ? c.paging : 'auto' });
     const pointer = ui.field('Records at', { value: c ? c.recordsPointer : '', placeholder: 'Detected', mono: true });
-    const inconsistent = ui.switchRow('Allow an inconsistent source (SQL Server without snapshot isolation)', {
+    const inconsistent = ui.switchRow('Allow reads without snapshot isolation (SQL Server)', {
         checked: c ? c.allowInconsistentSource : false
     });
     const path = await pathField(connection.ctrl, [paging, pointer]);

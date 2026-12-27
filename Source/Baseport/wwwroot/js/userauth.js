@@ -101,31 +101,38 @@ function formSignInQuery() {
 async function bpSignIn(event) {
     event.preventDefault();
     const destination = formSignInQuery();
-    const tokens = await bpAuth.post('/login' + (destination ? '?' + destination : ''), {
-        totp_code: document.getElementById('authTotp')?.value,
-        email_or_username: document.getElementById('authHandle').value.trim(),
-        password: document.getElementById('authPassword').value
-    });
+    const tokens = await ui.busy(document.querySelector('.signin-submit'), () =>
+        bpAuth.post('/login' + (destination ? '?' + destination : ''), {
+            totp_code: document.getElementById('authTotp')?.value,
+            email_or_username: document.getElementById('authHandle').value.trim(),
+            password: document.getElementById('authPassword').value
+        })
+    );
     if (!tokens) return false;
     if (destination && tokens.returnTo) {
         bpAuth.store(null);
+        await ui.signInExit();
         location.replace(tokens.returnTo);
         return false;
     }
     bpAuth.store(tokens);
+    await ui.signInExit();
     location.href = '/auth/profile';
     return false;
 }
 
 async function bpRegister(event) {
     event.preventDefault();
-    const tokens = await bpAuth.post('/register', {
-        email: document.getElementById('authEmail').value.trim(),
-        username: document.getElementById('authUsername').value.trim(),
-        password: document.getElementById('authPassword').value
-    });
+    const tokens = await ui.busy(document.querySelector('.signin-submit'), () =>
+        bpAuth.post('/register', {
+            email: document.getElementById('authEmail').value.trim(),
+            username: document.getElementById('authUsername').value.trim(),
+            password: document.getElementById('authPassword').value
+        })
+    );
     if (!tokens) return false;
     bpAuth.store(tokens);
+    await ui.signInExit();
     location.href = '/auth/profile';
     return false;
 }
@@ -187,6 +194,7 @@ async function bpSignOut() {
         })
     }).catch(() => {});
     bpAuth.store(null);
+    await ui.tick(document.querySelector('[data-click="bpSignOut"]'));
     location.href = '/auth/login';
 }
 

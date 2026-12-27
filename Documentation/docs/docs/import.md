@@ -94,7 +94,7 @@ The table is chosen from the database's catalog (`schema.table` for SQL Server a
 
 Other columns (binary, `json`/`jsonb`, arrays, spatial) are listed on the preview and need a choice: **Store as text** or **Skip**. An import or clone does not run until each has one.
 
-A run reads one consistent snapshot: PostgreSQL in a `REPEATABLE READ` transaction, SQLite in one read transaction, SQL Server under `SNAPSHOT` isolation when the database allows it (`ALLOW_SNAPSHOT_ISOLATION ON`). Without it SQL Server reads under `READ COMMITTED`, and a mirror refuses that run unless the clone has **Allow an inconsistent source** on. Row, page and time limits are those of an API import.
+A run reads one consistent snapshot: PostgreSQL in a `REPEATABLE READ` transaction, SQLite in one read transaction, SQL Server under `SNAPSHOT` isolation when the database allows it (`ALLOW_SNAPSHOT_ISOLATION ON`). Without it SQL Server reads under `READ COMMITTED`, and a mirror refuses that run unless the clone has **Allow reads without snapshot isolation (SQL Server)** on. Row, page and time limits are those of an API import.
 
 ## From an API
 

@@ -210,7 +210,7 @@ Saved SQL queries can run on the same scheduler; see [SQL and scheduled queries]
 
 ## Wire listeners
 
-Both wire protocols send the API token in cleartext. A listener binds only to a loopback address unless `BASEPORT_ALLOW_REMOTE_PROVIDERS=true`. In Docker, container loopback is unreachable from the host, so the setting and a published port are both required. The console, the CLI and the listener at start all refuse a public bind address without it. A remote listener belongs behind a TLS tunnel.
+Both wire protocols send the API token in cleartext. A listener binds only to a loopback address unless `BASEPORT_ALLOW_REMOTE_PROVIDERS=true`. In Docker, container loopback is unreachable from the host, so the setting and a published port are both required. The console, the CLI and the listener at start all refuse a public bind address without it. Remote access requires an encrypted tunnel: [Encryption](/docs/postgres-and-tds#encryption).
 
 | Limit                    | Value                              |
 | ------------------------ | ---------------------------------- |
