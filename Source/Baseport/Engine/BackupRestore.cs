@@ -22,6 +22,7 @@ public static class BackupRestore
                 ? await StageDatabaseAsync(archive, staging, ct)
                 : await StageArchiveAsync(archive, staging, ct);
             problem ??= plan is null ? "The archive could not be read." : await VerifyDatabaseAsync(Path.Combine(staging, BackupArchive.DatabaseEntry), ct);
+            if (problem is null && plan is { DatabaseOnly: false, SigningKey: false }) await EndSessionsAsync(Path.Combine(staging, BackupArchive.DatabaseEntry), ct);
             foreach (var sidecar in new[] { "-wal", "-shm", "-journal" })
                 File.Delete(Path.Combine(staging, BackupArchive.DatabaseEntry + sidecar));
             if (problem is null) return (plan, null);
@@ -144,6 +145,14 @@ public static class BackupRestore
         var known = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
         var unknown = (await db.Database.GetAppliedMigrationsAsync(ct)).FirstOrDefault(m => !known.Contains(m));
         return unknown is null ? null : $"The archive comes from a newer Baseport (migration {unknown}). Update Baseport first: baseport update.";
+    }
+
+    // A refresh token does not depend on the signing key, so a new key alone signs nobody out.
+    private static async Task EndSessionsAsync(string database, CancellationToken ct)
+    {
+        await using var db = AppDbContext.Open(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        if (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM sqlite_master WHERE type = 'table' AND name = '_user_sessions'").SingleAsync(ct) > 0)
+            await db.UserSessions.ExecuteDeleteAsync(ct);
     }
 
     public static string Apply(RestorePlan plan, DataPaths data)
