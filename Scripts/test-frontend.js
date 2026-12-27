@@ -1247,7 +1247,7 @@ test('SignOutTicksOnlyAfterSessionEnds', async () => {
 
 test('SignInBackdropIsStatic', () => {
     const css = read('app.css');
-    for (const page of ['admin/_auth.html', 'auth/login.html', 'auth/register.html'])
+    for (const page of ['admin/_auth.html', 'auth/login.html', 'auth/register.html', 'auth/profile.html'])
         assert.ok(
             /class='signin-rows' aria-hidden='true'/.test(read(page)),
             `${page} has no backdrop hidden from assistive tech`
