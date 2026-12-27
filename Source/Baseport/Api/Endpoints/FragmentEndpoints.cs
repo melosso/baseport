@@ -68,7 +68,7 @@ public static class FragmentEndpoints
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
 
             var identifier = fields.FirstOrDefault(f => f.IsIdentifier);
-            var sortField = fields.FirstOrDefault(f => f.Name == sort);
+            var sortField = fields.FirstOrDefault(f => f.Name == sort && !f.IsSensitive);
             var systemSort = sortField is null && string.Equals(sort, "updatedAt", StringComparison.OrdinalIgnoreCase) ? "UpdatedAt" : null;
             var descending = !string.Equals(order, "asc", StringComparison.OrdinalIgnoreCase);
 
@@ -85,13 +85,14 @@ public static class FragmentEndpoints
             foreach (var record in result.Records)
             {
                 var data = JsonNode.Parse(string.IsNullOrWhiteSpace(record.JsonData) ? "{}" : record.JsonData) as JsonObject ?? new JsonObject();
+                ApiDtos.MaskSensitive(data, fields);
                 html.Append("<tr>");
                 foreach (var f in fields)
-                    html.Append(f.DataType == "file" ? FileCell(data[f.Name], files) : ValueCell(f, data[f.Name], choices));
+                    html.Append(RecordAccess.IsMask(data[f.Name]) ? Html.RawCell(Html.Muted("••••••")) : f.DataType == "file" ? FileCell(data[f.Name], files) : ValueCell(f, data[f.Name], choices));
                 html.Append(Html.Cell(Html.When(record.CreatedAt, zone), "muted"))
                     .Append(Html.Cell(Html.When(record.UpdatedAt, zone), "muted"))
                     .Append(Html.RawCell("<div class=\"field-row-actions\">" + Html.IconButton("pencil-simple", "Edit record", "openRecord", record.Id) +
-                        Html.IconButton("trash", "Delete record", "deleteRecord", record.Id, Html.Shorten(identifier is null ? "" : Html.DisplayValue(data[identifier.Name]))) + "</div>", "actions"))
+                        Html.IconButton("trash", "Delete record", "deleteRecord", record.Id, Html.Shorten(identifier is null || identifier.IsSensitive ? "" : Html.DisplayValue(data[identifier.Name]))) + "</div>", "actions"))
                     .Append("</tr>");
             }
 

@@ -377,6 +377,23 @@ public sealed class AutomationTests : IDisposable
     }
 
     [Fact]
+    public async Task TraceMasksSensitiveFields()
+    {
+        await AddAsync(_products, """{"Sku":"Lindenlaan 47","Stock":5}""");
+        await using var db = Db();
+        await db.Fields.Where(f => f.TableId == _products && f.Name == "Sku").ExecuteUpdateAsync(f => f.SetProperty(x => x.IsSensitive, true), Ct);
+        var flow = ActionFlow.Read($$"""
+            {"version":2,"trigger":{"type":"onCreate"},"steps":[{"id":"q","type":"query","table":"{{_products}}","limit":9,"filters":[{"field":"Sku","op":"eq","value":"data.Address"}]}]}
+            """)!;
+
+        var trace = Assert.Single(await FlowRunner.PreviewAsync(db, new() { TableId = _orders, TriggerKind = "onCreate" }, flow,
+            new() { Data = new() { ["Address"] = "Lindenlaan 47" } }, new Dictionary<string, JsonNode?>(), null, Ct));
+
+        Assert.Equal(1, (int)JsonNode.Parse(trace.OutputJson)!["count"]!);
+        Assert.DoesNotContain("Lindenlaan", trace.InputJson + trace.OutputJson);
+    }
+
+    [Fact]
     public async Task RunStaysInsideCustomer()
     {
         await using (var db = Db())

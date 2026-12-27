@@ -39,7 +39,11 @@ public static partial class RecordAccess
         return string.IsNullOrWhiteSpace(rule) ? "_USER_.sensitive" : $"({rule}) AND _USER_.sensitive";
     }
 
-    // A computed value shows its source, so both are marked or neither is.
+    internal static JsonObject Mask() => new() { ["masked"] = true };
+
+    internal static bool IsMask(JsonNode? value) => value is JsonObject { Count: 1 } o && o["masked"] is JsonValue v && v.TryGetValue<bool>(out var masked) && masked;
+
+    // A computed value reveals its source.
     public static string? SensitiveProblem(IReadOnlyList<FieldDefinition> fields)
     {
         var names = fields.Select(f => f.Name).ToList();
@@ -304,7 +308,7 @@ public static partial class RecordAccess
         string? recordId = null, bool replace = false)
     {
         if (replace && !caller.CanReadSensitive && fields.FirstOrDefault(f => f.IsSensitive && !FieldTypes.Of(f).Computed) is { } unseen)
-            return $"You may not read '{unseen.Name}', so PUT would replace a value you cannot see. Use PATCH.";
+            return $"Could not replace the record. This account cannot read '{unseen.Name}'. Use PATCH.";
         foreach (var field in fields.Where(f => !string.IsNullOrWhiteSpace(f.WriteRule)))
             if ((replace || request.ContainsKey(field.Name))
                 && !await EvaluateAsync(db, table, fields, field.WriteRule, caller, recordId, request, null))

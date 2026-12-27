@@ -97,6 +97,18 @@ public static class ApiDtos
         return dto;
     }
 
+    public static JsonObject ConsoleRecordDto(Record r, IReadOnlyList<FieldDefinition> fields)
+    {
+        var dto = RecordDto(r, fields);
+        MaskSensitive(dto["data"]!.AsObject(), fields);
+        return dto;
+    }
+
+    internal static void MaskSensitive(JsonObject data, IEnumerable<FieldDefinition> fields)
+    {
+        foreach (var f in fields.Where(f => f.IsSensitive && Html.DisplayValue(data[f.Name]).Length > 0)) data[f.Name] = RecordAccess.Mask();
+    }
+
     public static object ActionDto(ActionDef a) => new
     {
         a.Id,

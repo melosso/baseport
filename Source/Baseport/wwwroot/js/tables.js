@@ -411,7 +411,13 @@ const typeCell = (dataType, label) =>
     `<span class="object">${ui.icon(typeIconName(dataType))}${escapeHtml(label)}</span>`;
 
 function fieldRules(f) {
-    return [f.isRequired && 'Required', f.isUnique && 'Unique', f.isIdentifier && 'Identifier', f.isHidden && 'Hidden']
+    return [
+        f.isRequired && 'Required',
+        f.isUnique && 'Unique',
+        f.isIdentifier && 'Identifier',
+        f.isHidden && 'Hidden',
+        f.isSensitive && 'Sensitive'
+    ]
         .filter(Boolean)
         .map((rule) => `<span class="badge${rule === 'Identifier' ? ' badge-purple' : ''}">${rule}</span>`)
         .join(' ');
@@ -809,7 +815,12 @@ function openFieldEditor(fieldId) {
     const bounded = (value) => value !== null && value !== undefined;
     const more = ui.section(
         'More options',
-        f.defaultValue || f.currency || f.isUnique || f.isHidden || [f.min, f.max, f.scale].some(bounded)
+        f.defaultValue ||
+            f.currency ||
+            f.isUnique ||
+            f.isHidden ||
+            f.isSensitive ||
+            [f.min, f.max, f.scale].some(bounded)
     );
     const advanced = ui.section(
         'Advanced',
@@ -856,6 +867,14 @@ function openFieldEditor(fieldId) {
 
     more.append(settingSwitch('feUnique', f.isUnique, 'Unique', 'Reject a submission whose value already exists.'));
     more.append(settingSwitch('feHidden', f.isHidden, 'Hidden', 'Never shown on forms. You still see it in Records.'));
+    more.append(
+        settingSwitch(
+            'feSensitive',
+            f.isSensitive,
+            'Sensitive',
+            'Mask the value in Records. Accounts need permission to read it.'
+        )
+    );
     const transitionsRow = document.createElement('div');
     transitionsRow.id = 'feTransitionsRow';
     advanced.append(transitionsRow);
@@ -1248,6 +1267,7 @@ function openFieldEditor(fieldId) {
                 return raw ? Math.trunc(Number(raw)) : null;
             })(),
             isHidden: document.getElementById('feHidden').checked,
+            isSensitive: document.getElementById('feSensitive').checked,
             isUnique: document.getElementById('feUnique').checked,
             isIdentifier: document.getElementById('feIdentifier').checked,
             tableId: currentTablePublicId,
@@ -1411,6 +1431,7 @@ async function saveFieldChanges() {
     draft.isUnique = newUnique;
     draft.isIdentifier = newIdentifier;
     draft.isHidden = newHidden;
+    draft.isSensitive = document.getElementById('feSensitive').checked;
     draft.pattern = newPattern;
     draft.validationExpr = newValidationExpr;
     draft.validationMessage = newValidationMessage;
@@ -1460,6 +1481,7 @@ function fieldPayload(f) {
         validationExpr: f.validationExpr,
         validationMessage: f.validationMessage,
         isHidden: f.isHidden,
+        isSensitive: f.isSensitive,
         isUnique: f.isUnique,
         isIdentifier: f.isIdentifier,
         readRule: f.readRule,

@@ -348,4 +348,119 @@ public sealed class SensitiveFieldTests(McpHost host) : IClassFixture<McpHost>, 
             return line;
         }
     }
+
+    private string Records => $"/api/_admin/tables/{_tableId}/records";
+
+    [Fact]
+    public async Task ConsoleReadsAreMasked()
+    {
+        var bodies = new[]
+        {
+            (await SendAsync("GET", Records)).Body,
+            (await SendAsync("GET", $"{Records}/{_person}")).Body,
+            (await SendAsync("GET", $"/api/_admin/fragments/records/{_tableId}")).Body,
+            (await SendAsync("PATCH", $"{Records}/{_person}", new JsonObject { ["Note"] = "second" })).Body,
+            (await SendAsync("POST", Records, new JsonObject { ["Name"] = "Bob", ["Address"] = Street })).Body
+        };
+
+        Assert.All(bodies, body => Assert.DoesNotContain(Street, body));
+        Assert.True((bool)JsonNode.Parse(bodies[1])!["data"]!["Address"]!["masked"]!);
+        Assert.Contains("••••••", bodies[2]);
+        Assert.Equal(Street, await StoredAddressAsync());
+    }
+
+    [Fact]
+    public async Task ConsoleShowsThatSensitiveFieldIsEmpty()
+    {
+        await SendAsync("PATCH", $"{Records}/{_person}", new JsonObject { ["Address"] = null });
+
+        Assert.Null(JsonNode.Parse((await SendAsync("GET", $"{Records}/{_person}")).Body)!["data"]!["Address"]);
+    }
+
+    [Fact]
+    public async Task DeleteLabelIsMasked()
+    {
+        await using (var db = TestDb.Open(host.Database))
+            await db.Fields.Where(f => f.TableId == _tableId && f.Name == "Address").ExecuteUpdateAsync(f => f.SetProperty(x => x.IsIdentifier, true), _ct);
+
+        Assert.DoesNotContain(Street, (await SendAsync("GET", $"/api/_admin/fragments/records/{_tableId}")).Body);
+    }
+
+    [Theory]
+    [InlineData("q=Lindenlaan")]
+    [InlineData("q=/Linden.*/")]
+    public async Task ConsoleSearchSkipsSensitiveField(string query)
+    {
+        Assert.Equal(0, (int)JsonNode.Parse((await SendAsync("GET", $"{Records}?{query}")).Body)!["total"]!);
+    }
+
+    [Fact]
+    public async Task ConsoleDoesNotSortOnSensitiveField()
+    {
+        await SendAsync("POST", Records, new JsonObject { ["Name"] = "Bob", ["Address"] = "Aalst" });
+
+        var ascending = (await SendAsync("GET", $"{Records}?sort=Address&order=asc")).Body;
+        var descending = (await SendAsync("GET", $"{Records}?sort=Address&order=desc")).Body;
+        var first = JsonNode.Parse(ascending)!["rows"]![0]!["data"]!["Name"]!.ToString();
+        var last = JsonNode.Parse(descending)!["rows"]![0]!["data"]!["Name"]!.ToString();
+
+        Assert.Equal(("Ann", "Bob"), (first, last));
+    }
+
+    [Fact]
+    public async Task RevealReturnsOneField()
+    {
+        var (status, body) = await SendAsync("POST", $"{Records}/{_person}/reveal", new JsonObject { ["field"] = "Address" });
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal($$"""{"value":"{{Street}}"}""", body);
+    }
+
+    [Theory]
+    [InlineData("Name")]
+    [InlineData("Missing")]
+    [InlineData("Pin")]
+    public async Task RevealRefusesOtherFields(string field)
+    {
+        await SendAsync("POST", Fields, new JsonObject { ["name"] = "Pin", ["dataType"] = "password", ["isSensitive"] = true });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync("POST", $"{Records}/{_person}/reveal", new JsonObject { ["field"] = field })).Status);
+    }
+
+    [Theory]
+    [InlineData("text")]
+    [InlineData("json")]
+    public async Task MaskedMarkerIsRefusedAsInput(string type)
+    {
+        await SendAsync("POST", Fields, new JsonObject { ["name"] = "Extra", ["dataType"] = type, ["isSensitive"] = true });
+        var marker = new JsonObject { ["Extra"] = new JsonObject { ["masked"] = true } };
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync("PATCH", $"{Records}/{_person}", marker)).Status);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await SendAsync("PATCH", $"/api/v1/{_people}/records/{_person}", marker.DeepClone())).Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DuplicateErrorDoesNotNameSensitiveValues(bool sent)
+    {
+        await SendAsync("POST", Records, new JsonObject { ["Name"] = "Bob", ["Address"] = Street });
+        var id = await FieldIdAsync("Address");
+
+        var (status, saved) = await SendAsync("PATCH", $"{Fields}/{id}", new JsonObject { ["isUnique"] = true });
+        var (_, validated) = await SendAsync("POST", "/api/_admin/validate-field", new JsonObject
+        {
+            ["tableId"] = _tableId,
+            ["fieldId"] = id,
+            ["name"] = "Address",
+            ["dataType"] = "text",
+            ["isUnique"] = true,
+            ["isSensitive"] = sent
+        });
+
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Contains("duplicates", saved);
+        Assert.Contains("duplicates", validated);
+        Assert.DoesNotContain(Street, saved + validated);
+    }
 }

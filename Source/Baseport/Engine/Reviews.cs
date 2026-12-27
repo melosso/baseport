@@ -187,7 +187,8 @@ internal static class Reviews
         if (content.Lines.Count > MaxLines) throw new FlowStopException($"A request with more than {MaxLines} lines cannot be reviewed.");
         var data = JsonNode.Parse(content.Record.JsonData) as JsonObject ?? [];
         var now = DateTime.UtcNow;
-        var title = Html.DisplayValue(data[step.Show![0]]);
+        // The review list displays the title without a read check.
+        var title = content.Table.Fields.Find(f => f.Name == step.Show![0]) is { IsGuarded: false } first ? Html.DisplayValue(data[first.Name]) : "";
         var review = new RequestReview
         {
             RunId = run.Id,

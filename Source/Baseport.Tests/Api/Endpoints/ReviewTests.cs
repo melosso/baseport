@@ -447,4 +447,16 @@ public sealed class ReviewTests : FormTestHost
 
         Assert.Contains(expected, issues.Select(i => i.Message));
     }
+
+    [Fact]
+    public async Task TitleDoesNotCopySensitiveField()
+    {
+        await SeedAsync();
+        await using (var db = TestDb.Open(Connection))
+            await db.Fields.Where(f => f.TableId == _orders && f.Name == "Subject").ExecuteUpdateAsync(f => f.SetProperty(x => x.IsSensitive, true), Ct);
+
+        await OrderAsync();
+
+        Assert.Equal("Orders", (await PendingAsync()).Title);
+    }
 }

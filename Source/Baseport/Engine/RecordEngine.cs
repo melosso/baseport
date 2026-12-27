@@ -36,8 +36,14 @@ public static class RecordEngine
         catch (JsonException) { return null; }
     }
 
+    private static ValidationOutcome? MaskProblem(IReadOnlyList<FieldDefinition> fields, JsonObject obj) =>
+        fields.FirstOrDefault(f => f.IsSensitive && RecordAccess.IsMask(obj[f.Name])) is { } masked
+            ? new([$"Could not save the masked value of {FieldValidation.DisplayName(masked)}. Leave the field out to keep the stored value."], [masked.Name], ValidationFailure.Invalid)
+            : null;
+
     public static async Task<ValidationOutcome> PrepareAsync(AppDbContext db, TableDefinition table, List<FieldDefinition> fields, JsonObject obj, string? excludeRecordId = null, JsonObject? stored = null, string? scope = null, AccessCaller? referenceCaller = null)
     {
+        if (MaskProblem(fields, obj) is { } mask) return mask;
 
         foreach (var kv in obj.ToList())
             if (fields.All(f => f.Name != kv.Key)) obj.Remove(kv.Key);
@@ -261,9 +267,10 @@ public static class RecordEngine
 
         if (duplicates.Count > 0)
         {
+            var hidden = field.IsSensitive || table.Fields.Any(f => f.Name == name && f.IsSensitive);
             var shown = duplicates.Take(MaxReportedValues).Select(v => $"'{v}'");
             var more = duplicates.Count > MaxReportedValues ? ", and others" : "";
-            errors.Add($"'{label}' cannot be {role}: {string.Join(", ", shown)}{more} already appear on more than one stored record. Clear the duplicates first.");
+            errors.Add($"'{label}' cannot be {role}: {(hidden ? "values" : string.Join(", ", shown) + more)} already appear on more than one stored record. Clear the duplicates first.");
         }
 
         if (!field.IsIdentifier) return errors;
@@ -283,6 +290,8 @@ public static class RecordEngine
     public static async Task<(JsonObject Merged, ValidationOutcome Outcome)> ApplyUpdateAsync(
         AppDbContext db, TableDefinition table, List<FieldDefinition> fields, Record record, JsonObject patch, bool replace, string? scope = null, AccessCaller? referenceCaller = null)
     {
+        // The merge adds the marker to a stored object.
+        if (MaskProblem(fields, patch) is { } mask) return (patch, mask);
         JsonObject merged;
         if (replace)
         {

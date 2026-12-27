@@ -95,6 +95,14 @@ function openAccountForm(pid) {
                 disabled: locked
             })
         );
+        body.appendChild(
+            settingSwitch(
+                'accSensitive',
+                a.canReadSensitive,
+                'Read sensitive fields',
+                'Allow this account to read them through the API and forms.'
+            )
+        );
 
         // token operations remain accessible for admin accounts.
         body.appendChild(apiTokenPanel(a));
@@ -255,6 +263,8 @@ async function submitAccount(pid) {
         username: document.getElementById('accUsername').value.trim(),
         email: document.getElementById('accEmail').value.trim()
     };
+    const sensitive = document.getElementById('accSensitive');
+    if (sensitive) body.canReadSensitive = sensitive.checked;
 
     const locked = pid && accountsData.find((x) => x.id === pid)?.role === 'admin';
     if (!locked) {

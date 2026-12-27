@@ -114,6 +114,7 @@ function cloneField(f) {
         validationExpr: f.validationExpr || '',
         validationMessage: f.validationMessage || '',
         isHidden: !!f.isHidden,
+        isSensitive: !!f.isSensitive,
         isUnique: !!f.isUnique,
         isIdentifier: !!f.isIdentifier,
         readRule: f.readRule || '',
@@ -333,6 +334,9 @@ const SECTION_ROUTES = {
     },
     sql: async (id) => {
         await initSqlEditor();
+        document
+            .getElementById('sqlSensitive')
+            .classList.toggle('hidden', !currentTables.some((t) => (t.fields || []).some((f) => f.isSensitive)));
         if (!savedQueries.length) await loadSavedQueries();
         else refreshSidebar('sql');
         const query = savedQueries.find((q) => q.id === id);

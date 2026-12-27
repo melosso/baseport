@@ -145,6 +145,7 @@ function fetchReferenceOptions(targetId, query, signal) {
 
 function recordLabel(rec) {
     const vals = Object.values(rec.data || {})
+        .filter((v) => !v?.masked)
         .map((v) => String(v))
         .filter(Boolean);
     return (vals[0] || 'Record').slice(0, 40);
@@ -180,10 +181,37 @@ function recordSheet(record) {
     const body = document.createElement('div');
     const inputs = {};
 
-    fields.forEach((f) => {
+    const fieldRow = (f) => {
         const type = normalizeFieldType(f.dataType);
         const label = (f.label || f.name) + (f.isRequired ? ' *' : '');
         const id = 'rf_' + f.name;
+        if (f.isSensitive && record?.data[f.name]?.masked) {
+            const masked = ui.field(label, {
+                id,
+                value: '••••••',
+                help: 'Select Show to read the value. The audit log records it.'
+            });
+            masked.ctrl.disabled = true;
+            const line = ui.el('div', 'input-group');
+            masked.ctrl.replaceWith(line);
+            const show = ui.button(
+                'Show',
+                () =>
+                    ui.busy(show, async () => {
+                        const shown = await ui.send(
+                            `/api/_admin/tables/${currentTablePublicId}/records/${record.id}/reveal`,
+                            { method: 'POST', body: { field: f.name }, failure: 'Could not show the value.' }
+                        );
+                        if (!shown) return;
+                        record.data[f.name] = shown.value;
+                        masked.replaceWith(fieldRow(f));
+                    }),
+                { variant: 'btn-outline' }
+            );
+            show.setAttribute('aria-label', `Show ${f.label || f.name}`);
+            line.append(masked.ctrl, show);
+            return masked;
+        }
         const stored = recordInputText(type, record?.data[f.name]);
         let row;
         if (type === 'longtext')
@@ -339,8 +367,9 @@ function recordSheet(record) {
             // The browser can normalize a value, so compare with what the control shows.
             before: type === 'boolean' ? row.ctrl.checked : row.ctrl.value
         };
-        body.appendChild(row);
-    });
+        return row;
+    };
+    fields.forEach((f) => body.appendChild(fieldRow(f)));
 
     if (!fields.length)
         body.appendChild(

@@ -270,7 +270,7 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
     private async Task<IReadOnlyList<Record>> FindAsync(TableDefinition table, IReadOnlyList<FlowFilter>? filters, int limit, CancellationToken ct)
     {
         var conditions = (filters ?? []).Select(f => new QueryEngine.Filter(Field(table, f.Field), f.Op, Text(state.Value(f.Value)))).ToList();
-        _input = new() { ["table"] = table.Name, ["filters"] = new JsonArray([.. conditions.Select(c => (JsonNode)$"{c.Field.Name} {c.Operator} {c.Value}")]) };
+        _input = new() { ["table"] = table.Name, ["filters"] = new JsonArray([.. conditions.Select(c => (JsonNode)$"{c.Field.Name} {c.Operator} {(c.Field.IsSensitive ? "***" : c.Value)}")]) };
         if (state.Scope != null && table.ScopeField.Length > 0) conditions.Add(new(Field(table, table.ScopeField), "eq", state.Scope));
         return (await QueryEngine.ListAsync(db, table, [], null, false, null, 1, limit, conditions, ct: ct)).Records;
     }
@@ -527,20 +527,21 @@ internal sealed class FlowRunner(AppDbContext db, ActionDef def, ActionFlow flow
 
     private static string Short(string text) => text.Length <= 1000 ? text : text[..1000];
 
-    private static string Trace(JsonObject? value)
+    private string Trace(JsonObject? value)
     {
         if (value == null) return "";
-        var json = Redact(value.DeepClone())!.ToJsonString();
+        var sensitive = _tables.Values.SelectMany(t => t.Fields).Where(f => f.IsSensitive).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var json = Redact(value.DeepClone(), sensitive)!.ToJsonString();
         return json.Length <= MaxTraceLength ? json : new JsonObject { ["shortened"] = json[..MaxTraceLength] }.ToJsonString();
     }
 
-    private static JsonNode? Redact(JsonNode? node)
+    private static JsonNode? Redact(JsonNode? node, IReadOnlySet<string> sensitive)
     {
         if (node is JsonObject o)
             foreach (var (name, value) in o.ToList())
-                if (ProxyLog.IsSecret(name)) o[name] = "***";
-                else Redact(value);
-        else if (node is JsonArray list) foreach (var item in list) Redact(item);
+                if (ProxyLog.IsSecret(name) || sensitive.Contains(name)) o[name] = "***";
+                else Redact(value, sensitive);
+        else if (node is JsonArray list) foreach (var item in list) Redact(item, sensitive);
         return node;
     }
 }

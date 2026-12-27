@@ -54,7 +54,7 @@ public static class PublicApiEndpoints
             var (parsedFilters, filterError) = ParseFilterParams(fields, filter);
             if (filterError is { } badFilter) return ApiError(ctx, ApiProblem.BadRequest, badFilter);
             if (parsedFilters.Select(f => f.Field).Append(sortField).FirstOrDefault(f => f is not null && f.IsGuarded) is { } guarded)
-                return ApiError(ctx, ApiProblem.BadRequest, $"'{guarded.Name}' is restricted, so it cannot be filtered or sorted on.");
+                return ApiError(ctx, ApiProblem.BadRequest, $"Could not filter or sort on '{guarded.Name}'. This field is restricted.");
 
             var relations = await ApiLinks.RelationsAsync(db, fields, ctx.RequestAborted);
             var (expand, expandError) = ApiLinks.ParseExpand(ctx.Request.Query[ApiLinks.ExpandParameter], relations);
@@ -338,7 +338,7 @@ public static class PublicApiEndpoints
         if (table is null) return null;
 
         var fields = await db.Fields.Where(f => f.TableId == tableId).ToListAsync(token);
-        // A stream can outlive the permission it was opened with.
+        // An account can lose this permission while its stream is open.
         if (caller.CanReadSensitive && fields.Any(f => f.IsSensitive))
             caller = caller with { CanReadSensitive = await db.UserAccounts.AnyAsync(a => a.Id == caller.Id && !a.IsDisabled && a.CanReadSensitive, token) };
         var row = e.Json is null ? null : JsonNode.Parse(e.Json) as JsonObject;

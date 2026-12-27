@@ -1850,15 +1850,22 @@ test('TableSectionShowsOnlyTheOpenTable', async () => {
 });
 
 test('ProxyTableHasNoApiSettings', () => {
-    assert.ok(/getElementById\('apiSettings'\)\.classList\.toggle\('hidden', table\.isProxy\)/.test(read('js/tables.js')));
+    assert.ok(
+        /getElementById\('apiSettings'\)\.classList\.toggle\('hidden', table\.isProxy\)/.test(read('js/tables.js'))
+    );
     assert.ok(/id='apiSettings'/.test(read('admin/views/tables.html')), 'the hidden row has no id');
-    assert.ok(/filter\(\(t\) => !t\.isProxy\)/.test(read('js/settings.js').split('function loadApiTables')[1]), 'settings lists it');
+    assert.ok(
+        /filter\(\(t\) => !t\.isProxy\)/.test(read('js/settings.js').split('function loadApiTables')[1]),
+        'settings lists it'
+    );
 });
 
 test('ProxyRecordsTabHasNoRecordTools', () => {
     const view = read('js/core.js').split('function applyView')[1].split('function routePath')[0];
     assert.ok(/v === 'records' && currentTableProxyUrl \? '' : v/.test(view), 'New record is offered on a proxy table');
-    assert.ok(/!currentTableProxyUrl/.test(read('js/tables.js').split('function renderFields')[1].split('SYSTEM_COLUMNS')[0]));
+    assert.ok(
+        /!currentTableProxyUrl/.test(read('js/tables.js').split('function renderFields')[1].split('SYSTEM_COLUMNS')[0])
+    );
 });
 
 test('ProxyMethodSelectOffersGet', () => {
@@ -4126,6 +4133,13 @@ test('SidebarNameKeepsTheSpaceAtItsSplit', () => {
         );
 });
 
+test('RecordLabelSkipsMaskedValue', () => {
+    const js = read('js/records.js');
+    const from = js.indexOf('function recordLabel');
+    const label = new Function(`${js.slice(from, js.indexOf('const IDENTIFIER_ICON'))} return recordLabel;`)();
+    assert.strictEqual(label({ data: { Address: { masked: true }, Name: 'Ann' } }), 'Ann');
+});
+
 test('ApiSidebarListsTablesBeforeBuiltInGroups', () => {
     const js = read('js/sidebar.js');
     const from = js.indexOf('    api: {', js.indexOf('const SIDEBARS'));
@@ -4145,6 +4159,16 @@ test('ApiSidebarListsTablesBeforeBuiltInGroups', () => {
         items.map((i) => i.label),
         ['People', 'Visits', 'Authentication', 'Transactions']
     );
+});
+
+test('SensitiveSwitchIsSaved', () => {
+    const tables = read('js/tables.js');
+    const payload = tables.slice(
+        tables.indexOf('function fieldPayload'),
+        tables.indexOf('async function commitFields')
+    );
+    assert.ok(read('js/core.js').includes('isSensitive: !!f.isSensitive'), 'the draft drops the stored flag');
+    assert.ok(payload.includes('isSensitive: f.isSensitive'), 'the save leaves the flag out');
 });
 
 let stray = 0;

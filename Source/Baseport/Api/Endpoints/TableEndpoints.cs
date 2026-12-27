@@ -590,13 +590,13 @@ public static class TableEndpoints
             if (table == null) return Results.NotFound();
 
             var fields = table.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id).ToList();
-            var sortField = fields.FirstOrDefault(f => f.Name == sort);
+            var sortField = fields.FirstOrDefault(f => f.Name == sort && !f.IsSensitive);
             var descending = !string.Equals(order, "asc", StringComparison.OrdinalIgnoreCase);
 
             var result = await QueryEngine.ListAsync(db, table, Array.Empty<FieldDefinition>(), sortField, descending, q, page ?? 1, pageSize ?? 50, ct: ct);
             return Results.Ok(new
             {
-                rows = result.Records.Select(r => ApiDtos.RecordDto(r, fields)),
+                rows = result.Records.Select(r => ApiDtos.ConsoleRecordDto(r, fields)),
                 result.Page,
                 result.PageSize,
                 result.Total,
@@ -630,14 +630,24 @@ public static class TableEndpoints
             db.Records.Add(record);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return Results.Created($"/api/_admin/tables/{publicId}/records/{record.Id}", ApiDtos.RecordDto(record, fields));
+            return Results.Created($"/api/_admin/tables/{publicId}/records/{record.Id}", ApiDtos.ConsoleRecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
         app.MapGet("/api/_admin/tables/{publicId}/records/{rid}", async (AppDbContext db, string publicId, string rid, CancellationToken ct) =>
         {
             var record = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.TableId == publicId, ct);
             if (record == null) return Results.NotFound();
-            return Results.Ok(ApiDtos.RecordDto(record, await db.Fields.AsNoTracking().Where(f => f.TableId == publicId).ToListAsync(ct)));
+            return Results.Ok(ApiDtos.ConsoleRecordDto(record, await db.Fields.AsNoTracking().Where(f => f.TableId == publicId).ToListAsync(ct)));
+        });
+
+        app.MapPost("/api/_admin/tables/{publicId}/records/{rid}/reveal", async (AppDbContext db, HttpContext ctx, string publicId, string rid, JsonObject body, CancellationToken ct) =>
+        {
+            var name = body["field"] is JsonValue v && v.TryGetValue<string>(out var n) ? n : "";
+            var table = await db.Tables.AsNoTracking().Include(t => t.Fields).FirstOrDefaultAsync(t => t.Id == publicId, ct);
+            var record = await db.Records.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid && r.TableId == publicId, ct);
+            if (record == null || table?.Fields.Find(f => f.Name == name && f.IsSensitive && !FieldTypes.Of(f).Secret) == null) return Results.NotFound();
+            AuditLogMiddleware.Note(ctx, $"Showed {name} of record {rid}", table: table.Name);
+            return Results.Ok(new { value = JsonNode.Parse(record.JsonData)?[name] });
         });
 
         app.MapPatch("/api/_admin/tables/{publicId}/records/{rid}", async (AppDbContext db, HttpContext ctx, string publicId, string rid) =>
@@ -660,7 +670,7 @@ public static class TableEndpoints
             record.JsonData = merged.ToJsonString();
             await db.SaveChangesAsync();
             await tx.CommitAsync();
-            return Results.Ok(ApiDtos.RecordDto(record, fields));
+            return Results.Ok(ApiDtos.ConsoleRecordDto(record, fields));
         }).WithRequestTimeout(Timeouts.Long);
 
         app.MapDelete("/api/_admin/tables/{publicId}/records/{rid}", async (AppDbContext db, string publicId, string rid) =>

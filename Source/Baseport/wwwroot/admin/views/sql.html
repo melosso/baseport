@@ -23,6 +23,7 @@
             rows="5"
             placeholder="SELECT c.Country, COUNT(*) AS Orders, ROUND(SUM(o.Total), 2) AS Revenue FROM Orders o JOIN Customers c ON c._id = o.Customer GROUP BY c.Country ORDER BY Revenue DESC;"
         ></textarea>
+        <div id="sqlSensitive" class="toolbar muted hidden">Query results include sensitive values.</div>
         <div id="sqlResult" class="sql-result hidden"></div>
         <div id="sqlNoData" class="sql-nodata hidden">No data</div>
         <div id="sqlStatus" class="field-hint toolbar"></div>

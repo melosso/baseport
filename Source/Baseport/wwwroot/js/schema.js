@@ -65,6 +65,7 @@ async function loadSchema() {
             const flags = [];
             if (f.isRequired) flags.push('required');
             if (f.isHidden) flags.push('hidden');
+            if (f.isSensitive) flags.push('sensitive');
             if (f.dataType === 'calculated' || f.dataType === 'derived') flags.push(f.dataType);
             body += `<div class="schema-field" data-field="${escapeHtml(f.name)}"><code>${escapeHtml(f.name)}</code><span class="type-badge">${escapeHtml(f.dataType)}</span>${flags.length ? `<span class="flag-badge"> · ${escapeHtml(flags.join(' · '))}</span>` : ''}</div>`;
         });
