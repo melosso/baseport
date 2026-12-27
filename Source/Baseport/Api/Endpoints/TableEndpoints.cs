@@ -265,6 +265,8 @@ public static class TableEndpoints
                     blocked.Add($"The {permission.ToString().ToLowerInvariant()} rule of this table references '{field.Name}'.");
             foreach (var clone in await db.Clones.Where(c => c.TableId == table.Id && c.KeyField == field.Name).Select(c => c.Name).ToListAsync(token))
                 blocked.Add($"The import '{clone}' uses '{field.Name}' as its key.");
+            foreach (var form in await FormFields.UsedByAsync(db, table, field, token))
+                blocked.Add($"The form '{form}' uses '{field.Name}'. Remove it from the form first.");
             if (field.Name == table.ScopeField)
                 blocked.Add($"'{field.Name}' scopes this endpoint per customer. Clear the scope first.");
             if (blocked.Count > 0) return Results.Conflict(new { errors = blocked });
@@ -711,6 +713,7 @@ public static class TableEndpoints
         foreach (var (_, permission) in RecordAccess.RuleKeys)
             RecordAccess.Assign(table, permission, RecordAccess.RenameField(RecordAccess.RuleFor(table, permission), from, to));
         foreach (var clone in await db.Clones.Where(c => c.TableId == table.Id && c.KeyField == from).ToListAsync(token)) clone.KeyField = to;
+        await FormFields.RenameAsync(db, table, from, to, token);
     }
 
     internal static List<string> FieldErrors(AppDbContext db, TableDefinition table)
