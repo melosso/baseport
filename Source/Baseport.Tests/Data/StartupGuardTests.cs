@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public class StartupGuardTests : IDisposable
 {
     private readonly SqliteConnection _connection;

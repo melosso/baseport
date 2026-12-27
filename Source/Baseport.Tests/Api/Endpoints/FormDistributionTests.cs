@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Baseport.Tests;
 
+[Collection(nameof(UserAuthTests))]
 public sealed class FormDistributionTests : FormTestHost
 {
     private async Task<Response> RestrictAsync(string id, string distribution = "apps")
