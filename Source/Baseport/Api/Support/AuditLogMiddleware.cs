@@ -3,9 +3,16 @@ namespace Baseport;
 public static class AuditLogMiddleware
 {
     private const string NoteKey = "baseport.audit-note";
+    private const string StatusKey = "baseport.audit-status";
+    private const string TableKey = "baseport.audit-table";
 
-    public static void Note(HttpContext ctx, string message) =>
+    // status and table let an MCP tool record the inner operation's outcome; the /api/mcp response is always 200.
+    public static void Note(HttpContext ctx, string message, int? status = null, string? table = null)
+    {
         ctx.Items[NoteKey] = ClientErrorEndpoints.Clean(message, 200);
+        if (status is not null) ctx.Items[StatusKey] = status;
+        if (!string.IsNullOrEmpty(table)) ctx.Items[TableKey] = table;
+    }
 
     // routing ignores case
     internal static bool ShouldLog(string path, string method, bool hasNote)
@@ -25,25 +32,31 @@ public static class AuditLogMiddleware
     public static IApplicationBuilder UseAuditLog(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
-            var path = context.Request.Path.Value ?? "";
-            var method = context.Request.Method;
-
             await next();
 
-            var note = context.Items[NoteKey] as string;
-            if (!ShouldLog(path, method, note is not null)) return;
-
-            context.RequestServices.GetRequiredService<AuditLogWriter>().Enqueue(new AuditLog
-            {
-                Id = Ids.NewShortId(12),
-                CreatedAt = DateTime.UtcNow,
-                Method = method,
-                Path = path,
-                Status = context.Response.StatusCode,
-                Message = note ?? "",
-
-                UserId = AdminAuth.UserIdFor(context) ?? "",
-                ClientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown"
-            });
+            if (Build(context) is { } entry)
+                context.RequestServices.GetRequiredService<AuditLogWriter>().Enqueue(entry);
         });
+
+    internal static AuditLog? Build(HttpContext context)
+    {
+        var path = context.Request.Path.Value ?? "";
+        var method = context.Request.Method;
+
+        var note = context.Items[NoteKey] as string;
+        if (!ShouldLog(path, method, note is not null)) return null;
+
+        return new AuditLog
+        {
+            Id = Ids.NewShortId(12),
+            CreatedAt = DateTime.UtcNow,
+            Method = method,
+            Path = path,
+            Status = context.Items[StatusKey] as int? ?? context.Response.StatusCode,
+            Message = note ?? "",
+            TableName = context.Items[TableKey] as string ?? "",
+            UserId = AdminAuth.UserIdFor(context) ?? "",
+            ClientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown"
+        };
+    }
 }
