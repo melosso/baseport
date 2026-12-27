@@ -465,7 +465,11 @@ public static class AdminEndpoints
             if (body["appName"] is JsonValue nv && nv.TryGetValue<string>(out var name))
                 s.AppName = string.IsNullOrWhiteSpace(name) ? "Baseport" : name.Trim();
             if (body["siteUrl"] is JsonValue uv && uv.TryGetValue<string>(out var url))
+            {
+                if (AccountValidation.SiteUrlProblem(url.Trim()) is { } siteProblem)
+                    return Results.BadRequest(new { errors = new[] { siteProblem } });
                 s.SiteUrl = url.Trim();
+            }
             if (body["logRetentionSec"] is JsonValue lv && lv.TryGetValue<int>(out var retention))
                 s.LogRetentionSec = retention;
             if (body["backupRetention"] is JsonValue bv && bv.TryGetValue<int>(out var backupRetention))

@@ -22,6 +22,12 @@ public static class AccountValidation
         : scope.Any(char.IsControl) ? "Scope cannot contain control characters."
         : null;
 
+    public static string? SiteUrlProblem(string url) =>
+        url.Length == 0 || Uri.TryCreate(url, UriKind.Absolute, out var site) && site.Scheme is "http" or "https"
+            && site is { PathAndQuery: "/", Fragment: "", UserInfo: "" }
+            ? null
+            : "The site URL must be an http or https address without a path, for example https://app.example.com.";
+
     public static string? PasswordProblem(string password) => password.Length switch
     {
         < PasswordMin => $"The new password must be at least {PasswordMin} characters.",
