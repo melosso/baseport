@@ -367,6 +367,9 @@ public static class FieldValidation
                 errs.Add($"Allowed changes name '{unknown}', which is not an option.");
         }
 
+        if (t is "number" or "currency" && !string.IsNullOrWhiteSpace(f.DefaultValue) && !double.TryParse(f.DefaultValue, Numeric, CultureInfo.InvariantCulture, out _))
+            errs.Add("Write the default as a number with a point for decimals, for example 1234.56.");
+
         if (!string.IsNullOrWhiteSpace(f.Currency))
         {
             f.Currency = f.Currency.Trim().ToUpperInvariant();

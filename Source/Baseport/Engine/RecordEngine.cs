@@ -136,7 +136,7 @@ public static class RecordEngine
 
             obj[f.Name] = FieldValidation.NormalizeType(f.DataType) switch
             {
-                "number" or "currency" when double.TryParse(f.DefaultValue, NumberStyles.Any, CultureInfo.InvariantCulture, out var d) => JsonValue.Create(d),
+                "number" or "currency" when double.TryParse(f.DefaultValue, FieldValidation.Numeric, CultureInfo.InvariantCulture, out var d) => JsonValue.Create(d),
                 "boolean" => JsonValue.Create(f.DefaultValue.Equals("true", StringComparison.OrdinalIgnoreCase)),
                 "multiselect" => ParseDefaultArray(f.DefaultValue),
                 _ => JsonValue.Create(f.DefaultValue)
@@ -441,7 +441,7 @@ public static class RecordEngine
             var val = JsExpr.Evaluate(f.Expression, name => obj.TryGetPropertyValue(name, out var v) ? v : null);
             jv = val switch
             {
-                double d when double.IsFinite(d) => JsonValue.Create(Math.Round(d * 100) / 100),
+                double d when double.IsFinite(d) => JsonValue.Create(JsExpr.Round(d * 100) / 100),
                 string s => JsonValue.Create(s),
                 bool b => JsonValue.Create(b),
                 _ => null

@@ -297,4 +297,31 @@ public class RecordReconcileTests : IDisposable
         await RecordEngine.DropFieldDataAsync(_db, table, "secret");
         Assert.Equal("yes", Stored(table)[0]["keep"]!.GetValue<string>());
     }
+
+    [Theory]
+    [InlineData("0.125 * 1", 0.13)]
+    [InlineData("round(2.5)", 3)]
+    [InlineData("round(-2.5)", -2)]
+    public async Task HalvesRoundUpAsInTheForm(string expression, double expected)
+    {
+        var table = Seed("{}");
+        AddField(table, new FieldDefinition { Name = "total", DataType = "calculated", Expression = expression });
+
+        await RecordEngine.ReconcileComputedAsync(_db, table);
+
+        Assert.Equal(expected, Stored(table)[0]["total"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task FieldChangeReachesEveryBatch()
+    {
+        var table = Seed([.. Enumerable.Range(0, 2001).Select(i => $$"""{"qty":{{i}},"sku":"A"}""")]);
+        _db.ChangeTracker.Clear();
+
+        Assert.Equal(2001, await RecordEngine.RenameFieldDataAsync(_db, table, "sku", "code"));
+
+        Assert.Empty(_db.ChangeTracker.Entries<Record>());
+        Assert.All(Stored(table), o => Assert.Equal("A", (string?)o["code"]));
+        Assert.Equal(2001, await RecordEngine.DropFieldDataAsync(_db, table, "code"));
+    }
 }

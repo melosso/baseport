@@ -616,4 +616,25 @@ public class FormValidationTests
         var plain = new FieldDefinition { Id = Ids.NewShortId(12), Name = "Tags", DataType = "array" };
         Assert.Empty(FieldValidation.ValidateFieldDefinition(plain, Array.Empty<string>(), new[] { "Tags" }, _ => true));
     }
+
+    [Theory]
+    [InlineData("Yes || No && No", true)]
+    [InlineData("No && No || Yes", true)]
+    [InlineData("(Yes || No) && No", false)]
+    public void AndBindsTighterThanOr(string expression, bool expected) =>
+        Assert.Equal(expected, JsExpr.EvaluateBool(expression, name => name == "Yes"));
+
+    [Theory]
+    [InlineData("number", "1234,56", false)]
+    [InlineData("currency", "1.234,56", false)]
+    [InlineData("number", "ten", false)]
+    [InlineData("number", "-1234.56", true)]
+    [InlineData("number", "", true)]
+    [InlineData("text", "1234,56", true)]
+    public void NumericDefaultMustBeReadable(string type, string value, bool valid)
+    {
+        var field = new FieldDefinition { Name = "Total", DataType = type, DefaultValue = value };
+
+        Assert.Equal(valid, FieldValidation.ValidateFieldDefinition(field, [], ["Total"], _ => true).Count == 0);
+    }
 }

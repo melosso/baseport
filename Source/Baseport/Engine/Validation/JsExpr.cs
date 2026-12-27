@@ -139,7 +139,8 @@ public static class JsExpr
             return c;
         }
 
-        private Node ParseLogical() => ParseBinaryLevel(ParseEquality, new[] { "&&", "||" });
+        private Node ParseLogical() => ParseBinaryLevel(ParseAnd, new[] { "||" });
+        private Node ParseAnd() => ParseBinaryLevel(ParseEquality, new[] { "&&" });
         private Node ParseEquality() => ParseBinaryLevel(ParseRelational, new[] { "==", "!=", "===", "!==" });
         private Node ParseRelational() => ParseBinaryLevel(ParseAdditive, new[] { "<", "<=", ">", ">=" });
         private Node ParseAdditive() => ParseBinaryLevel(ParseMultiplicative, new[] { "+", "-" });
@@ -426,13 +427,16 @@ public static class JsExpr
         };
     }
 
+    // Halves go up, as in JavaScript, so the form and the server show the same total.
+    internal static double Round(double value) => Math.Floor(value + 0.5);
+
     private static object Builtin(string name, List<object> args)
     {
         var nums = args.Select(AsNum).ToList();
         switch (name)
         {
             case "GETDATE": return DateTime.UtcNow.ToString("yyyy-MM-dd");
-            case "round": return nums.Count > 0 ? Math.Round(nums[0]) : 0.0;
+            case "round": return nums.Count > 0 ? Round(nums[0]) : 0.0;
             case "abs": return Math.Abs(nums[0]);
             case "floor": return Math.Floor(nums[0]);
             case "ceil": return Math.Ceiling(nums[0]);
