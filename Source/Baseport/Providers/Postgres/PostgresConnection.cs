@@ -55,15 +55,7 @@ public static class PostgresConnection
             var msg = await ReadMessageAsync(stream, ct);
             if (msg is not { } m) return;
 
-            if (m.Type is 'Q' or 'D' or 'E')
-            {
-                account = await ResolveAccountAsync(scopes, token, ct);
-                if (account is null)
-                {
-                    await WriteErrorAsync(stream, "FATAL", "28P01", "token is no longer valid", ct);
-                    return;
-                }
-            }
+            if (m.Type is 'D' or 'E' && !await ReauthorizeAsync()) return;
 
             switch (m.Type)
             {
@@ -71,7 +63,11 @@ public static class PostgresConnection
                     return;
 
                 case 'Q':
-                    await RunQueryAsync(stream, scopes, ReadCStringFromStart(m.Payload), account, ct);
+                    foreach (var statement in SplitStatements(ReadCStringFromStart(m.Payload)))
+                    {
+                        if (!await ReauthorizeAsync()) return;
+                        if (!await RunQueryAsync(stream, scopes, statement, account, ct)) break;
+                    }
                     await WriteReadyForQueryAsync(stream, ct);
                     break;
 
@@ -116,6 +112,17 @@ public static class PostgresConnection
                     break;
             }
         }
+
+        async Task<bool> ReauthorizeAsync()
+        {
+            if (await ResolveAccountAsync(scopes, token, ct) is { } current)
+            {
+                account = current;
+                return true;
+            }
+            await WriteErrorAsync(stream, "FATAL", "28P01", "token is no longer valid", ct);
+            return false;
+        }
     }
 
     private static async Task<UserAccount?> ResolveAccountAsync(IServiceScopeFactory scopes, string token, CancellationToken ct)
@@ -131,6 +138,9 @@ public static class PostgresConnection
         (new Regex(@"^\s*COMMIT\b", RegexOptions.IgnoreCase), "COMMIT"),
         (new Regex(@"^\s*ROLLBACK\b", RegexOptions.IgnoreCase), "ROLLBACK"),
         (new Regex(@"^\s*(SET|RESET)\b", RegexOptions.IgnoreCase), "SET"),
+        (new Regex(@"^\s*DISCARD\b", RegexOptions.IgnoreCase), "DISCARD"),
+        (new Regex(@"^\s*CLOSE\s+ALL\b", RegexOptions.IgnoreCase), "CLOSE CURSOR ALL"),
+        (new Regex(@"^\s*UNLISTEN\b", RegexOptions.IgnoreCase), "UNLISTEN"),
     ];
 
     private static string? NoOpTag(string sql) => NoOpStatements.FirstOrDefault(x => x.Pattern.IsMatch(sql)).Tag;
@@ -172,6 +182,7 @@ public static class PostgresConnection
         conn.CreateFunction("current_user", () => "baseport");
         conn.CreateFunction("session_user", () => "baseport");
         conn.CreateFunction("pg_backend_pid", () => 0);
+        conn.CreateFunction("pg_advisory_unlock_all", () => "");
     }
 
     private static readonly Regex ZeroArgumentCall = new(@"^(?<name>[A-Za-z_][A-Za-z0-9_]*)\(\)$");
@@ -207,21 +218,22 @@ public static class PostgresConnection
             : NameColumnsLikePostgres(result);
     }
 
-    private static async Task RunQueryAsync(Stream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
+    private static async Task<bool> RunQueryAsync(Stream stream, IServiceScopeFactory scopes, string sql, UserAccount caller, CancellationToken ct)
     {
-        if (NoOpTag(sql) is { } noOpTag) { await WriteCommandCompleteAsync(stream, noOpTag, ct); return; }
+        if (NoOpTag(sql) is { } noOpTag) { await WriteCommandCompleteAsync(stream, noOpTag, ct); return true; }
 
         var result = await ExecuteAsync(scopes, sql, caller);
 
         if (result.Error is not null)
         {
             await WriteErrorAsync(stream, "ERROR", "42601", result.Error, ct);
-            return;
+            return false;
         }
 
         await WriteRowDescriptionAsync(stream, result.Columns, ct);
         foreach (var row in result.Rows) await WriteDataRowAsync(stream, row, ct);
         await WriteCommandCompleteAsync(stream, $"SELECT {result.Rows.Count}", ct);
+        return true;
     }
 
     private sealed class Portal
@@ -320,6 +332,16 @@ public static class PostgresConnection
 
     internal static string StripCasts(string sql) => Rewrite(sql, token => token.StartsWith("::", StringComparison.Ordinal) ? "" : null);
 
+    private static readonly Regex LeadingComments = new(@"^(\s|--[^\n]*(\n|$))+");
+
+    // NUL ends a wire string, so it cannot occur inside one
+    internal static IReadOnlyList<string> SplitStatements(string sql)
+    {
+        var statements = Rewrite(sql, token => token == ";" ? "\0" : null).Split('\0')
+            .Select(s => LeadingComments.Replace(s, "")).Where(s => s.Length > 0).ToList();
+        return statements.Count > 0 ? statements : [sql];
+    }
+
     private static string Rewrite(string sql, Func<string, string?> replace)
     {
         var output = new StringBuilder(sql.Length);
@@ -389,7 +411,7 @@ public static class PostgresConnection
                 continue;
             }
 
-            output.Append(c);
+            output.Append(c == ';' ? replace(";") ?? ";" : c.ToString());
             i++;
         }
 

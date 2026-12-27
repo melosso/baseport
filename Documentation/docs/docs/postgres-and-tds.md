@@ -58,7 +58,7 @@ The underlying `_records`, `_users` and other internal tables are not readable.
 
 ## Queries
 
-Statements run on SQLite; the SQL dialect is SQLite's. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`; one statement per query. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
+Statements run on SQLite; the SQL dialect is SQLite's. Accepted statements start with `SELECT`, `WITH`, `VALUES` or `EXPLAIN`. A Postgres simple query can contain several statements, separated by `;`. Every other query is one statement. Postgres `::type` casts are removed and `$1` parameters of the extended protocol are bound. Every `PRAGMA` is refused.
 
 | Limit                    | Value      |
 | ------------------------ | ---------- |

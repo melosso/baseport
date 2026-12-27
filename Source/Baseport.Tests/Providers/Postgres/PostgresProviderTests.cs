@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Baseport.Providers.Postgres;
 using Microsoft.Data.Sqlite;
@@ -90,6 +92,47 @@ public class PostgresProviderTests : IAsyncLifetime
         await SendPasswordAsync(stream, "not-the-token");
         var reply = await ReadMessageAsync(stream);
         Assert.Equal('E', reply!.Value.Type);
+    }
+
+    [Fact]
+    public async Task NpgsqlReadsWithTheDocumentedConnectionString()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var server = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptSocketAsync(ct);
+            await PostgresConnection.HandleAsync(socket, _services.GetRequiredService<IServiceScopeFactory>(), ct);
+        }, ct);
+
+        await using (var source = Npgsql.NpgsqlDataSource.Create($"Host=127.0.0.1;Port={port};Username=baseport;Password={Token};SSL Mode=Disable"))
+        {
+            // The second round reuses the pooled connection after its reset.
+            for (var round = 0; round < 2; round++)
+            {
+                await using var connection = await source.OpenConnectionAsync(ct);
+                await using var command = new Npgsql.NpgsqlCommand("SELECT tablename FROM pg_catalog.pg_tables WHERE tablename = $1 AND 1 = $2", connection)
+                {
+                    Parameters = { new() { Value = "Orders" }, new() { Value = 1 } }
+                };
+                Assert.Equal("Orders", await command.ExecuteScalarAsync(ct));
+            }
+        }
+        await server;
+    }
+
+    [Fact]
+    public async Task BatchStopsAtTheFirstError()
+    {
+        var stream = await ConnectAsync();
+        await SendQueryAsync(stream, "SELECT 1; SELECT passwordhash FROM _users; SELECT 2");
+
+        var types = new List<char>();
+        do types.Add((await ReadMessageAsync(stream))!.Value.Type); while (types[^1] != 'Z');
+
+        Assert.Equal(['T', 'D', 'C', 'E', 'Z'], types);
     }
 
     [Fact]
