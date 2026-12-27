@@ -27,7 +27,7 @@ public class OpenApiAuthTests
     };
 
     private static JsonObject Doc(AppSettings settings, params OidcButton[] providers) =>
-        OpenApiSpec.BuildDocument(new DocumentInputs([Orders()], settings, "1", providers, []));
+        OpenApiSpec.BuildDocument(new DocumentInputs([Orders()], settings, providers, []));
 
     private static JsonObject Paths(JsonObject doc) => doc["paths"]!.AsObject();
 
@@ -209,7 +209,7 @@ public class OpenApiAuthTests
         var auth = Orders();
         auth.ApiName = "api-auth";
 
-        var doc = OpenApiSpec.BuildDocument(new DocumentInputs([error, auth], Open(), "1", [], []));
+        var doc = OpenApiSpec.BuildDocument(new DocumentInputs([error, auth], Open(), [], []));
         var schemas = doc["components"]!["schemas"]!.AsObject();
         var tags = doc["tags"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
 

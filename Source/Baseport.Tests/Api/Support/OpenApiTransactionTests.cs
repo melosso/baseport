@@ -19,7 +19,7 @@ public class OpenApiTransactionTests
     };
 
     private static JsonObject Doc(params TableDefinition[] tables) =>
-        OpenApiSpec.BuildDocument(new DocumentInputs(tables, new AppSettings(), "1", [], []));
+        OpenApiSpec.BuildDocument(new DocumentInputs(tables, new AppSettings(), [], []));
 
     private static JsonNode? Execute(JsonObject doc) => doc["paths"]!["/api/transaction/v1/execute"]?["post"];
 

@@ -379,7 +379,7 @@ public class OpenApiSpecTests
     [InlineData(true)]
     public void UserJwtSchemeFollowsPublicAuth(bool publicAuth)
     {
-        var doc = OpenApiSpec.BuildDocument(new DocumentInputs(new[] { Detailed() }, new AppSettings { PublicAuthEnabled = publicAuth }, "1", [], []));
+        var doc = OpenApiSpec.BuildDocument(new DocumentInputs(new[] { Detailed() }, new AppSettings { PublicAuthEnabled = publicAuth }, [], []));
         var schemes = doc["components"]!["securitySchemes"]!.AsObject();
 
         Assert.Equal("bearer", schemes[OpenApiSpec.ApiTokenScheme]!["scheme"]!.GetValue<string>());
@@ -573,7 +573,7 @@ public class OpenApiSpecTests
     }
 
     private static JsonObject Document(params TableDefinition[] tables) =>
-        OpenApiSpec.BuildDocument(new DocumentInputs(tables, new AppSettings { ApiTitle = "Shop", ApiDescription = "Orders and more" }, "1.2.3", [], []));
+        OpenApiSpec.BuildDocument(new DocumentInputs(tables, new AppSettings { ApiTitle = "Shop", ApiDescription = "Orders and more" }, [], []));
 
     [Fact]
     public void DocumentHeaderUsesSettings()
@@ -581,7 +581,7 @@ public class OpenApiSpecTests
         var doc = Document(Table());
 
         Assert.Equal("3.2.0", doc["openapi"]!.GetValue<string>());
-        Assert.Equal("1.2.3", doc["info"]!["version"]!.GetValue<string>());
+        Assert.Equal("1", doc["info"]!["version"]!.GetValue<string>());
         Assert.Equal("Shop", doc["info"]!["title"]!.GetValue<string>());
         Assert.Equal("Orders and more", doc["info"]!["description"]!.GetValue<string>());
         Assert.Null(doc["x-tagGroups"]);

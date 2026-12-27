@@ -20,7 +20,7 @@ public static partial class OpenApiSpec
     {
         ["name"] = AuthTag,
         ["summary"] = "Authentication",
-        ["description"] = "End-user accounts: sign-in, token renewal and self-service. Tokens are ES256 JWTs, verifiable with the published key set."
+        ["description"] = "Let people sign in to your app and manage their own account."
     };
 
     private static JsonObject AuthPaths(AppSettings settings, IReadOnlyList<OidcButton> providers)
@@ -50,7 +50,7 @@ public static partial class OpenApiSpec
                     (ApiProblem.TooLarge, "Body over the authentication limit"),
                     (ApiProblem.TooManyRequests, "Rate limit exceeded")
                 ]),
-                JsonBody(RefreshSchema), description: "The refresh token is not rotated; it stays valid until it expires or is revoked.")
+                JsonBody(RefreshSchema), description: "Keep using the same refresh token until it expires or is revoked.")
         };
 
         paths["/api/auth/v1/logout"] = new JsonObject
@@ -116,7 +116,7 @@ public static partial class OpenApiSpec
                         (ApiProblem.TooManyRequests, "Rate limit exceeded")
                     ]),
                     JsonBody(RegisterSchema),
-                    description: "Sent with an anonymous account's token, converts that account instead of creating a new one.")
+                    description: "Send an anonymous account's token to turn it into a full account and keep its records.")
             };
 
         if (UserAuthEndpoints.AnonymousOpen(settings))

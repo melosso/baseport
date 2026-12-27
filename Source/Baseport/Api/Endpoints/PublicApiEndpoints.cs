@@ -23,7 +23,7 @@ public static class PublicApiEndpoints
                 var tables = await db.Tables.Include(t => t.Fields).ToListAsync(ctx.RequestAborted);
                 var providers = await OidcEndpoints.OfferedAsync(db, console: false);
                 var buckets = await db.Buckets.AsNoTracking().ToListAsync(ctx.RequestAborted);
-                var json = OpenApiSpec.BuildDocument(new DocumentInputs(tables, settings, CliHelp.Version, providers, buckets)).ToJsonString();
+                var json = OpenApiSpec.BuildDocument(new DocumentInputs(tables, settings, providers, buckets)).ToJsonString();
                 document = OpenApiCache.Set(version, json);
             }
 

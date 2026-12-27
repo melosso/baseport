@@ -57,7 +57,7 @@ public class BaseportSourceTests : IDisposable
         hidden.ApiEnabled = false;
         var document = OpenApiSpec.BuildDocument(new DocumentInputs(
             [Published("orders", "Sales orders"), Published("customers"), hidden],
-            new AppSettings { PublicAuthEnabled = true }, "1", [], []));
+            new AppSettings { PublicAuthEnabled = true }, [], []));
 
         var tables = BaseportSource.Tables(document);
 

@@ -5,12 +5,14 @@ namespace Baseport;
 public sealed record DocumentInputs(
     IReadOnlyList<TableDefinition> Tables,
     AppSettings Settings,
-    string ProductVersion,
     IReadOnlyList<OidcButton> PublicProviders,
     IReadOnlyList<Bucket> Buckets);
 
 public static partial class OpenApiSpec
 {
+    // Matches /api/v1. The product version would tell anonymous readers which release to attack.
+    public const string ApiVersion = "1";
+
     public static JsonObject BuildDocument(DocumentInputs inputs)
     {
         var tables = inputs.Tables.Where(t => t.ApiEnabled && t.ApiDocsEnabled).OrderBy(t => t.ApiName, StringComparer.Ordinal).ToList();
@@ -47,7 +49,7 @@ public static partial class OpenApiSpec
             ["info"] = new JsonObject
             {
                 ["title"] = inputs.Settings.ApiTitle,
-                ["version"] = inputs.ProductVersion,
+                ["version"] = ApiVersion,
                 ["description"] = inputs.Settings.ApiDescription
             },
             ["servers"] = new JsonArray(new JsonObject { ["url"] = "/" }),

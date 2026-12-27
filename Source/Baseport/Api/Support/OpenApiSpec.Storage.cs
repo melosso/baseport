@@ -16,7 +16,7 @@ public static partial class OpenApiSpec
         ["name"] = StorageTag,
         ["summary"] = "Storage",
         ["kind"] = "nav",
-        ["description"] = "File buckets. A stored file is also served anonymously at its `url`; the random name is the credential."
+        ["description"] = "Upload and download files. Anyone with a file's `url` can open it without signing in, so share it with care."
     };
 
     private static JsonObject BucketTagNode(Bucket bucket) => new()

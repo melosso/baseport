@@ -16,7 +16,7 @@ public class OpenApiStorageTests
     }
 
     private static JsonObject Doc(bool publicAuth, params Bucket[] buckets) =>
-        OpenApiSpec.BuildDocument(new DocumentInputs([], new AppSettings { PublicAuthEnabled = publicAuth }, "1", [], buckets));
+        OpenApiSpec.BuildDocument(new DocumentInputs([], new AppSettings { PublicAuthEnabled = publicAuth }, [], buckets));
 
     private static JsonObject Paths(JsonObject doc) => doc["paths"]!.AsObject();
 
@@ -119,7 +119,7 @@ public class OpenApiStorageTests
     public void BucketNamedLikeATableDoesNotCollide()
     {
         var table = new TableDefinition { Id = Ids.NewShortId(12), Name = "Avatars", ApiName = "avatars", ApiEnabled = true, Fields = [] };
-        var doc = OpenApiSpec.BuildDocument(new DocumentInputs([table], new AppSettings(), "1", [], [Avatars()]));
+        var doc = OpenApiSpec.BuildDocument(new DocumentInputs([table], new AppSettings(), [], [Avatars()]));
         var names = doc["tags"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
 
         Assert.Equal(names.Count, names.Distinct(StringComparer.Ordinal).Count());

@@ -18,7 +18,7 @@ public static partial class OpenApiSpec
     {
         ["name"] = TransactionTag,
         ["summary"] = "Transactions",
-        ["description"] = $"Up to {RecordTransactions.MaxOperations} writes across tables in one call. Each operation passes the same validation, method switches and access rules as the single-record routes. With `transaction: false` each operation commits on its own; a failure leaves earlier operations standing and reports them in `completed`. With `transaction: true` the batch commits together or not at all."
+        ["description"] = $"Send up to {RecordTransactions.MaxOperations} changes across tables in one request. Set `transaction` to `true` to undo them all if one fails."
     };
 
     private static JsonObject TransactionPaths(bool jwt)
@@ -70,7 +70,7 @@ public static partial class OpenApiSpec
                 ["maxItems"] = RecordTransactions.MaxOperations,
                 ["items"] = SchemaRef(TransactionOpSchema)
             }),
-            ("transaction", new JsonObject { ["type"] = "boolean", ["default"] = false, ["description"] = "All or nothing when true." })),
+            ("transaction", new JsonObject { ["type"] = "boolean", ["default"] = false, ["description"] = "When true, one failure undoes every change. When false, changes made before the failure are kept." })),
         [TransactionOpSchema] = Request(["op", "apiName"],
             ("op", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(RecordTransactions.Kinds.Select(k => (JsonNode)k).ToArray()) }),
             ("apiName", new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(writable.Select(t => (JsonNode)t.ApiName).ToArray()) }),
