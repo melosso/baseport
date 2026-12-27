@@ -108,7 +108,7 @@ public class PublicContractTests
     [InlineData("/api/auth/oidc/acme/link", BodyLimits.AuthBytes)]
     [InlineData("/api/transaction/v1/execute", BodyLimits.TransactionBytes)]
     [InlineData("/api/mcp", BodyLimits.TransactionBytes)]
-    [InlineData("/api/v1/orders/records", null)]
+    [InlineData("/api/v1/orders/records", BodyLimits.TransactionBytes)]
     [InlineData("/api/authority", null)]
     [InlineData("/api/_admin/forms/x/draft", BodyLimits.FormDefinitionBytes)]
     [InlineData("/api/forms/x/form", BodyLimits.TransactionBytes)]
@@ -118,6 +118,9 @@ public class PublicContractTests
         Assert.Equal(expected, BodyLimits.For(new PathString(path)));
     }
 
-    [Fact]
-    public void FormUploadKeepsServerLimit() => Assert.Null(BodyLimits.For("/api/forms/x/form", files: true));
+    [Theory]
+    [InlineData("/api/forms/x/form")]
+    [InlineData("/api/v1/orders/records")]
+    [InlineData("/api/v1/files/avatars")]
+    public void FileUploadKeepsServerLimit(string path) => Assert.Null(BodyLimits.For(path, files: true));
 }

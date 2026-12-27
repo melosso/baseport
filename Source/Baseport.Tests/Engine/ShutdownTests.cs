@@ -65,6 +65,24 @@ public sealed class ShutdownTests
         Assert.False(await next);
     }
 
+    [Fact]
+    public async Task QuietStreamSendsKeepAlive()
+    {
+        var response = new Microsoft.AspNetCore.Http.DefaultHttpContext().Response;
+        var body = new MemoryStream();
+        response.Body = body;
+        using var stopping = new CancellationTokenSource();
+
+        await using var stream = PublicApiEndpoints.Stream(Channel.CreateUnbounded<RecordEvent>(), response, null!, "t", default, stopping.Token, Ct,
+            TimeSpan.FromMilliseconds(20)).GetAsyncEnumerator(Ct);
+        var next = stream.MoveNextAsync().AsTask();
+        while (body.Length == 0) await Task.Delay(10, Ct);
+        await stopping.CancelAsync();
+
+        Assert.False(await next);
+        Assert.StartsWith(": keep-alive\n\n", System.Text.Encoding.UTF8.GetString(body.ToArray()));
+    }
+
     private sealed class FlushProbe : MemoryStream
     {
         public bool Flushed { get; private set; }

@@ -292,12 +292,18 @@ public static class PublicApiEndpoints
 
     internal static async IAsyncEnumerable<RecordChangeDto> Stream(
         Channel<RecordEvent> channel, HttpResponse response, IServiceScopeFactory scopes, string tableId, AccessCaller caller,
-        CancellationToken stopping, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
+        CancellationToken stopping, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token, TimeSpan? keepAlive = null)
     {
         // Sends the headers now, so the client knows the subscription is active before the first event.
         await response.Body.FlushAsync(token);
-        while (await WaitAsync(channel, stopping, token))
+        while (await WaitAsync(channel, keepAlive ?? KeepAlive, stopping, token) is var ready && ready != Wait.Ended)
         {
+            if (ready == Wait.Quiet)
+            {
+                await response.Body.WriteAsync(": keep-alive\n\n"u8.ToArray(), token);
+                await response.Body.FlushAsync(token);
+                continue;
+            }
             while (channel.Reader.TryRead(out var e))
             {
                 if (await VisibleEventAsync(scopes, tableId, caller, e, token) is not { } data) continue;
@@ -306,16 +312,22 @@ public static class PublicApiEndpoints
         }
     }
 
-    private static async Task<bool> WaitAsync(Channel<RecordEvent> channel, CancellationToken stopping, CancellationToken token)
+    // Proxies commonly close a connection after 60 quiet seconds.
+    private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(25);
+
+    private enum Wait { Event, Quiet, Ended }
+
+    private static async Task<Wait> WaitAsync(Channel<RecordEvent> channel, TimeSpan keepAlive, CancellationToken stopping, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, token);
+        linked.CancelAfter(keepAlive);
         try
         {
-            return await channel.Reader.WaitToReadAsync(linked.Token);
+            return await channel.Reader.WaitToReadAsync(linked.Token) ? Wait.Event : Wait.Ended;
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested && !token.IsCancellationRequested)
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return false;
+            return stopping.IsCancellationRequested ? Wait.Ended : Wait.Quiet;
         }
     }
 
