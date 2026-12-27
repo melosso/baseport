@@ -121,7 +121,7 @@ public class BackupStoreTests : IDisposable
         var storePath = Path.Combine(_dir, "store.db");
         using var store = NewFileStore(storePath);
 
-        var name = await BackupStore.CreateAndExportAsync(_dir, store, new AppSettings(), TestContext.Current.CancellationToken);
+        var (name, _) = await BackupStore.CreateAndExportAsync(_dir, store, new AppSettings(), TestContext.Current.CancellationToken);
 
         Assert.True(File.Exists(Path.Combine(_dir, name)));
     }
@@ -183,8 +183,9 @@ public class BackupStoreTests : IDisposable
         using var store = Instance();
         var uploader = new FakeUploader();
 
-        var name = await BackupStore.CreateAndExportAsync(Backups, store, BackupExportTests.Configured("nightly"), Ct, uploader);
+        var (name, problem) = await BackupStore.CreateAndExportAsync(Backups, store, BackupExportTests.Configured("nightly"), Ct, uploader);
 
+        Assert.Null(problem);
         Assert.Equal($"nightly/{name}", uploader.Key);
         using var zip = new ZipArchive(new MemoryStream(uploader.Content!));
         Assert.DoesNotContain("baseport.key", Entries(zip));
@@ -194,14 +195,18 @@ public class BackupStoreTests : IDisposable
         Assert.Contains("baseport.key", Entries(local));
     }
 
-    [Fact]
-    public async Task UndecryptableSecretKeepsLocalArchive()
+    [Theory]
+    [InlineData(typeof(CryptographicException), "S3 secret")]
+    [InlineData(typeof(HttpRequestException), "S3 upload failed")]
+    [InlineData(typeof(TaskCanceledException), "S3 upload failed")]
+    public async Task FailedExportIsReportedAndKeepsLocalArchive(Type failure, string expected)
     {
         using var store = Instance();
 
-        var name = await BackupStore.CreateAndExportAsync(Backups, store, BackupExportTests.Configured(), Ct,
-            new FakeUploader(new CryptographicException("key not found")));
+        var (name, problem) = await BackupStore.CreateAndExportAsync(Backups, store, BackupExportTests.Configured(), Ct,
+            new FakeUploader((Exception)Activator.CreateInstance(failure)!));
 
+        Assert.Contains(expected, problem);
         Assert.Equal(name, Assert.Single(BackupStore.List(Backups)).Name);
     }
 

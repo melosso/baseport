@@ -79,7 +79,10 @@ public static class Jobs
         var settings = await db.AppSettings.FirstOrDefaultAsync(ct) ?? new AppSettings();
         try
         {
-            return $"Created {await BackupStore.CreateAndExportAsync(BackupStore.Dir(db), db, settings, ct)}.";
+            var backup = await BackupStore.CreateAndExportAsync(BackupStore.Dir(db), db, settings, ct);
+            return backup.ExportProblem is null
+                ? $"Created {backup.Name}."
+                : throw new IOException($"{backup.Name} was saved on this server only. {backup.ExportProblem}");
         }
         catch (BackupBusyException)
         {

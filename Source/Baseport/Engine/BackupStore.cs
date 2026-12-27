@@ -1,10 +1,11 @@
-using Amazon.Runtime;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Baseport;
 
 public sealed record BackupInfo(string Name, long Size, DateTime CreatedAt, bool DatabaseOnly);
+
+public sealed record BackupResult(string Name, string? ExportProblem);
 
 public sealed class BackupBusyException() : Exception("A backup is already running.");
 
@@ -82,14 +83,14 @@ public static class BackupStore
     public static async Task<string> CreateAsync(string dir, AppDbContext db, int retention, CancellationToken ct = default) =>
         (await SnapshotAsync(dir, db, retention, s3: null, ct)).Name;
 
-    public static async Task<string> CreateAndExportAsync(string dir, AppDbContext db, AppSettings settings, CancellationToken ct = default, IBackupUploader? uploader = null)
+    public static async Task<BackupResult> CreateAndExportAsync(string dir, AppDbContext db, AppSettings settings, CancellationToken ct = default, IBackupUploader? uploader = null)
     {
         var gate = Gates.GetOrAdd(Path.GetFullPath(dir), _ => new SemaphoreSlim(1, 1));
         if (!await gate.WaitAsync(0, ct)) throw new BackupBusyException();
         try
         {
             var s3 = BackupExport.IsConfigured(settings) ? uploader ?? new S3BackupUploader(settings) : null;
-            return (await SnapshotAsync(dir, db, settings.BackupRetention, s3 is null ? null : (s3, settings), ct)).Name;
+            return await SnapshotAsync(dir, db, settings.BackupRetention, s3 is null ? null : (s3, settings), ct);
         }
         finally
         {
@@ -97,7 +98,7 @@ public static class BackupStore
         }
     }
 
-    private static async Task<(string Name, BackupManifest Manifest)> SnapshotAsync(
+    private static async Task<BackupResult> SnapshotAsync(
         string dir, AppDbContext db, int retention, (IBackupUploader Uploader, AppSettings Settings)? s3, CancellationToken ct)
     {
         Directory.CreateDirectory(dir);
@@ -130,17 +131,18 @@ public static class BackupStore
                 throw new BackupIntegrityException(integrity.Detail);
             }
 
-            var manifest = await BackupArchive.WriteAsync(archive, snapshot, data, includeSigningKey: true, ct);
+            await BackupArchive.WriteAsync(archive, snapshot, data, includeSigningKey: true, ct);
             File.Move(archive, Path.Combine(dir, name), overwrite: false);
 
+            string? exportProblem = null;
             if (s3 is var (uploader, settings))
             {
                 await BackupArchive.WriteAsync(export, snapshot, data, includeSigningKey: false, ct);
-                await ExportAsync(uploader, export, name, settings, ct);
+                exportProblem = await ExportAsync(uploader, export, name, settings, ct);
             }
 
             Prune(dir, retention);
-            return (name, manifest);
+            return new(name, exportProblem);
         }
         finally
         {
@@ -150,20 +152,23 @@ public static class BackupStore
         }
     }
 
-    private static async Task ExportAsync(IBackupUploader uploader, string file, string name, AppSettings settings, CancellationToken ct)
+    private static async Task<string?> ExportAsync(IBackupUploader uploader, string file, string name, AppSettings settings, CancellationToken ct)
     {
         try
         {
             await using var stream = File.OpenRead(file);
             await uploader.PutAsync(settings.S3Bucket, BackupExport.ObjectKey(settings, name), stream, ct);
+            return null;
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
             Serilog.Log.Warning("S3 export skipped: the stored secret cannot be decrypted; enter it again in Settings");
+            return "The saved S3 secret can't be read. Enter it again in Settings.";
         }
-        catch (Exception ex) when (ex is AmazonServiceException or HttpRequestException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Serilog.Log.Warning(ex, "Backup {Name} was created locally but export to S3 failed", name);
+            return $"The S3 upload failed: {ex.Message}";
         }
     }
 

@@ -361,16 +361,18 @@ public static class AdminEndpoints
         app.MapGet("/api/_admin/backups", (AppDbContext db) =>
             Results.Ok(new { backups = BackupStore.List(BackupStore.Dir(db)) }));
 
-        app.MapPost("/api/_admin/backups", async (AppDbContext db) =>
+        app.MapPost("/api/_admin/backups", async (AppDbContext db, HttpContext ctx) =>
         {
             var settings = await db.SettingsAsync() ?? new AppSettings();
-            string created;
+            BackupResult backup;
 
-            try { created = await BackupStore.CreateAndExportAsync(BackupStore.Dir(db), db, settings); }
+            try { backup = await BackupStore.CreateAndExportAsync(BackupStore.Dir(db), db, settings); }
             catch (IOException ex) { return Results.BadRequest(new { errors = new[] { ex.Message } }); }
             catch (BackupBusyException ex) { return Results.Conflict(new { errors = new[] { ex.Message } }); }
             catch (BackupIntegrityException ex) { return Results.Json(new { errors = new[] { ex.Message } }, statusCode: StatusCodes.Status500InternalServerError); }
-            return Results.Ok(new { created, backups = BackupStore.List(BackupStore.Dir(db)) });
+            if (backup.ExportProblem is not null)
+                AuditLogMiddleware.Note(ctx, $"Created backup {backup.Name} without its S3 copy");
+            return Results.Ok(new { created = backup.Name, exportProblem = backup.ExportProblem, backups = BackupStore.List(BackupStore.Dir(db)) });
         }).WithRequestTimeout(Timeouts.Long);
 
         app.MapGet("/api/_admin/backups/{name}", (AppDbContext db, string name) =>

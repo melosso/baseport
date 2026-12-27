@@ -569,7 +569,8 @@ async function triggerBackup() {
             failure: 'Could not create the backup.'
         });
         if (!res) return;
-        ui.toast('Backup created.', 'success');
+        if (res.exportProblem) ui.toast(`Backup saved on this server only. ${res.exportProblem}`, 'error', 8000);
+        else ui.toast('Backup created.', 'success');
         loadBackups();
     });
 }
