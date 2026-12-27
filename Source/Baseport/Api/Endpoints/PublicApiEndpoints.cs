@@ -172,7 +172,7 @@ public static class PublicApiEndpoints
                 return ApiError(ctx, ApiProblem.Forbidden, createRefusal);
             // Takes the write lock, so the unique check still holds when the record is saved.
             await using var tx = await db.Database.BeginTransactionAsync();
-            var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope);
+            var outcome = await RecordEngine.PrepareAsync(db, table, fields, obj, scope: AccessCaller.Of(caller).Scope, referenceCaller: AccessCaller.Of(caller));
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             if (table.IsProxy)
                 return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables forward to a remote API and cannot be written via the REST API.");
@@ -225,7 +225,7 @@ public static class PublicApiEndpoints
 
             if (await WriteConditionAsync(db, ctx, table, record, fields, caller) is { } condition) return condition;
             await using var tx = await db.Database.BeginTransactionAsync();
-            var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope);
+            var (merged, outcome) = await RecordEngine.ApplyUpdateAsync(db, table, fields, record, obj, replace, AccessCaller.Of(caller).Scope, AccessCaller.Of(caller));
             if (outcome.HasErrors) return ApiProblems.FromOutcome(ctx, outcome);
             await MultipartRecord.SaveFilesAsync(ctx, merged);
 

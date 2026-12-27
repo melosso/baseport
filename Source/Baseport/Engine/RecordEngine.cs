@@ -52,6 +52,8 @@ public static class RecordEngine
         {
             if (FieldTypes.Of(f).Computed || f.IsHidden) continue;
             obj.TryGetPropertyValue(f.Name, out var val);
+            // A link the record already has stays valid for a caller who cannot read its target.
+            var unchanged = stored is not null && JsonNode.DeepEquals(stored[f.Name], val);
             var fieldErrors = FieldValidation.ValidateFieldValue(f, val, (rf, pid) =>
             {
                 var tpid = FieldValidation.RefTableId(rf.OptionsJson);
@@ -59,7 +61,7 @@ public static class RecordEngine
                 var tables = referenceCaller.HasValue ? db.Tables.Include(t => t.Fields).AsQueryable() : db.Tables;
                 var target = tables.FirstOrDefault(t => t.Id == tpid);
                 if (target is null) return false;
-                if (referenceCaller is not { } caller)
+                if (unchanged || referenceCaller is not { } caller)
                     return db.Records.Any(r => r.TableId == target.Id && r.Id == pid);
                 var args = new List<object> { target.Id, pid };
                 var where = RecordAccess.ListClause(target, target.Fields.ToList(), "r", caller, args) ?? "1";
