@@ -187,6 +187,7 @@ if [ ! -e "$DIR/.env" ]; then
 # BASEPORT_ALLOW_INSECURE_SIGNIN=false
 # BASEPORT_ALLOW_REMOTE_PROVIDERS=false
 # BASEPORT_MAX_CONNECTIONS=1000
+# BASEPORT_MCP_ENABLED=false
 ENVFILE
   chmod 600 "$DIR/.env"
   if [ "$(id -u)" = "0" ] && id baseport >/dev/null 2>&1 && [ "$(stat -c %U "$DIR")" = "baseport" ]; then

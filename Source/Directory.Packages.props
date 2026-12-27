@@ -14,6 +14,7 @@
     <PackageVersion Include="DiceBear.Styles" Version="11.2.1" />
     <PackageVersion Include="HtmlSanitizer" Version="11.0.103" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="$(SerilogSinksVersion)" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />

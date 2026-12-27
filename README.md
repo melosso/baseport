@@ -65,6 +65,7 @@ Full documentation lives at **[melosso.github.io/baseport](https://melosso.githu
 - [Forms and embeds](https://melosso.github.io/baseport/docs/forms) covers publishing a table as a public page
 - [Going to production](https://melosso.github.io/baseport/docs/going-to-production) covers configuration, backups and the switches that are off by default
 - [Web APIs reference](https://melosso.github.io/baseport/docs/api) lists every published route
+- [MCP and agent skill](https://melosso.github.io/baseport/docs/mcp) covers access for AI agents
 
 Your own instance also serves its OpenAPI document at `/api/openapi.json` and renders it at `/docs`.
 

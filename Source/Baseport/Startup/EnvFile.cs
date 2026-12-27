@@ -16,6 +16,7 @@ public static partial class EnvFile
         ["BASEPORT_ALLOW_INSECURE_SIGNIN"] = "Baseport:AllowInsecureSignIn",
         ["BASEPORT_ALLOW_REMOTE_PROVIDERS"] = "Baseport:AllowRemoteProviders",
         ["BASEPORT_MAX_CONNECTIONS"] = "Baseport:MaxConnections",
+        ["BASEPORT_MCP_ENABLED"] = McpEndpoints.EnabledKey,
         ["BASEPORT_URLS"] = "urls"
     }.ToFrozenDictionary(StringComparer.Ordinal);
 

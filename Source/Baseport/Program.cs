@@ -151,6 +151,7 @@ try
 
     builder.Services.AddBaseportRateLimiter();
     builder.Services.AddBaseportTimeouts();
+    builder.Services.AddBaseportMcp();
     builder.Services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
 
     builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(30));

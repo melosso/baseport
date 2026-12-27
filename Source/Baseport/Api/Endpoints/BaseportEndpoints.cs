@@ -25,6 +25,7 @@ public static class BaseportEndpoints
         app.MapAdminEndpoints();
         app.MapPublicApiEndpoints();
         app.MapTransactionEndpoints();
+        app.MapMcpEndpoints();
         app.MapFragmentEndpoints();
         app.MapConsoleEndpoints();
     }

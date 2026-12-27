@@ -9,7 +9,7 @@ internal static class ApiHttp
     internal static bool IsPublic(PathString path) =>
         path.StartsWithSegments("/api/v1") || path.StartsWithSegments("/api/auth/v1")
         || path.StartsWithSegments("/api/forms") || path.StartsWithSegments("/api/portal") || path.StartsWithSegments("/api/hooks")
-        || path.StartsWithSegments("/api/transaction") || path.Equals("/api/openapi.json");
+        || path.StartsWithSegments("/api/transaction") || path.Equals("/api/openapi.json") || path.Equals(McpEndpoints.Route);
 
     internal static void UseApiHttp(this IApplicationBuilder app)
     {

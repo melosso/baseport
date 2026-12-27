@@ -171,6 +171,12 @@ public class AuditPathTests
     public void ExcludedPathsAreNotAudited(string path) =>
         Assert.False(AuditLogMiddleware.ShouldLog(path, "POST", hasNote: false));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void McpCallIsAuditedWithNote(bool hasNote) =>
+        Assert.Equal(hasNote, AuditLogMiddleware.ShouldLog("/api/MCP", "POST", hasNote));
+
     [Fact]
     public void UpperCaseReadIsAudited() =>
         Assert.True(AuditLogMiddleware.ShouldLog("/API/_ADMIN/tables", "GET", hasNote: false));

@@ -107,6 +107,7 @@ public class PublicContractTests
     [InlineData("/api/auth/login", BodyLimits.AuthBytes)]
     [InlineData("/api/auth/oidc/acme/link", BodyLimits.AuthBytes)]
     [InlineData("/api/transaction/v1/execute", BodyLimits.TransactionBytes)]
+    [InlineData("/api/mcp", BodyLimits.TransactionBytes)]
     [InlineData("/api/v1/orders/records", null)]
     [InlineData("/api/authority", null)]
     [InlineData("/api/_admin/forms/x/draft", BodyLimits.FormDefinitionBytes)]

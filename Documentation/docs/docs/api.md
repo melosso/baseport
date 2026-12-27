@@ -47,6 +47,7 @@ Create returns `201` with the new record's URI in `Location`. Delete returns `20
 | `order`    | `desc`  | `asc` or `desc`                                                    |
 | `page`     | `1`     |                                                                    |
 | `pageSize` | `50`    | Capped at 200                                                      |
+| `filter`   | none    | `field:value`, exact and case-sensitive. Repeat it to combine with AND |
 | `cursor`   | none    | Position from a previous response's `nextCursor`                   |
 | `expand`   | none    | Comma separated reference fields, see [Relations](/docs/relations) |
 
