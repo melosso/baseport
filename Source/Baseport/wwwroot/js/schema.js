@@ -13,6 +13,7 @@ let schemaPan = {
     y: 48
 };
 let schemaDrag = null;
+const SCHEMA_ZOOM_MIN = 0.1;
 
 function applySchemaTransform() {
     const stage = document.getElementById('schemaStage');
@@ -22,9 +23,24 @@ function applySchemaTransform() {
 }
 
 function schemaZoom(factor) {
-    schemaZoomLevel = Math.min(2.5, Math.max(0.25, schemaZoomLevel * factor));
+    schemaZoomLevel = Math.min(2.5, Math.max(SCHEMA_ZOOM_MIN, schemaZoomLevel * factor));
     applySchemaTransform();
     renderSchemaLinks();
+}
+
+// Shows every table, centred. Never enlarges past 100%.
+function fitSchema() {
+    const canvas = document.getElementById('schemaCanvas');
+    const nodes = Object.values(schemaNodes);
+    const right = Math.max(...nodes.map((n) => n.x + n.w));
+    const bottom = Math.max(...nodes.map((n) => n.y + n.h));
+    const room = Math.min((canvas.clientWidth - 96) / right, (canvas.clientHeight - 96) / bottom);
+    schemaZoomLevel = Math.max(SCHEMA_ZOOM_MIN, Math.min(1, room));
+    schemaPan = {
+        x: (canvas.clientWidth - right * schemaZoomLevel) / 2,
+        y: (canvas.clientHeight - bottom * schemaZoomLevel) / 2
+    };
+    applySchemaTransform();
 }
 
 function positionSchemaNodes() {
@@ -95,7 +111,7 @@ async function loadSchema() {
     );
     positionSchemaNodes();
     schemaLayout = JSON.parse(JSON.stringify(schemaNodes));
-    applySchemaTransform();
+    fitSchema();
     renderSchemaLinks();
 }
 
@@ -302,13 +318,8 @@ function resetSchemaLayout() {
             schemaNodes[pid].y = schemaLayout[pid].y;
         }
     }
-    schemaZoomLevel = 1;
-    schemaPan = {
-        x: 48,
-        y: 48
-    };
     positionSchemaNodes();
-    applySchemaTransform();
+    if (Object.keys(schemaNodes).length) fitSchema();
     renderSchemaLinks();
 }
 
@@ -470,7 +481,7 @@ function paintSchemaElement(ctx, el, left, top, z) {
             const rect = canvas.getBoundingClientRect();
             const mx = ev.clientX - rect.left,
                 my = ev.clientY - rect.top;
-            const next = Math.min(2.5, Math.max(0.25, schemaZoomLevel * Math.exp(-ev.deltaY * 0.0015)));
+            const next = Math.min(2.5, Math.max(SCHEMA_ZOOM_MIN, schemaZoomLevel * Math.exp(-ev.deltaY * 0.0015)));
             const k = next / schemaZoomLevel;
             schemaPan.x = mx - (mx - schemaPan.x) * k;
             schemaPan.y = my - (my - schemaPan.y) * k;

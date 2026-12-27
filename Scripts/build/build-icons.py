@@ -13,7 +13,7 @@ import urllib.parse
 
 ICONS = """arrow-clockwise arrow-right arrow-square-out arrows-down-up at book-open brackets-curly
 brackets-square calendar-blank caret-double-left caret-double-right caret-down caret-left caret-right caret-up
-caret-up-down check check-circle check-square clipboard-text clock copy currency-eur dots-six-vertical
+caret-up-down check check-circle check-square clipboard-text clock copy corners-out currency-eur dots-six-vertical
 file fingerprint folder-simple function gear globe hash info key layout lightning link
 list-bullets magnifying-glass minus paperclip pencil-simple plus pulse sidebar-simple
 sun table terminal-window text-align-left text-t trash tree-structure user users warning-circle x""".split()

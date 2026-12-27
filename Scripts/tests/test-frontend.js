@@ -4175,6 +4175,26 @@ test('DraftIssueWrapsOnPhone', () => {
     assert.match(read('app.css'), /\.draft-issues \.btn,[^}]*white-space: normal;/, 'a long issue is cut off');
 });
 
+test('SchemaFitsCanvasOnLoad', () => {
+    const js = read('js/schema.js');
+    const fit = js.slice(js.indexOf('function fitSchema'), js.indexOf('function positionSchemaNodes'));
+    const run = (nodes) =>
+        new Function(
+            'document',
+            'schemaNodes',
+            `const SCHEMA_ZOOM_MIN = 0.1; let schemaZoomLevel, schemaPan; const applySchemaTransform = () => {};
+            ${fit} fitSchema(); return { zoom: schemaZoomLevel, ...schemaPan };`
+        )({ getElementById: () => ({ clientWidth: 1096, clientHeight: 596 }) }, nodes);
+
+    assert.deepStrictEqual(run({ a: { x: 0, y: 0, w: 240, h: 100 } }), { zoom: 1, x: 428, y: 248 });
+    assert.deepStrictEqual(run({ a: { x: 1760, y: 0, w: 240, h: 1000 } }), { zoom: 0.5, x: 48, y: 48 });
+    const load = js.slice(js.indexOf('async function loadSchema'), js.indexOf('// referencing tables left of'));
+    assert.ok(load.includes('fitSchema()'), 'the first visit opens at 100% again');
+    const reset = js.slice(js.indexOf('function resetSchemaLayout'), js.indexOf('function exportSchemaWebp'));
+    assert.ok(reset.includes('fitSchema()'), 'a reset no longer fits the screen');
+    assert.ok(read('admin/views/schema.html').includes("data-click='resetSchemaLayout'"), 'the reset button is gone');
+});
+
 test('SensitiveSwitchIsSaved', () => {
     const tables = read('js/tables.js');
     const payload = tables.slice(
