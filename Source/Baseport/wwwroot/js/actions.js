@@ -149,7 +149,7 @@ async function discardAction() {
     const session = actionSession;
     const discard = await ui.confirm({
         title: 'Discard changes?',
-        message: 'This returns to the last saved draft.',
+        message: 'This restores the last saved draft.',
         confirmLabel: 'Discard',
         danger: true
     });
@@ -208,7 +208,7 @@ async function deleteAction() {
     const session = actionSession;
     const remove = await ui.confirm({
         title: 'Delete action?',
-        message: 'This deletes the action and its history. Queued runs will not execute.',
+        message: `Delete "${session.name}" and its history? Queued runs will not execute. This cannot be undone.`,
         confirmLabel: 'Delete',
         danger: true
     });

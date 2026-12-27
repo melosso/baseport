@@ -11,11 +11,11 @@ function importForm(extra) {
     return data;
 }
 
-function importFileRow(onPick) {
+function importFileRow(help, onPick) {
     const row = ui.field('File', {
         id: 'impFile',
         type: 'file',
-        help: 'Choose a CSV, JSON or XML file. Column types come from the file.'
+        help
     });
     row.ctrl.accept = IMPORT_ACCEPT;
     row.ctrl.onchange = () => {
@@ -30,7 +30,7 @@ let importEls = null;
 function openImportDefinition() {
     importFile = null;
     const body = ui.el('div');
-    body.appendChild(importFileRow(() => previewImport()));
+    body.appendChild(importFileRow('CSV, JSON or XML. Field types are detected from the data.', () => previewImport()));
 
     const nameRow = ui.field('Table name', {
         id: 'impName',
@@ -87,7 +87,7 @@ async function previewImport() {
         })
     });
     const data = await ui.handle(res, {
-        failure: 'The file could not be read.'
+        failure: 'Could not read the file.'
     });
     if (!data) {
         els.preview.textContent = '';
@@ -98,14 +98,14 @@ async function previewImport() {
     els.nameRow.hidden = false;
     if (!els.name.value.trim()) els.name.value = data.name || '';
     els.withRowsRow.hidden = false;
-    els.withRowsRow.querySelector('.field-label-text').textContent = `Also import the ${data.rowCount} rows`;
+    els.withRowsRow.querySelector('.field-label-text').textContent = `Also import ${ui.count(data.rowCount, 'row')}`;
     els.create.hidden = false;
 }
 
 function renderImportPreview(target, data) {
     target.textContent = '';
     const note = ui.el('p', 'sheet-note', {
-        textContent: `${data.fields.length} columns, ${data.rowCount} rows.`
+        textContent: `${ui.count(data.fields.length, 'column')}, ${ui.count(data.rowCount, 'row')}.`
     });
     target.appendChild(note);
 
@@ -152,14 +152,18 @@ async function createFromImport() {
         })
     });
     const data = await ui.handle(res, {
-        failure: 'The table could not be created.'
+        failure: 'Could not create the table.'
     });
     if (!data) return;
 
-    ui.toast(`Imported ${data.fieldCount} fields and ${data.recordCount} rows.`, 'success');
+    ui.toast(`Imported ${ui.count(data.fieldCount, 'field')} and ${ui.count(data.recordCount, 'row')}.`, 'success');
     ui.closeSheet();
     await loadTables();
     navigate(`/tables/${data.table.id}`);
+}
+
+function importExistingNote(count) {
+    return `Every row becomes a new record. Existing records (${count}) stay unchanged.`;
 }
 
 function openImportRecords() {
@@ -169,13 +173,13 @@ function openImportRecords() {
     submit.hidden = true;
 
     body.appendChild(
-        importFileRow(() => {
+        importFileRow('CSV, JSON or XML. Columns are matched to fields by name or label.', () => {
             submit.hidden = false;
         })
     );
     body.appendChild(
         ui.el('p', 'sheet-note', {
-            textContent: 'Columns match fields by name. One bad row stops the whole import.'
+            textContent: 'If any row has an error, nothing is imported.'
         })
     );
 
@@ -183,7 +187,7 @@ function openImportRecords() {
     if (existing > 0) {
         body.appendChild(
             ui.el('p', 'sheet-note sheet-warning', {
-                textContent: `This table already holds ${existing} record(s). Import adds rows on top of them; it does not update or remove existing ones.`
+                textContent: importExistingNote(existing)
             })
         );
     }
@@ -202,8 +206,8 @@ async function importRecords() {
     const existing = currentTables.find((t) => t.id === currentTablePublicId)?.recordCount || 0;
     if (existing > 0) {
         const ok = await ui.confirm({
-            title: 'Import into a table with data',
-            message: `This table already holds ${existing} record(s). The imported rows will be added on top of them. Continue?`,
+            title: 'Add to existing records?',
+            message: importExistingNote(existing),
             confirmLabel: 'Import'
         });
         if (!ok) return;
@@ -214,11 +218,11 @@ async function importRecords() {
         body: importForm()
     });
     const data = await ui.handle(res, {
-        failure: 'The rows could not be imported.'
+        failure: 'Could not import the rows.'
     });
     if (!data) return;
 
-    ui.toast(`Imported ${data.imported} rows into ${(data.fields || []).join(', ')}.`, 'success');
+    ui.toast(`Imported ${ui.count(data.imported, 'row')} into ${(data.fields || []).join(', ')}.`, 'success');
     ui.closeSheet();
     await loadRecords();
 }

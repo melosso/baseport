@@ -106,7 +106,7 @@ public static class ProxyQuery
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException) { return Failed(ex.Message); }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested) { return ((JsonNode?)null, (ProxyFailure?)ProxyFailure.Timeout("The remote service took too long. Try again later.")); }
         },
-        r => r.Item2?.Detail ?? $"{OpenApiProxy.Records(r.Item1).Count} record(s)");
+        r => r.Item2?.Detail ?? Words.Count(OpenApiProxy.Records(r.Item1).Count, "record"));
 
         // Visitors get a fixed text. The reason can name an internal host.
         (JsonNode?, ProxyFailure?) Failed(string reason)

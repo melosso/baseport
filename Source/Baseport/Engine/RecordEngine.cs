@@ -268,7 +268,7 @@ public static class RecordEngine
         var missing = await db.Database.SqlQueryRaw<int>(missingSql, table.Id).SingleAsync();
 
         if (missing > 0)
-            errors.Add($"'{label}' cannot be a lookup identifier: {missing} stored record(s) carry no value for it, and nothing can ever look those up. Fill them in first.");
+            errors.Add($"'{label}' cannot be a lookup identifier. Stored records without a value: {missing}. Fill them in first.");
 
         return errors;
     }

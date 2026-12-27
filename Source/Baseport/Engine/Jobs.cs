@@ -41,7 +41,7 @@ public static class Jobs
             AnonymousCleanupAsync),
         new("private-files", "Private file cleanup", "0 30 * * * *", true,
             "Delete private form files left by replaced attachments, deleted records and interrupted uploads.",
-            async (db, _, ct) => $"Removed {await FileStore.ReclaimPrivateAsync(db, FileStore.Grace, ct)} private file(s)."),
+            async (db, _, ct) => $"Removed {Words.Count(await FileStore.ReclaimPrivateAsync(db, FileStore.Grace, ct), "private file")}."),
         new("file-deletions", "File deletions", "0 0 6 * * *", false,
             "Delete uploads no record's JsonData references any more.",
             FileDeletionsAsync),
@@ -91,7 +91,7 @@ public static class Jobs
     {
         var now = DateTime.UtcNow;
         var sessions = await UserTokens.PruneExpiredAsync(db, now);
-        return $"Removed {sessions} session(s), {OneTimeCodes.PruneExpired(now)} code(s), {LoginGuard.PruneExpired(now)} lockout entry(ies), {OidcFlow.Prune(now)} abandoned sign-in(s).";
+        return $"Removed {Words.Count(sessions, "session")}, {Words.Count(OneTimeCodes.PruneExpired(now), "code")}, {Words.Count(LoginGuard.PruneExpired(now), "lockout")}, {Words.Count(OidcFlow.Prune(now), "abandoned sign-in")}.";
     }
 
     private static async Task<string> AnonymousCleanupAsync(AppDbContext db, Serilog.ILogger log, CancellationToken ct)
@@ -105,7 +105,7 @@ public static class Jobs
             .Where(u => u.IsAnonymous && u.CreatedAt < cutoff)
             .Where(u => !db.UserSessions.Any(s => s.UserId == u.Id && s.ExpiresAt > now))
             .ExecuteDeleteAsync(ct);
-        return removed == 0 ? "No abandoned anonymous accounts." : $"Deleted {removed} abandoned anonymous account(s).";
+        return removed == 0 ? "No abandoned anonymous accounts." : $"Deleted {Words.Count(removed, "abandoned anonymous account")}.";
     }
 
     private static async Task<string> LogsCleanupAsync(AppDbContext db, Serilog.ILogger log, CancellationToken ct)
@@ -116,7 +116,7 @@ public static class Jobs
         var removed = await db.AuditLogs.Where(l => l.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
         // Deliveries are recognized as repeats for as long as their run is kept.
         var runs = await db.PendingActionRuns.Where(r => (r.Status == ActionRunStatus.Done || r.Status == ActionRunStatus.Closed) && r.UpdatedAt < cutoff).ExecuteDeleteAsync(ct);
-        return $"Removed {removed} audit entry(ies) and {runs} finished action run(s).";
+        return $"Removed {Words.Count(removed, "audit entry", "audit entries")} and {Words.Count(runs, "finished action run")}.";
     }
 
     private static async Task<string> FileDeletionsAsync(AppDbContext db, Serilog.ILogger log, CancellationToken ct)
@@ -124,7 +124,7 @@ public static class Jobs
         await FileStore.CountPrivateAsync(db, ct);
         var partials = FileStore.DeleteStalePartials(DateTime.UtcNow);
         var stored = FileStore.SweepCandidates(DateTime.UtcNow);
-        if (stored.Count == 0) return partials == 0 ? "No uploads old enough to check." : $"Removed {partials} unfinished upload(s).";
+        if (stored.Count == 0) return partials == 0 ? "No uploads old enough to check." : $"Removed {Words.Count(partials, "unfinished upload")}.";
 
         var referenced = await ReferencedUploadsAsync(db, ct);
 
@@ -137,7 +137,7 @@ public static class Jobs
             deleted++;
         }
         FileStore.Recount();
-        return deleted == 0 ? $"Checked {stored.Count} upload(s); none orphaned." : $"Deleted {deleted} orphaned upload(s) of {stored.Count}.";
+        return deleted == 0 ? $"Checked {Words.Count(stored.Count, "upload")}. None orphaned." : $"Deleted {Words.Count(deleted, "orphaned upload")} of {stored.Count}.";
     }
 
     internal static HashSet<string> ReferencedUploads(IEnumerable<string> documents)

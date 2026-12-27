@@ -31,7 +31,7 @@ public static class ScheduledQueries
         }
 
         query.LastExecutedAt = now;
-        var rows = $"{run.Rows.Count} row(s){(run.Truncated ? $", truncated at {SqlEngine.MaxRows}" : "")}";
+        var rows = $"{Words.Count(run.Rows.Count, "row")}{(run.Truncated ? $", truncated at {SqlEngine.MaxRows}" : "")}";
 
         if (query.WebhookUrl.Length == 0)
         {

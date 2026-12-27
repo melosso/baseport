@@ -314,7 +314,7 @@ async function signIn(ev) {
             .catch(() => null);
         if (
             !(await ui.handle(res, {
-                failure: 'Sign-in failed.'
+                failure: 'Could not sign in.'
             }))
         ) {
             const totpShown = !document.getElementById('totpContainer').hidden;

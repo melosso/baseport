@@ -390,9 +390,8 @@ async function loadTables() {
 
 function updateSummary(tables) {
     const records = tables.reduce((n, table) => n + (table.recordCount || 0), 0);
-    const count = (n, label) => `${n.toLocaleString()} ${label}${n === 1 ? '' : 's'}`;
     document.getElementById('tablesSummary').textContent =
-        `${count(tables.length, 'table')}, ${count(records, 'record')}`;
+        `${ui.count(tables.length, 'table')}, ${ui.count(records, 'record')}`;
 }
 
 async function newTable() {

@@ -88,7 +88,7 @@ async function reloadDraft() {
     if (
         !(await ui.confirm({
             title: 'Reload saved draft?',
-            message: 'Discard your local edits and load the latest saved version?',
+            message: 'This replaces your unsaved edits with the last saved draft.',
             confirmLabel: 'Reload',
             danger: true
         }))

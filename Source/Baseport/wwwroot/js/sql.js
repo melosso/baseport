@@ -216,7 +216,7 @@ async function saveQuery() {
     });
     const data = await res.json();
     if (!res.ok) {
-        showSqlError((data.errors || ['Save failed.']).join(' '));
+        showSqlError((data.errors || ['Could not save the query.']).join(' '));
         return;
     }
     currentQueryId = data.id;
@@ -273,7 +273,7 @@ async function runSql() {
             sql,
             queryId: currentQueryId || null
         },
-        failure: 'Query failed.',
+        failure: 'Could not run the query.',
         onError: showSqlError
     });
     if (!meta) return;
@@ -286,7 +286,7 @@ async function runSql() {
         return;
     }
     status.innerText =
-        `${meta.header('X-Row-Count')} row(s) · Executed ${time}` +
+        `${ui.count(Number(meta.header('X-Row-Count')), 'row')} · Executed ${time}` +
         (meta.header('X-Truncated') === '1' ? ' (truncated at 200)' : '');
     document.getElementById('sqlResult').classList.remove('hidden');
     if (currentQueryId) loadSavedQueries();

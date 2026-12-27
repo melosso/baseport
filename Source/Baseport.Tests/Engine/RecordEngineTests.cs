@@ -216,7 +216,7 @@ public class RecordEngineTests : IDisposable
         var errors = await RecordEngine.ConstraintErrorsAsync(_db, table, field);
 
         Assert.Single(errors);
-        Assert.Contains("1 stored record(s) carry no value", errors[0]);
+        Assert.Contains("without a value: 1.", errors[0]);
     }
 
     [Fact]

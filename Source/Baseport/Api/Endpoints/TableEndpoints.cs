@@ -700,7 +700,7 @@ public static class TableEndpoints
 
     private static List<string> RowErrorText(IReadOnlyList<DefinitionImport.RowError> rowErrors)
     {
-        var lines = new List<string> { $"{rowErrors.Count} row(s) could not be imported, nothing was written." };
+        var lines = new List<string> { "Could not import the rows. Nothing was saved." };
         lines.AddRange(rowErrors.Select(e => $"Row {e.Row}: {string.Join(" ", e.Errors)}"));
         return lines;
     }

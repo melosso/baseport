@@ -71,7 +71,7 @@ public class ScheduledQueriesTests : IDisposable
 
         await ScheduledQueries.RunAsync(_db, query, Answering(System.Net.HttpStatusCode.OK), now, TestContext.Current.CancellationToken);
 
-        Assert.Equal("Read 1 row(s).", query.LastResult);
+        Assert.Equal("Read 1 row.", query.LastResult);
         Assert.Equal(now, query.LastExecutedAt);
         Assert.True(query.NextRunAt > now);
     }
@@ -84,7 +84,7 @@ public class ScheduledQueriesTests : IDisposable
 
         await ScheduledQueries.RunAsync(_db, query, stub, DateTime.UtcNow, TestContext.Current.CancellationToken);
 
-        Assert.Contains("Posted 1 row(s)", query.LastResult);
+        Assert.Contains("Posted 1 row", query.LastResult);
         Assert.Contains("202", query.LastResult);
         Assert.Contains("\"n\"", stub.Bodies.Single());
         Assert.Contains("\"7\"", stub.Bodies.Single());

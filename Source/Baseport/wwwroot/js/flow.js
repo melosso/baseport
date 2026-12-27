@@ -1198,7 +1198,7 @@ function flowRequestPanel(step, scope) {
         parts.push(
             flowInput('Place of the list', step, 'items', {
                 placeholder: 'data.rows',
-                help: 'Leave empty when the response is the list.'
+                help: 'Leave blank when the response is the list.'
             })
         );
     if (reads !== 'none') parts.push(flowFieldList(reads === 'list' ? 'Fields of each item' : 'Fields', step.fields));
@@ -1245,7 +1245,7 @@ function flowTestPanel() {
             mono: true,
             rows: 4,
             value: session.responses[step.id] ?? '',
-            help: 'JSON. Leave empty for a made-up response.'
+            help: 'JSON. Leave blank for a made-up response.'
         });
         field.ctrl.oninput = () => (session.responses[step.id] = field.ctrl.value);
         parts.push(field);
@@ -1299,7 +1299,7 @@ async function runFlowTest(until) {
     const traces = await ui.send(`/api/_admin/actions/${session.id}/test`, {
         method: 'POST',
         body: { definition: session.doc, ...flowSamples(), responses, until: until || null },
-        failure: 'The test did not run.'
+        failure: 'Could not run the test.'
     });
     if (!traces || session !== actionSession) return;
     session.traces = traces;

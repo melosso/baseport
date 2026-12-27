@@ -1554,6 +1554,9 @@ test('TablesOverviewShowsInventoryTotals', () => {
     const dom = install(['tablesSummary']);
     const core = read('js/core.js');
     const summary = core.slice(core.indexOf('function updateSummary('), core.indexOf('async function newTable'));
+    const uiSource = read('ui.js');
+    const count = uiSource.slice(uiSource.indexOf('function count('), uiSource.indexOf('function escape('));
+    const ui = eval(`(() => { ${count} return { count }; })()`);
     eval(summary + '\nupdateSummary([{recordCount: 1}, {recordCount: 3}]);');
     assert.strictEqual(dom.byId.tablesSummary.textContent, '2 tables, 4 records');
     eval(summary + '\nupdateSummary([{recordCount: 1}]);');
@@ -1963,6 +1966,14 @@ test('ReferenceDocumentsPublishedSpec', () => {
         docs.includes("data-url='/api/openapi.json'"),
         'docs.html points somewhere other than the published spec'
     );
+});
+
+test('MicrocopyFollowsOneStandard', () => {
+    const files = fs.readdirSync(path.join(wwwroot, 'js')).filter((f) => f.endsWith('.js'));
+    for (const file of ['ui.js', 'forms.js', 'embed.js', ...files.map((f) => 'js/' + f)])
+        for (const banned of [/[a-z]\(s\)[ .,;]/, /Leave empty/, /could(n't| not) be (saved|created|deleted|started|read|imported)/, /Something went wrong/])
+            for (const line of read(file).split('\n').filter((l) => /['"`]/.test(l) && !/=>/.test(l)))
+                assert.ok(!banned.test(line), `${file}: ${line.trim()}`);
 });
 
 test('ConsoleLinksToReference', () => {

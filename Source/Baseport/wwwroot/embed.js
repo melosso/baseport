@@ -760,7 +760,7 @@
                     })
                     .catch(() => {
                         btn.removeAttribute('aria-busy');
-                        toast('Lookup failed. Please try again.', 'error');
+                        toast('Could not look up the record. Try again.', 'error');
                     });
             }
 
