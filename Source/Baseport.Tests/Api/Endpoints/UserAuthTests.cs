@@ -376,11 +376,12 @@ public class UserAuthTests : IDisposable
         await SignInAsync("wrong password");
 
         Assert.Equal(429, await SignInAsync("wrong password"));
-        LoginGuard.Succeeded(LoginGuard.Key("user:shared@example.com", new Microsoft.AspNetCore.Http.DefaultHttpContext()));
     }
 
     private async Task SeedSharedEmailAsync()
     {
+        // Failures are counted per process, so another test may have left some.
+        LoginGuard.Succeeded(LoginGuard.Key("user:shared@example.com", new Microsoft.AspNetCore.Http.DefaultHttpContext()));
         await SchemaBootstrap.ApplyAsync(_db);
         (await _db.AppSettings.FirstAsync(TestContext.Current.CancellationToken)).PublicAuthEnabled = true;
         foreach (var (name, role) in new[] { ("visitor", AccountRoles.User), ("admin", AccountRoles.Admin) })
