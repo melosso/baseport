@@ -4126,6 +4126,27 @@ test('SidebarNameKeepsTheSpaceAtItsSplit', () => {
         );
 });
 
+test('ApiSidebarListsTablesBeforeBuiltInGroups', () => {
+    const js = read('js/sidebar.js');
+    const from = js.indexOf('    api: {', js.indexOf('const SIDEBARS'));
+    const spec = js.slice(js.indexOf('items:', from), js.indexOf('    settings: {', from)).replace(/\},\s*$/, '');
+    const items = new Function(
+        'apiGroups',
+        `const SECTION_ICONS = {}, OBJECT_ICONS = {}, apiGroupName = '';
+        const withRoot = (section, mapped) => mapped.sort((a, b) => a.label.localeCompare(b.label));
+        return ({ ${spec} }).items();`
+    )([
+        { name: 'visits', title: 'Visits' },
+        { name: 'people', title: 'People' },
+        { name: 'api:auth', title: 'Authentication' },
+        { name: 'api:transactions', title: 'Transactions' }
+    ]);
+    assert.deepStrictEqual(
+        items.map((i) => i.label),
+        ['People', 'Visits', 'Authentication', 'Transactions']
+    );
+});
+
 let stray = 0;
 process.on('unhandledRejection', (reason) => {
     console.log(`  FAIL unhandled rejection outside a test\n       ${(reason && reason.message) || reason}`);

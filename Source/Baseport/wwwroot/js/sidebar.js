@@ -217,19 +217,19 @@ const SIDEBARS = {
 
     api: {
         group: 'Endpoints',
-        items: () =>
-            withRoot(
-                'api',
-                (typeof apiGroups === 'undefined' ? [] : apiGroups).map((g) => ({
-                    id: g.name,
-                    label: g.title,
-                    icon: g.name.startsWith('api:') ? SECTION_ICONS.api : OBJECT_ICONS.table,
-                    active: g.name === apiGroupName,
-                    onSelect: () => navigate(`/api/${g.name}`)
-                })),
-                !apiGroupName,
-                '/api'
-            )
+        items: () => {
+            const builtIn = (g) => g.name.startsWith('api:');
+            const item = (g) => ({
+                id: g.name,
+                label: g.title,
+                icon: builtIn(g) ? SECTION_ICONS.api : OBJECT_ICONS.table,
+                active: g.name === apiGroupName,
+                onSelect: () => navigate(`/api/${g.name}`)
+            });
+            const groups = typeof apiGroups === 'undefined' ? [] : apiGroups;
+            const tables = groups.filter((g) => !builtIn(g)).map(item);
+            return [...withRoot('api', tables, !apiGroupName, '/api'), ...groups.filter(builtIn).map(item)];
+        }
     },
 
     settings: {
