@@ -48,8 +48,14 @@ public static class AdminSurface
         select (parsed is { Host: "0.0.0.0" or "[::]" } ? new UriBuilder(parsed) { Host = "localhost" }.Uri.ToString() : url)
             .TrimEnd('/') + "/_/admin";
 
+    // The end-user sign-in page starts and finishes here. Linking an account is a console action.
+    private static bool IsPublicSignIn(string path) =>
+        path.StartsWith("/api/auth/oidc/", StringComparison.OrdinalIgnoreCase)
+        && !path.TrimEnd('/').EndsWith("/link", StringComparison.OrdinalIgnoreCase);
+
     internal static bool IsAdminPath(string path) =>
         !path.StartsWith("/api/auth/v1", StringComparison.OrdinalIgnoreCase)
+        && !IsPublicSignIn(path)
         && (path.StartsWith("/_/", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/_", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("/api/_admin", StringComparison.OrdinalIgnoreCase)

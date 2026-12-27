@@ -91,7 +91,7 @@ The discovery document is fetched and validated on save. The flow uses PKCE and 
 
 Each provider is shown on the console sign-in (`/_/auth`), the application sign-in (`/auth`), or both. An enabled provider shown on neither is refused on save.
 
-Accounts are matched on the provider's subject id. On first sign-in, an existing account is attached by exact username match or by an email address the provider marks as verified. **Create accounts on first sign-in** creates unknown users with the `user` role.
+Accounts are matched on the provider's subject id. On first sign-in, an existing account is attached by exact username match or by an email address the provider marks as verified. **Create accounts on first sign-in** creates unknown users with the `user` role. A sign-in through a provider removes an unused one-time password from the account.
 
 :::warning
 Admin accounts are never linked automatically.

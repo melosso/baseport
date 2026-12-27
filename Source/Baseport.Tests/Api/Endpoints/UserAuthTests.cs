@@ -348,4 +348,50 @@ public class UserAuthTests : IDisposable
         _connection.Dispose();
         GC.SuppressFinalize(this);
     }
+
+    [Theory]
+    [InlineData("admin password 1", 200)]
+    [InlineData("visitor password 1", 200)]
+    [InlineData("wrong password 1", 401)]
+    public async Task SharedEmailSignsInByPassword(string password, int expected)
+    {
+        await SeedSharedEmailAsync();
+
+        var result = await UserAuthEndpoints.LoginAsync(_db, new Microsoft.AspNetCore.Http.DefaultHttpContext(),
+            new("shared@example.com", password));
+
+        Assert.Equal(expected, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task SharedEmailSignInKeepsFailureCount()
+    {
+        await SeedSharedEmailAsync();
+        async Task<int?> SignInAsync(string password) =>
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(await UserAuthEndpoints.LoginAsync(
+                _db, new Microsoft.AspNetCore.Http.DefaultHttpContext(), new("shared@example.com", password))).StatusCode;
+
+        for (var i = 0; i < 4; i++) await SignInAsync("wrong password");
+        Assert.Equal(200, await SignInAsync("visitor password 1"));
+        await SignInAsync("wrong password");
+
+        Assert.Equal(429, await SignInAsync("wrong password"));
+        LoginGuard.Succeeded(LoginGuard.Key("user:shared@example.com", new Microsoft.AspNetCore.Http.DefaultHttpContext()));
+    }
+
+    private async Task SeedSharedEmailAsync()
+    {
+        await SchemaBootstrap.ApplyAsync(_db);
+        (await _db.AppSettings.FirstAsync(TestContext.Current.CancellationToken)).PublicAuthEnabled = true;
+        foreach (var (name, role) in new[] { ("visitor", AccountRoles.User), ("admin", AccountRoles.Admin) })
+            _db.UserAccounts.Add(new()
+            {
+                Id = Ids.NewShortId(12),
+                Username = name + "-shared",
+                Email = "shared@example.com",
+                Role = role,
+                PasswordHash = AdminAuth.HashPassword(name + " password 1")
+            });
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
 }

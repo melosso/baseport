@@ -488,6 +488,30 @@ public class OidcTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "hash")]
+    public void SingleSignOnRetiresOneTimePassword(bool oneTime, string expected)
+    {
+        var user = new UserAccount { PasswordHash = "hash", MustChangePassword = oneTime };
+
+        OidcEndpoints.RetireOneTimePassword(user);
+
+        Assert.Equal(expected, user.PasswordHash);
+        Assert.False(user.MustChangePassword);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("https://app.example.com", true)]
+    [InlineData("http://localhost:5000/", true)]
+    [InlineData("https://app.example.com/baseport", false)]
+    [InlineData("https://app.example.com/?a=1", false)]
+    [InlineData("https://me@app.example.com", false)]
+    [InlineData("ftp://app.example.com", false)]
+    [InlineData("app.example.com", false)]
+    public void SiteUrlIsOrigin(string url, bool valid) => Assert.Equal(valid, AccountValidation.SiteUrlProblem(url) is null);
+
+    [Theory]
 
     [InlineData("/api/auth/oidc/authelia/start", true)]
     [InlineData("/api/auth/oidc/authelia/callback", true)]

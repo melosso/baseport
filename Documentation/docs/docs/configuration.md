@@ -17,7 +17,7 @@ Runtime settings (currency, time zone, authentication, jobs, sites, uploads, lis
 | ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `ConnectionString`      | `Data Source=baseport.db` | SQLite database file. `uploads/` and `keys/` are created next to it                                                             |
 | `TrustForwardedHeaders` | `false`                   | Read client address and scheme from `X-Forwarded-For` and `X-Forwarded-Proto`. Required behind a reverse proxy                  |
-| `AdminAddress`          | unset                     | Second listener for the console. Console and console-auth routes return `404` on the public port                                |
+| `AdminAddress`          | unset                     | Second listener for the console. Console and console-auth routes return `404` on the public port, except single sign-on           |
 | `AllowInsecureSignIn`   | `false`                   | Allow sign-in over plain HTTP off localhost; session cookies lose `Secure`. Logs a warning on start and fails `baseport doctor` |
 | `AllowRemoteProviders`  | `false`                   | Allow the Postgres and TDS listeners to bind a non-loopback address                                                             |
 | `FileScanner`           | unset                     | `clamd` address for form files, `host:port` or a Unix socket path. See [Malware scanning](/docs/files#malware-scanning)         |

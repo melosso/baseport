@@ -130,8 +130,7 @@ public static class OidcEndpoints
 
             var now = DateTime.UtcNow;
             user.LastLoginAt = now;
-
-            user.MustChangePassword = false;
+            RetireOneTimePassword(user);
             try
             {
                 await db.SaveChangesAsync();
@@ -282,6 +281,14 @@ public static class OidcEndpoints
 
     private static bool Flag(JsonObject body, string name, bool fallback) =>
         body[name] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : fallback;
+
+    // Nobody replaces a one-time password after a single sign-on, and it may be in a log.
+    internal static void RetireOneTimePassword(UserAccount user)
+    {
+        if (!user.MustChangePassword) return;
+        user.PasswordHash = "";
+        user.MustChangePassword = false;
+    }
 
     private static string Door(bool console) => console ? "Console" : "End-user";
 
