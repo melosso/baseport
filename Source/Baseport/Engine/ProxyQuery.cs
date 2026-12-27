@@ -143,13 +143,18 @@ public static class ProxyQuery
             case "contains": return text.Contains(filter.Value, StringComparison.OrdinalIgnoreCase);
             case "gt":
             case "lt":
-
+                if (FieldValidation.NormalizeType(filter.Field.DataType) is "date" or "datetime" or "time")
+                    return Moment(text) is { } from && Moment(filter.Value) is { } to && (filter.Operator == "gt" ? from > to : from < to);
                 if (!double.TryParse(text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var left)) return false;
                 if (!double.TryParse(filter.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var right)) return false;
                 return filter.Operator == "gt" ? left > right : left < right;
             default: return string.Equals(text, filter.Value, StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    private static DateTime? Moment(string text) =>
+        DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var moment) ? moment : null;
 
     internal static IReadOnlyList<JsonObject> Sorted(IReadOnlyList<JsonObject> records, FieldDefinition? sortField, bool descending)
     {

@@ -123,25 +123,26 @@ public static class QueryEngine
         foreach (var f in filters ?? Array.Empty<Filter>())
         {
             var slot = args.Count;
-            args.Add(f.Operator == "contains" ? f.Value : Typed(f));
+            args.Add(f.Operator == "contains" ? EscapeLike(f.Value) : Typed(f));
             where += f.Operator switch
             {
                 "ne" => $" AND {Column(f.Field)} <> {{{slot}}}",
-                "gt" => $" AND CAST({Column(f.Field)} AS REAL) > CAST({{{slot}}} AS REAL)",
-                "lt" => $" AND CAST({Column(f.Field)} AS REAL) < CAST({{{slot}}} AS REAL)",
-                "contains" => $" AND {Column(f.Field)} LIKE '%' || {{{slot}}} || '%'",
+                "gt" => $" AND {Ordered(f.Field, Column(f.Field))} > {Ordered(f.Field, $"{{{slot}}}")}",
+                "lt" => $" AND {Ordered(f.Field, Column(f.Field))} < {Ordered(f.Field, $"{{{slot}}}")}",
+                "contains" => $" AND {Column(f.Field)} LIKE '%' || {{{slot}}} || '%' ESCAPE '\\'",
                 _ => $" AND {Column(f.Field)} = {{{slot}}}"
             };
         }
 
         var search = "";
         string? rankJoin = null;
+        var isRegex = false;
         if (!string.IsNullOrWhiteSpace(query))
         {
             var slot = args.Count;
             var term = query.Trim();
 
-            var isRegex = !literal && term.Length > 2 && term[0] == '/' && term[^1] == '/';
+            isRegex = !literal && term.Length > 2 && term[0] == '/' && term[^1] == '/';
             var hasWildcard = !isRegex && (term.Contains('*') || term.Contains('%'));
             var op = isRegex ? "REGEXP" : "LIKE";
             var escapeClause = isRegex || hasWildcard ? "" : " ESCAPE '\\'";
@@ -184,7 +185,7 @@ public static class QueryEngine
                 SELECT 1 FROM "_records" r WHERE {where}{search} LIMIT {CountCeiling}
             )
             """;
-        var total = await db.Database.SqlQueryRaw<int>(countSql, args.ToArray()).SingleAsync(ct);
+        var total = await SearchedAsync(db.Database.SqlQueryRaw<int>(countSql, args.ToArray()).SingleAsync(ct), isRegex);
 
         var ranked = rankJoin is not null && sortField is null;
         var order = ranked
@@ -211,7 +212,7 @@ public static class QueryEngine
             ORDER BY {{order}} {{direction}}, r."Id" DESC
             LIMIT {{pageSize + 1}} OFFSET {{(keyset.Length > 0 ? 0 : (page - 1) * pageSize)}}
             """;
-        var records = await db.Records.FromSqlRaw(pageSql, args.ToArray()).AsNoTracking().ToListAsync(ct);
+        var records = await SearchedAsync(db.Records.FromSqlRaw(pageSql, args.ToArray()).AsNoTracking().ToListAsync(ct), isRegex);
 
         var hasMore = records.Count > pageSize;
         if (hasMore) records.RemoveAt(records.Count - 1);
@@ -220,6 +221,13 @@ public static class QueryEngine
             ? new Cursor(records[^1].CreatedAt, records[^1].Id).Encode()
             : null;
         return new ListPage(records, total, page, pageSize, hasMore) { NextCursor = next };
+    }
+
+    // A lookaround pattern has a time limit per value, and reaching it aborts the statement.
+    private static async Task<T> SearchedAsync<T>(Task<T> query, bool isRegex)
+    {
+        try { return await query; }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (isRegex && ex.SqliteErrorCode == 1) { throw new SearchPatternException(); }
     }
 
     public static bool CursorsApply(FieldDefinition? sortField, string? rankJoin, string? systemSort = null) =>
@@ -235,6 +243,9 @@ public static class QueryEngine
     }
 
     // SQLite never finds a stored number or boolean equal to text.
+    private static string Ordered(FieldDefinition field, string sql) =>
+        FieldValidation.NormalizeType(field.DataType) is "date" or "datetime" or "time" ? $"julianday({sql})" : $"CAST({sql} AS REAL)";
+
     private static object Typed(Filter filter) => RecordEngine.CoerceText(filter.Field.DataType, filter.Value) switch
     {
         JsonValue v when v.TryGetValue<double>(out var number) => number,
@@ -273,3 +284,5 @@ public static class QueryEngine
         catch (JsonException) { return new JsonObject(); }
     }
 }
+
+public sealed class SearchPatternException() : BadHttpRequestException("The search pattern takes too long. Simplify it.");
