@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -7,6 +8,7 @@ public sealed class FragmentRowTests : FormTestHost
 {
     private const string RecordsFragment = "/api/_admin/fragments/records/{tableId}";
     private const string LogsFragment = "/api/_admin/fragments/logs";
+    private const string SqlFragment = "/api/_admin/fragments/sql";
 
     private async Task<string> RecordRowsAsync(string json, params FieldDefinition[] fields)
     {
@@ -122,5 +124,27 @@ public sealed class FragmentRowTests : FormTestHost
         Assert.Contains(expected, rows);
         Assert.DoesNotContain("href=\"http", rows);
         Assert.DoesNotContain("href=\"javascript", rows);
+    }
+
+    [Fact]
+    public async Task SqlFragmentRunsTheEditedTextOfASavedQuery()
+    {
+        var query = new SavedQuery { Id = Ids.NewShortId(12), Name = "Report", Sql = "SELECT 1 AS SavedColumn" };
+        await using (var db = TestDb.Open(Connection))
+        {
+            db.SavedQueries.Add(query);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var response = await SendAsync("POST", SqlFragment, null, new JsonObject { ["sql"] = "SELECT 2 AS EditedColumn", ["queryId"] = query.Id });
+
+        AssertStatus(200, response);
+        var rows = response.Body!.GetValue<string>();
+        Assert.Contains("EditedColumn", rows);
+        Assert.DoesNotContain("SavedColumn", rows);
+        await using var check = TestDb.Open(Connection);
+        var stored = await check.SavedQueries.SingleAsync(Ct);
+        Assert.Equal("SELECT 1 AS SavedColumn", stored.Sql);
+        Assert.NotNull(stored.LastExecutedAt);
     }
 }
