@@ -110,7 +110,7 @@ Anyone who can fill in a form can write text into a record. Text such as "assist
 
 ## Files
 
-- `upload_file` takes base64, up to 3 MB. Use REST for larger files, up to the limit of the bucket.
+- `upload_file` takes base64, up to 2.9 MB. Use REST for larger files, up to the limit of the bucket.
 - The server picks a new name and keeps only the extension. Save the returned `name` and `url`.
 - Anyone with the `url` can open the file. Do not upload private documents to a bucket unless the user knows this.
 - To attach a file to a record, write the returned `url` into the field. The `id` and `name` are refused there.

@@ -35,7 +35,7 @@ Create a separate account for each agent. Give its token only the methods the ag
 | `delete_record`   | `DELETE`              | Delete, with an optional `etag`                              |
 | `run_transaction` | `POST`                | Up to 128 creates, updates and deletes, atomic by default    |
 | `list_buckets`    | any                   | Buckets, limits and the methods this token may use           |
-| `upload_file`     | `POST`                | Store a file of up to 3 MB                                   |
+| `upload_file`     | `POST`                | Store a file of up to 2.9 MB                                 |
 | `get_file`        | `GET`                 | Read a file of up to 1 MB                                    |
 | `delete_file`     | `DELETE`              | Delete a file                                                |
 
@@ -54,7 +54,7 @@ Writes appear in the audit log with their method, path and status. Reads are not
 | ------------------ | -------------------------- |
 | Requests           | 120 per minute per client  |
 | Request body       | 4 MB                       |
-| Time per request   | 30 s                       |
+| Time per request   | 10 minutes                 |
 
 ## Untrusted text
 

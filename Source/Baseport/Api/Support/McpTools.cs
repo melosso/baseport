@@ -35,7 +35,7 @@ public static class McpTools
     }
 
     [McpServerTool(Name = "describe_table", ReadOnly = true, OpenWorld = false)]
-    [Description("Get the JSON Schema of a table's records, its documentation, and the table each reference field links to.")]
+    [Description("Get the JSON Schema of a table's records, its documentation, and the table each reference field links to. A restricted field is left out of records this token may not read it in.")]
     public static async Task<CallToolResult> DescribeTableAsync(IHttpContextAccessor http, AppDbContext db,
         [Description(TableHelp)] string table, CancellationToken ct)
     {
@@ -49,6 +49,7 @@ public static class McpTools
         found.Fields = [.. found.Fields.OrderBy(f => f.Position).ThenBy(f => f.Id)];
         var result = Summary(found, caller!);
         result["schema"] = OpenApiSpec.TableSchema(found);
+        result["restricted"] = Strings(found.Fields.Where(f => !string.IsNullOrWhiteSpace(f.ReadRule)).Select(f => f.Name));
         result["references"] = new JsonObject((await ApiLinks.RelationsAsync(db, found.Fields, ct))
             .Select(r => KeyValuePair.Create(r.Field.Name, (JsonNode?)r.Target.ApiName)));
         return Json(result);
@@ -130,7 +131,7 @@ public static class McpTools
         [Description("Operations in order. op is create, update or delete. apiName is the table. update and delete need recordId. create and update need value.")] IReadOnlyList<TransactionOp> operations,
         [Description("True undoes everything after an error. False keeps the operations before it.")] bool atomic = true,
         CancellationToken ct = default) =>
-        SendAsync(http, "POST", "/api/transaction/v1/execute", ct,
+        SendAsync(http, "POST", "/api/transaction/v1/execute", ct, tables: string.Join(", ", operations.Select(o => o.ApiName).Distinct()),
             body: JsonSerializer.SerializeToNode(new TransactionRequest(operations, atomic)));
 
     [McpServerTool(Name = "list_buckets", ReadOnly = true, OpenWorld = false)]
@@ -156,7 +157,7 @@ public static class McpTools
     }
 
     [McpServerTool(Name = "upload_file", Destructive = false, OpenWorld = false)]
-    [Description("Store a file of up to 3 MB. The returned url works for anyone who has it.")]
+    [Description("Store a file of up to 2.9 MB. The returned url works for anyone who has it.")]
     public static async Task<CallToolResult> UploadFileAsync(IHttpContextAccessor http,
         [Description(BucketHelp)] string bucket,
         [Description("File name with its extension. Only the extension is kept.")] string fileName,
@@ -194,7 +195,7 @@ public static class McpTools
 
     private static async Task<CallToolResult> SendAsync(IHttpContextAccessor http, string method, string pattern, CancellationToken ct,
         string? owner = null, string? item = null, JsonNode? body = null, string? etag = null,
-        IEnumerable<KeyValuePair<string, string?>>? query = null, HttpContent? content = null)
+        IEnumerable<KeyValuePair<string, string?>>? query = null, HttpContent? content = null, string? tables = null)
     {
         var outer = http.HttpContext!;
         var route = outer.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
@@ -242,7 +243,7 @@ public static class McpTools
         }
         finally
         {
-            if (method != "GET") AuditLogMiddleware.Note(outer, $"{method} {path} ({ctx.Response.StatusCode})", ctx.Response.StatusCode, owner);
+            if (method != "GET") AuditLogMiddleware.Note(outer, $"{method} {path} ({ctx.Response.StatusCode})", ctx.Response.StatusCode, tables ?? owner);
         }
 
         if (ctx.Response.StatusCode >= 400) return Error(Encoding.UTF8.GetString(output.ToArray()));
