@@ -1137,6 +1137,17 @@ test('TablesMenuOffersApiImport', () => {
     );
 });
 
+test('SettingsPagesHaveOnePaneEach', () => {
+    const html = read('admin/views/settings.html');
+    const panes = [...html.matchAll(/class='settings-pane[^']*' data-pane='(\w+)'/g)].map((m) => m[1]);
+    const nav = read('js/sidebar.js').match(/settings: \{\s*items:[\s\S]*?\]\s*\.map/)[0];
+    const pages = [...nav.matchAll(/\['(\w+)', '/g)].map((m) => m[1]);
+    assert.deepStrictEqual(panes, pages);
+
+    const buckets = html.split("data-pane='buckets'")[1].split("data-pane='")[0];
+    assert.ok(buckets.includes("id='bucketBody'"), 'the buckets list left its own page');
+});
+
 /* the OTP login flow */
 
 function loadAuthModule() {

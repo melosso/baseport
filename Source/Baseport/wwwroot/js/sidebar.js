@@ -219,6 +219,7 @@ const SIDEBARS = {
                 ['auth', 'Authentication'],
                 ['providers', 'Providers'],
                 ['sites', 'Sites'],
+                ['buckets', 'Buckets'],
                 ['secrets', 'Secrets'],
                 ['connections', 'Connections'],
                 ['jobs', 'Jobs'],

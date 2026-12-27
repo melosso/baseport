@@ -1183,7 +1183,7 @@ function fileStorageHelp(id) {
     const bucket = fileBuckets.find((b) => b.id === id);
     if (bucket) return `${fileTypes(bucket.accept)}, up to ${bucket.maxMegabytes} MB. Applies to new uploads.`;
     if (id) return 'This bucket no longer exists. Choose another one.';
-    return fileBuckets.length ? 'Applies to new uploads.' : 'Create a private bucket in Settings to use it here.';
+    return fileBuckets.length ? 'Applies to new uploads.' : 'Add a private bucket in Settings > Buckets.';
 }
 
 function fileTypes(accept) {
