@@ -72,8 +72,13 @@ public static class SqlSource
         }
     }
 
+    // Microsoft.Data.SqlClient refuses to connect in this mode, which every build but win-x64 sets.
+    internal static string? BuildProblem(SqlSourceKind kind, bool invariant) =>
+        kind == SqlSourceKind.SqlServer && invariant ? "This build of Baseport cannot connect to SQL Server. The Windows build can." : null;
+
     public static string? ConnectionStringProblem(SqlSourceKind kind, string connectionString, string ownDatabase)
     {
+        if (BuildProblem(kind, AppContext.TryGetSwitch("System.Globalization.Invariant", out var invariant) && invariant) is { } build) return build;
         try
         {
             if (kind == SqlSourceKind.Sqlite)

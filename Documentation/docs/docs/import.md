@@ -78,7 +78,7 @@ Values are encrypted with the key ring in `keys/`. A backup restored without `ke
 
 ## From a SQL database
 
-A SQL connection holds only a secret: the connection string. SQLite takes an absolute file path (`Data Source=/srv/erp.db`) and never Baseport's own database. A SQL Server or PostgreSQL host follows the same private-address rule as a base URL.
+A SQL connection holds only a secret: the connection string. SQLite takes an absolute file path (`Data Source=/srv/erp.db`) and never Baseport's own database. A SQL Server or PostgreSQL host follows the same private-address rule as a base URL. Only the Windows build can connect to SQL Server.
 
 The table is chosen from the database's catalog (`schema.table` for SQL Server and PostgreSQL); no SQL is written by hand. Every read is read-only: SQLite opens with `Mode=ReadOnly`, SQL Server with `ApplicationIntent=ReadOnly`, PostgreSQL in a `READ ONLY` transaction. Rows are read in pages of 500 ordered by the primary key, so a table needs a single-column primary key.
 

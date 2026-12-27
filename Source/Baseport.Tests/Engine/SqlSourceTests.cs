@@ -265,6 +265,13 @@ public sealed class SqlSourceTests : IDisposable
         Assert.Equal(secret.Id, c.AuthSecretId);
     }
 
+    [Theory]
+    [InlineData(SqlSourceKind.SqlServer, true, true)]
+    [InlineData(SqlSourceKind.SqlServer, false, false)]
+    [InlineData(SqlSourceKind.Postgres, true, false)]
+    public void InvariantBuildRefusesSqlServer(SqlSourceKind kind, bool invariant, bool refused) =>
+        Assert.Equal(refused, SqlSource.BuildProblem(kind, invariant) is not null);
+
     [Fact]
     public void ChoicesUseLowercaseNames()
     {
