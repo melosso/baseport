@@ -22,6 +22,14 @@ if (-not $tag) {
 }
 if (-not $tag) { throw "Could not resolve a release tag from $repo." }
 
+# Naming a version in BASEPORT_VERSION installs it again, to repair an install.
+$current = Join-Path $dir 'Baseport.exe'
+if (-not $env:BASEPORT_VERSION -and (Test-Path $current) -and "$(& $current version)".Trim() -eq ($tag -replace '^v', '')) {
+    Write-Host "Baseport $tag is already installed in $dir. Nothing was changed."
+    Write-Host "To install it again, set BASEPORT_VERSION to $tag."
+    return
+}
+
 $asset = "Baseport-$tag-win-x64.zip"
 $base  = "https://github.com/$repo/releases/download/$tag"
 $tmp   = Join-Path ([System.IO.Path]::GetTempPath()) ("baseport-" + [guid]::NewGuid().ToString('N'))

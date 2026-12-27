@@ -16,6 +16,7 @@ cat > "$ROOT/fake/curl" <<'EOF'
 OUT=""; for ((I=1; I<=$#; I++)); do [ "${!I}" = "-o" ] && { N=$((I+1)); OUT="${!N}"; }; done
 case "$*" in
   *readyz*) [ "$(cat "$T/state")" = "running" ] ;;
+  *api.github.com*) echo '"tag_name": "v2",' ;;
   *github.com*) [ ! -e "$T/offline" ] && cp "$T/release/$(basename "${!#}")" "$OUT" ;;
   *) exit 22 ;;
 esac
@@ -39,7 +40,7 @@ binary() {
 #!/bin/sh
 # $1
 case "\$1" in
-  version) [ "$1" = "NOICU" ] && { echo "Couldn't find a valid ICU package installed on the system." >&2; exit 134; }; exit 0 ;;
+  version) [ "$1" = "SAME" ] && echo 2; [ "$1" = "NOICU" ] && { echo "Couldn't find a valid ICU package installed on the system." >&2; exit 134; }; exit 0 ;;
   help) echo "        backup    save" ;;
   backup) [ "$1" = "NOBACKUP" ] && { echo "Backup failed: disk"; exit 1; }
     cp baseport.db saved.db; echo "Backup created: \$PWD/saved.db" ;;
@@ -51,7 +52,7 @@ EOF
 update() {
   T="$ROOT/$1"; export T
   mkdir -p "$T/dir" "$T/bin" "$T/release" "$T/payload"
-  binary OLD > "$T/dir/Baseport"; chmod +x "$T/dir/Baseport"
+  binary "${2:-OLD}" > "$T/dir/Baseport"; chmod +x "$T/dir/Baseport"
   echo original > "$T/dir/baseport.db"; echo running > "$T/state"; : > "$T/calls"
   binary "$1" > "$T/payload/Baseport"
   tar -czf "$T/release/Baseport-v2-linux-x64.tar.gz" -C "$T/payload" .
@@ -59,7 +60,7 @@ update() {
   if [ "$1" = "OFFLINE" ]; then touch "$T/offline"; fi
   if [ "$1" = "TAMPERED" ]; then echo x >> "$T/release/Baseport-v2-linux-x64.tar.gz"; fi
   RC=0
-  PATH="$ROOT/fake:$PATH" BASEPORT_VERSION=v2 BASEPORT_DIR="$T/dir" BASEPORT_BIN="$T/bin" bash "$HERE/install.sh" > "$T/out" 2>&1 < /dev/null || RC=$?
+  PATH="$ROOT/fake:$PATH" BASEPORT_VERSION="${3-v2}" BASEPORT_DIR="$T/dir" BASEPORT_BIN="$T/bin" bash "$HERE/install.sh" > "$T/out" 2>&1 < /dev/null || RC=$?
 }
 
 check() {
@@ -80,6 +81,15 @@ check "failed backup keeps the old version running" '[ $RC = 1 ] && grep -q OLD 
 
 update NOICU
 check "missing ICU names the package" '[ $RC = 1 ] && grep -q "apt install libicu-dev" "$T/out"'
+
+update LATEST OLD ""
+check "update without a named version installs the latest" '[ $RC = 0 ] && grep -q LATEST "$T/dir/Baseport"'
+
+update AGAIN SAME ""
+check "same version changes nothing" '[ $RC = 0 ] && grep -q "already installed" "$T/out" && grep -q SAME "$T/dir/Baseport" && [ ! -e "$T/dir/saved.db" ] && ! grep -q "^stop" "$T/calls"'
+
+update REPAIR SAME v2
+check "named version installs again" '[ $RC = 0 ] && grep -q REPAIR "$T/dir/Baseport"'
 
 for CASE in OFFLINE TAMPERED NOICU; do
   update "$CASE"
