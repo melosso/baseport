@@ -9,7 +9,7 @@ A `file` field renders a file input in forms and the console. In the console and
 
 ## Buckets
 
-Buckets are declared in **Settings > Host > Buckets**. An undeclared or disabled bucket returns `404`.
+Buckets are declared in **Settings > Buckets**. An undeclared or disabled bucket returns `404`.
 
 | Setting                | Effect                                                                                          |
 | ---------------------- | ----------------------------------------------------------------------------------------------- |

@@ -52,6 +52,7 @@ const SETTINGS_HINTS = {
     auth: 'User accounts, REST API tokens and per-table access.',
     providers: 'Native database wire-protocol listeners.',
     sites: 'Where published forms may be embedded.',
+    buckets: 'Named places for uploaded files.',
     secrets: 'Credentials for outbound requests. Encrypted at rest, never shown again.',
     connections: 'Remote APIs, Baseport instances and SQL databases to import from.',
     jobs: 'Scheduled clones and background maintenance.',
