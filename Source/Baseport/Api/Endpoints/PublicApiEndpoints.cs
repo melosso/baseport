@@ -101,9 +101,9 @@ public static class PublicApiEndpoints
             if (ApiHttp.AcceptGate(ctx, "text/event-stream") is { } unacceptable) return unacceptable;
             if (table.IsProxy) return ApiError(ctx, ApiProblem.BadRequest, "Proxy tables store nothing locally and emit no changes.");
 
-            var (channel, refusal) = OpenSubscription(ctx);
+            var (channel, refusal) = OpenSubscription(ctx, table.Id, null);
             if (channel is null) return refusal!;
-            return TypedResults.ServerSentEvents(Stream(channel, scopes, table.Id, null, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
+            return TypedResults.ServerSentEvents(Stream(channel, ctx.Response, scopes, table.Id, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
         }).DisableRequestTimeout();
 
         app.MapGet("/api/v1/{apiName}/subscribe/{rid}", async (IServiceScopeFactory scopes, HttpContext ctx, string apiName, string rid) =>
@@ -123,9 +123,9 @@ public static class PublicApiEndpoints
             if (!await RecordAccess.AllowsAsync(db, table, fields, Permission.Read, AccessCaller.Of(caller), rid))
                 return ApiError(ctx, ApiProblem.Forbidden, "This record is not yours to read.");
 
-            var (channel, refusal) = OpenSubscription(ctx);
+            var (channel, refusal) = OpenSubscription(ctx, table.Id, rid);
             if (channel is null) return refusal!;
-            return TypedResults.ServerSentEvents(Stream(channel, scopes, table.Id, rid, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
+            return TypedResults.ServerSentEvents(Stream(channel, ctx.Response, scopes, table.Id, AccessCaller.Of(caller), Stopping(ctx), ctx.RequestAborted), OpenApiSpec.StreamEvent);
         }).DisableRequestTimeout();
 
         app.MapGet("/api/v1/{apiName}/records/{rid}", async (AppDbContext db, HttpContext ctx, string apiName, string rid) =>
@@ -272,9 +272,9 @@ public static class PublicApiEndpoints
 
     }
 
-    internal static (Channel<RecordEvent>? Channel, IResult? Refusal) OpenSubscription(HttpContext ctx)
+    internal static (Channel<RecordEvent>? Channel, IResult? Refusal) OpenSubscription(HttpContext ctx, string tableId, string? recordId)
     {
-        if (RecordEvents.TrySubscribe() is not { } channel)
+        if (RecordEvents.TrySubscribe(tableId, recordId) is not { } channel)
         {
             ctx.Response.Headers.RetryAfter = "30";
             return (null, ApiError(ctx, ApiProblem.ServiceUnavailable, "Too many open subscriptions. Try again shortly."));
@@ -291,15 +291,15 @@ public static class PublicApiEndpoints
         ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
 
     internal static async IAsyncEnumerable<RecordChangeDto> Stream(
-        Channel<RecordEvent> channel, IServiceScopeFactory scopes, string tableId, string? recordId, AccessCaller caller,
+        Channel<RecordEvent> channel, HttpResponse response, IServiceScopeFactory scopes, string tableId, AccessCaller caller,
         CancellationToken stopping, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
+        // Sends the headers now, so the client knows the subscription is active before the first event.
+        await response.Body.FlushAsync(token);
         while (await WaitAsync(channel, stopping, token))
         {
             while (channel.Reader.TryRead(out var e))
             {
-                if (e.TableId != tableId) continue;
-                if (recordId is not null && e.RecordId != recordId) continue;
                 if (await VisibleEventAsync(scopes, tableId, caller, e, token) is not { } data) continue;
                 yield return new RecordChangeDto(e.Action, e.RecordId, data.Record);
             }

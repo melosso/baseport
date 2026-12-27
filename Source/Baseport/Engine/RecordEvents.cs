@@ -12,12 +12,12 @@ public sealed record RecordEvent(string Action, string TableId, string RecordId,
 
 public static class RecordEvents
 {
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Channel<RecordEvent>, byte> Subscribers = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Channel<RecordEvent>, (string? TableId, string? RecordId)> Subscribers = new();
     private static int _count;
 
     internal static int MaxSubscribers { get; set; } = 1000;
 
-    public static Channel<RecordEvent>? TrySubscribe()
+    public static Channel<RecordEvent>? TrySubscribe(string? tableId = null, string? recordId = null)
     {
         if (Interlocked.Increment(ref _count) > MaxSubscribers)
         {
@@ -25,8 +25,8 @@ public static class RecordEvents
             return null;
         }
         var channel = Channel.CreateBounded<RecordEvent>(
-            new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.DropOldest });
-        Subscribers[channel] = 0;
+            new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.Wait });
+        Subscribers[channel] = (tableId, recordId);
         return channel;
     }
 
@@ -38,7 +38,12 @@ public static class RecordEvents
 
     public static void Publish(RecordEvent e)
     {
-        foreach (var subscriber in Subscribers) subscriber.Key.Writer.TryWrite(e);
+        foreach (var (channel, (tableId, recordId)) in Subscribers)
+        {
+            if (tableId is not null && tableId != e.TableId || recordId is not null && recordId != e.RecordId) continue;
+            // A reader that falls behind is closed, so the client reloads instead of missing a change.
+            if (!channel.Writer.TryWrite(e)) channel.Writer.TryComplete();
+        }
     }
 
     internal static int SubscriberCount => Subscribers.Count;

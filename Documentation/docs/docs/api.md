@@ -34,6 +34,14 @@ The document covers records, end-user authentication, buckets and transactions, 
 | `GET`    | `/api/v1/{apiName}/subscribe`      | Server-Sent Events for the table  |
 | `GET`    | `/api/v1/{apiName}/subscribe/{id}` | Server-Sent Events for one record |
 
+::: warning
+The server closes a stream on a restart and when the client falls more than 256 events behind. Missed events are not sent again. To recover without a gap:
+
+1. Open a new stream and wait for the response headers. They arrive when the subscription is active.
+2. Reload the records.
+3. Apply the events of the new stream by record ID. A change made during the reload can be in both.
+:::
+
 A table can only return values if both the endpoint and the method for said endpoint is enabled. Send an authenticated `OPTIONS` request to the collection or an individual record to discover them. A `204` response has no body. Its `Allow` header lists the methods available to your key. When you can patch a record, `Accept-Patch` lists the supported request formats as described in [RFC 5789](https://www.rfc-editor.org/rfc/rfc5789.html#section-3.1).
 
 Create returns `201` with the new record's URI in `Location`. Delete returns `200` with the deleted ID. Repeating the delete returns `404` and leaves the record absent.

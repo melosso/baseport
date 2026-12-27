@@ -98,6 +98,10 @@ await foreach (var change in orders.SubscribeAsync(ct))
 
 A record id limits the stream to one record. Read rules filter events as they filter reads.
 
+::: warning
+The loop ends without an error when the server closes the stream, for example on a restart or when the client falls more than 256 events behind. The client does not reconnect, and missed events are not sent again. Subscribe again, and reload the records after the new subscription starts. The client does not report when a subscription becomes active, so also reload at intervals if a missed change matters.
+:::
+
 ## Files
 
 ```csharp
