@@ -60,6 +60,6 @@ appsettings.*.json
 .*/
 !.github/
 !.identity/
-Source/Baseport/*.key
-Source/Baseport/keys/
-Source/Baseport/baseport.lock
+Source/**/*.key
+Source/**/keys/
+Source/**/baseport.lock
