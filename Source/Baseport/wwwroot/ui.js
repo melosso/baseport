@@ -1164,7 +1164,7 @@ const ui = (() => {
 if (typeof window !== 'undefined') window.ui = ui;
 
 if (typeof document !== 'undefined') {
-    for (const type of ['click', 'change', 'input', 'submit']) {
+    for (const type of ['click', 'change', 'input', 'submit', 'toggle']) {
         document.addEventListener(
             type,
             (ev) => {

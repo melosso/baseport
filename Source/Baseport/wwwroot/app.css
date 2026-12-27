@@ -2853,6 +2853,10 @@ code {
     cursor: pointer;
 }
 
+#tableSections .form-section > summary {
+    padding-inline: 0.75rem;
+}
+
 .form-section:has(> #formPricing.hidden) {
     display: none;
 }

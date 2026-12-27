@@ -470,6 +470,7 @@ async function refreshAll() {
     if (!currentTablePublicId) return;
     const table = currentTables.find((x) => x.id === currentTablePublicId);
     if (table) renderFields(table.fields);
+    reloadTableSections();
     loadRecords();
 }
 

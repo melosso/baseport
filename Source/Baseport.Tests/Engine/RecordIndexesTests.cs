@@ -125,6 +125,36 @@ public class RecordIndexesTests : IDisposable
             () => ScalarAsync($"SELECT \"g_{_reference.Id}\" FROM \"_records\""));
     }
 
+    [Fact]
+    public async Task ListReturnsOnlyIndexesOfTheTable()
+    {
+        var other = new TableDefinition
+        {
+            Id = Ids.NewShortId(12),
+            Name = "Customers",
+            Fields = [new FieldDefinition { Id = Ids.NewShortId(12), Name = "city", DataType = "text" }]
+        };
+        _db.Tables.Add(other);
+        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await RecordIndexes.SyncAsync(_db, other);
+
+        Assert.Equal([$"ix_g_{_reference.Id}", $"ix_g_{_reference.Id}_ci"], await IndexNamesAsync());
+    }
+
+    [Fact]
+    public async Task ListFollowsUniqueAndDelete()
+    {
+        _reference.IsUnique = false;
+        await RecordIndexes.SyncAsync(_db, _table);
+        Assert.Equal([$"ix_g_{_reference.Id}"], await IndexNamesAsync());
+
+        await RecordIndexes.DropForAsync(_db, [_reference]);
+        Assert.Empty(await IndexNamesAsync());
+    }
+
+    private async Task<IEnumerable<string>> IndexNamesAsync() =>
+        (await RecordIndexes.ListAsync(_db, _table, TestContext.Current.CancellationToken)).Select(i => i.Name);
+
     private async Task<object?> ScalarAsync(string sql, int column = 0)
     {
         await using var cmd = _connection.CreateCommand();

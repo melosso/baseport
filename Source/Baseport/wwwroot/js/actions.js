@@ -32,7 +32,7 @@ async function renderActionsList(page = 1, pageSize = 25) {
     });
 }
 
-async function newAction() {
+async function newAction(tableId) {
     if (!currentTables.length) await loadTables();
     const tables = currentTables.filter((t) => !t.isProxy);
     if (!tables.length) return ui.toast('Create a table first.', 'error');
@@ -40,7 +40,7 @@ async function newAction() {
     const trigger = ui.field('Starts when', { type: 'select', value: 'onCreate', options: FLOW_TRIGGERS });
     const table = ui.field('Table', {
         type: 'select',
-        value: tables[0].id,
+        value: tableId || tables[0].id,
         options: tables.map((t) => [t.id, t.name])
     });
     const body = ui.el('div');

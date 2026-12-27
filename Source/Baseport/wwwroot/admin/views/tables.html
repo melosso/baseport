@@ -238,6 +238,54 @@
                         </button>
                     </div>
                 </div>
+
+                <div class="card" id="tableSections">
+                    <details class="form-section" id="tableIndexes" data-toggle="loadTableSection" data-args='["$el"]'>
+                        <summary>Indexes</summary>
+                        <div class="toolbar">
+                            <p class="muted">Baseport creates indexes from the fields of this table.</p>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Field</th>
+                                        <th>Index</th>
+                                        <th>Purpose</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tableIndexesRows"></tbody>
+                            </table>
+                        </div>
+                        <p class="muted empty-hint hidden" id="tableIndexesEmpty">No indexes yet.</p>
+                    </details>
+                    <details class="form-section" id="tableActions" data-toggle="loadTableSection" data-args='["$el"]'>
+                        <summary>Actions</summary>
+                        <div class="toolbar">
+                            <p class="muted">Steps that run when a record changes, on a schedule or on request.</p>
+                            <span class="spacer"></span>
+                            <button class="btn btn-outline btn-sm" type="button" data-click="newTableAction">
+                                New action
+                            </button>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Trigger</th>
+                                        <th>Status</th>
+                                        <th class="r">Needs attention</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tableActionsRows"></tbody>
+                            </table>
+                        </div>
+                        <p class="muted empty-hint hidden" id="tableActionsEmpty">No actions for this table yet.</p>
+                        <div class="table-footer" id="tableActionsPager"></div>
+                    </details>
+                </div>
             </div>
 
             <div id="recordsView" class="hidden">
