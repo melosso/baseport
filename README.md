@@ -71,6 +71,8 @@ Full documentation lives at **[melosso.github.io/baseport](https://melosso.githu
 
 Your own instance also serves its OpenAPI document at `/api/openapi.json` and renders it at `/docs`.
 
+![A brief preview of Baseport](.github/assets/baseport.gif)
+
 ## Contributing
 
 Contributions are greatly appreciated. For any changes beyond simple bug fixes, please open an issue first (use tag: `enhancement`) so we can align on the proposal and make sure it fits the project roadmap.
