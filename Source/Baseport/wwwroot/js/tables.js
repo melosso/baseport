@@ -107,7 +107,6 @@ function normalizeApiName(input) {
         const at = Math.max(0, caret - (before.length - after.length));
         input.setSelectionRange(at, at);
     }
-    markTableDirty();
 }
 
 function tableSettingsPayload() {

@@ -890,6 +890,10 @@ body:has(#navDrawer[open]) {
     box-shadow: inset 0 0 0 1px hsl(var(--ring));
 }
 
+.sql-main .CodeMirror pre.CodeMirror-placeholder {
+    color: hsl(var(--muted-foreground));
+}
+
 .sql-main .CodeMirror-gutters {
     background: hsl(var(--muted));
     border-right: 1px solid hsl(var(--border));
@@ -1966,9 +1970,24 @@ code {
     font-weight: 600;
 }
 
-.api-group > p {
+.api-group > p,
+.api-more :is(p, ul) {
     margin: 0.25rem 0 0.5rem;
     max-width: 75ch;
+}
+
+.api-more {
+    margin-bottom: 0.5rem;
+}
+
+.api-more > summary {
+    width: fit-content;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.api-more h3 {
+    margin-top: 0.75rem;
 }
 
 .api-op {

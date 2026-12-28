@@ -274,6 +274,7 @@ function deleteQuery(q) {
 }
 
 async function runSql() {
+    if (!currentQueryId && !sqlValue().trim()) setSqlValue(document.getElementById('sqlInput').placeholder);
     const sql = sqlValue();
     clearSqlOutput();
     const status = document.getElementById('sqlStatus');

@@ -109,11 +109,11 @@
             .baseport-toolbar { display: flex; gap: .5rem; align-items: center; margin-bottom: var(--baseport-gap); }
             .baseport-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--baseport-border); border-radius: var(--baseport-radius); background: var(--baseport-surface); }
             .baseport-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-            .baseport-table th, .baseport-table td { padding: .5rem .75rem; text-align: left; border-bottom: 1px solid var(--baseport-border); vertical-align: top; }
+            .baseport-table th, .baseport-table td { padding: .5rem .75rem; text-align: left; border-bottom: 1px solid var(--baseport-border); vertical-align: middle; }
             .baseport-table th { font-weight: 600; color: var(--baseport-muted); font-size: .8125rem; white-space: nowrap; }
             .baseport-table tbody tr:last-child td { border-bottom: none; }
             .baseport-table tbody tr:hover { background: color-mix(in srgb, var(--baseport-border) 35%, transparent); }
-            .baseport-table td > .baseport-btn { margin: 0 .375rem .25rem 0; }
+            .baseport-table td > .baseport-btn { margin: .125rem .375rem .125rem 0; }
             .baseport-empty { padding: 1.25rem; text-align: center; color: var(--baseport-muted); font-size: .875rem; }
             .baseport-child-rows { margin-top: var(--baseport-gap); }
             .baseport-embed .baseport-subhead { margin: 0 0 .5rem; font-size: .9375rem; font-weight: 600; }

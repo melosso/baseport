@@ -89,7 +89,7 @@ function renderApi() {
         ...shown.map((group) => {
             const section = ui.el('section', 'api-group');
             section.append(ui.el('h2', '', { textContent: group.title }));
-            if (group.description) section.append(apiText('muted', group.description));
+            if (group.description) section.append(...apiSummary(group.description));
             section.append(...group.operations.map(apiOperation));
             return section;
         })
@@ -115,7 +115,7 @@ function apiOperation(op) {
 function apiDetails(op) {
     const body = ui.el('div', 'api-details');
     const access = (op.security || []).flatMap((s) => Object.keys(s)).map((s) => API_SCHEMES[s] || s);
-    if (op.description) body.append(apiText('', op.description));
+    if (op.description) body.append(...apiMarkdown('', op.description));
     body.append(
         ui.el('p', 'muted', { textContent: access.length ? `Needs ${access.join(' or ')}.` : 'Open to anyone.' })
     );
@@ -159,10 +159,38 @@ function apiDetails(op) {
     return body;
 }
 
-// Descriptions are markdown. Only inline code is worth rendering here.
+function apiSummary(text) {
+    const [first, ...rest] = apiMarkdown('muted', text);
+    if (!rest.length) return [first];
+    const more = ui.el('details', 'api-more');
+    more.append(ui.el('summary', '', { textContent: 'Read more' }), ...rest);
+    return [first, more];
+}
+
+// shortcut: headings, paragraphs, lists, bold and inline code; use a parser when authors need more
+function apiMarkdown(className, text) {
+    return text
+        .replace(/\r/g, '')
+        .replace(/^#{1,6} .*$/gm, '\n$&\n')
+        .split(/\n\s*\n/)
+        .map((block) => block.trim())
+        .filter(Boolean)
+        .map((block) => {
+            if (/^#{1,6} /.test(block)) return apiText('', block.replace(/^#+ /, ''), 'h3');
+            if (!/^[-*] /.test(block)) return apiText(className, block);
+            const list = ui.el('ul', className);
+            list.append(...block.split(/\n(?=[-*] )/).map((item) => apiText('', item.slice(2), 'li')));
+            return list;
+        });
+}
+
 function apiText(className, text, tag = 'p') {
     const node = ui.el(tag, className);
-    text.split('`').forEach((part, i) => node.append(i % 2 ? ui.el('code', '', { textContent: part }) : part));
+    for (const part of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+        if (/^`.+`$/s.test(part)) node.append(ui.el('code', '', { textContent: part.slice(1, -1) }));
+        else if (/^\*\*.+\*\*$/s.test(part)) node.append(ui.el('strong', '', { textContent: part.slice(2, -2) }));
+        else node.append(part);
+    }
     return node;
 }
 

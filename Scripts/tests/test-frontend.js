@@ -1023,7 +1023,7 @@ function loadApiNameGuard() {
         tables.indexOf('function tableSettingsPayload')
     );
     const module = {};
-    global.markTableDirty = () => {};
+    global.markTableDirty = () => assert.fail('the endpoint sheet marks the table page as unsaved');
     eval(slice + '\n;module.apiNameIsValid = apiNameIsValid; module.normalizeApiName = normalizeApiName;');
     return module;
 }
@@ -2118,6 +2118,66 @@ test('ApiMethodColorsMatchLogs', () => {
     const colors = read('js/api.js').match(/API_METHOD_COLORS = \{(.*)\}/)[1];
     for (const [, method, color] of colors.matchAll(/(\w+): .(badge-\w+)/g))
         assert.ok(new RegExp(`"${method}".*=> "${color}"`).test(logs), `${method} has another color in the logs`);
+});
+
+test('ApiDescriptionRendersMarkdownBlocks', () => {
+    const api = read('js/api.js');
+    const slice = api.slice(api.indexOf('function apiSummary'), api.indexOf('function apiTable'));
+    const ui = {
+        el: (tag, className, { textContent } = {}) => {
+            const node = { tag, kids: textContent === undefined ? [] : [textContent] };
+            node.append = (...kids) => node.kids.push(...kids.filter((k) => k !== ''));
+            return node;
+        }
+    };
+    const flat = (n) => (typeof n === 'string' ? n : `<${n.tag}>${n.kids.map(flat).join('')}</${n.tag}>`);
+    const render = new Function('ui', `${slice}; return { apiMarkdown, apiSummary };`)(ui);
+    const html = (text) => render.apiMarkdown('', text).map(flat).join('');
+
+    assert.strictEqual(html('One `a`\nand **b**.'), '<p>One <code>a</code>\nand <strong>b</strong>.</p>');
+    assert.strictEqual(html('Intro\n## Title\nBody'), '<p>Intro</p><h3>Title</h3><p>Body</p>');
+    assert.strictEqual(html('- one\n- two'), '<ul><li>one</li><li>two</li></ul>');
+    assert.deepStrictEqual(render.apiSummary('Short.').map(flat), ['<p>Short.</p>']);
+    assert.deepStrictEqual(render.apiSummary('Short.\n\nLong.').map(flat), [
+        '<p>Short.</p>',
+        '<details><summary>Read more</summary><p>Long.</p></details>'
+    ]);
+});
+
+test('ExecuteRunsShownExampleWhenEditorIsEmpty', async () => {
+    const sql = read('js/sql.js');
+    const run = async (value, queryId) => {
+        let sent;
+        const input = { value, placeholder: 'SELECT 1' };
+        await new Function(
+            'currentQueryId',
+            'sqlValue',
+            'setSqlValue',
+            'clearSqlOutput',
+            'document',
+            'ui',
+            'showSqlError',
+            `${sql.slice(sql.indexOf('async function runSql'))}; return runSql();`
+        )(
+            queryId,
+            () => input.value,
+            (next) => (input.value = next),
+            () => {},
+            { getElementById: () => input },
+            { fragment: async (id, url, { body }) => void (sent = body.sql) },
+            () => {}
+        );
+        return sent;
+    };
+
+    assert.strictEqual(await run('', null), 'SELECT 1');
+    assert.strictEqual(await run('SELECT 2', null), 'SELECT 2');
+    assert.strictEqual(await run('', 'saved'), '');
+});
+
+test('EmbedCentersRowTextOnItsButtons', () => {
+    const cells = read('embed.js').match(/\.baseport-table th, \.baseport-table td \{([^}]*)\}/)[1];
+    assert.ok(/vertical-align: middle/.test(cells), 'row text sits above its buttons');
 });
 
 test('ReferenceDocumentsPublishedSpec', () => {
