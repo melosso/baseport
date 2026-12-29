@@ -303,6 +303,8 @@ echo "  baseport uninstall [--purge]         remove it, --purge deletes the data
 echo "  baseport help                        everything else"
 echo
 echo "Console http://localhost:5000/_/admin, first start prints a one-time admin login."
+echo "Settings: $DIR/.env"
+echo "Back up the keys with baseport backup: stored secrets cannot be read without them."
 
 case ":$PATH:" in
   *":$BIN:"*) ;;

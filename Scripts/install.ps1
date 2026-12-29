@@ -109,6 +109,8 @@ Write-Host "  baseport uninstall [--purge]         remove it, --purge deletes th
 Write-Host "  baseport help                        everything else"
 Write-Host ""
 Write-Host "Console http://localhost:5000/_/admin, first start prints a one-time admin login."
+if (Test-Path (Join-Path $dir '.env')) { Write-Host "Settings: $(Join-Path $dir '.env')" }
+Write-Host "Back up the keys with baseport backup: stored secrets cannot be read without them."
 
 $here = (Get-Location).Path
 if ((Test-Path (Join-Path $here 'Baseport.exe')) -and ($here -ne $dir)) {
