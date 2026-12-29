@@ -324,7 +324,7 @@ public static class OidcEndpoints
             }
             catch (DbUpdateException ex)
             {
-                Serilog.Log.Warning(ex, "Could not link {Username} to {Provider}: the identity is already held by another account.", user.Username, provider.Slug);
+                Serilog.Log.Warning(ex, "Could not link account {UserId} to {Provider}: the identity is already held by another account.", user.Id, provider.Slug);
                 return (null, OidcFlow.Failed);
             }
         }
@@ -424,7 +424,7 @@ public static class OidcEndpoints
             if (linked is null) throw;
             return linked;
         }
-        Serilog.Log.Information("Created account {Username} on first sign-in through {Provider}.", username, provider.Slug);
+        Serilog.Log.Information("Created account {UserId} on first sign-in through {Provider}.", user.Id, provider.Slug);
         return user;
     }
 
@@ -458,7 +458,7 @@ public static class OidcEndpoints
         }
         catch (DbUpdateException ex)
         {
-            Serilog.Log.Warning(ex, "Could not link {Username} to {Provider}: the identity is already held by another account.", user.Username, provider.Slug);
+            Serilog.Log.Warning(ex, "Could not link account {UserId} to {Provider}: the identity is already held by another account.", user.Id, provider.Slug);
             return Results.Redirect(Back(true, OidcFlow.NotLinked));
         }
 
