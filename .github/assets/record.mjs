@@ -89,6 +89,9 @@ await still('screenshot', `/_/admin/tables/${orders}`, () => button('Records').c
 await still('screenshot-form', `/_/admin/forms/${orderForm}`);
 await still('screenshot-app', `/portal/${app.id}`);
 await still('screenshot-schema', '/_/admin/schema');
+await page.setViewportSize({ width: 1280, height: 815 });
+await still('screenshot-site', `/_/admin/tables/${orders}`, () => button('Records').click());
+await page.setViewportSize(view);
 
 // Table: two fields, then an API route
 const nav = (name) => page.getByText(name, { exact: true }).and(page.locator('nav *:visible')).first();
@@ -226,6 +229,10 @@ body { width: 1200px; height: 795px; overflow: hidden; background:
 const poster = await openStage(2);
 await poster.addStyleTag({ content: '#cursor, #ring { display: none; }' });
 for (const [name, png] of Object.entries(stills)) {
+    if (name === 'screenshot-site') {
+        await poster.setViewportSize({ width: 1200, height: 900 });
+        await poster.addStyleTag({ content: 'body { height: 900px } #window, #shade { left: 36px; top: 78px; width: 1128px; height: 744px } #screen { width: 1128px; height: 718px }' });
+    }
     await poster.evaluate(async (data) => {
         const over = document.getElementById('over');
         over.src = `data:image/png;base64,${data}`;
