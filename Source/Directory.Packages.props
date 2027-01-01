@@ -9,10 +9,10 @@
     <IdentityModelVersion>8.26.0</IdentityModelVersion>
   </PropertyGroup>
   <ItemGroup Label="App">
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.3" />
     <PackageVersion Include="DiceBear.Core" Version="11.2.1" />
     <PackageVersion Include="DiceBear.Styles" Version="11.2.1" />
-    <PackageVersion Include="HtmlSanitizer" Version="11.0.103" />
+    <PackageVersion Include="HtmlSanitizer" Version="11.0.113" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
     <PackageVersion Include="Npgsql" Version="11.0.0" />
